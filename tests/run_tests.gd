@@ -1,0 +1,1077 @@
+extends SceneTree
+## Tests de la physique, sans affichage. Lancer avec :
+##   godot --headless --path . --script res://tests/run_tests.gd
+
+var _fails := 0
+var _count := 0
+
+
+func _initialize() -> void:
+	Course.layout = "" # trous générés (les tests du vrai parcours le remettent)
+	test_rng_matches_web_prototype()
+	test_same_seed_same_green()
+	test_stimp_distance_on_flat_green()
+	test_straight_putt_drops()
+	test_too_fast_does_not_drop()
+	test_determinism()
+	test_live_play_equals_replay()
+	test_invalid_shots_rejected()
+	test_timing_error_direction()
+	print("— Trou complet")
+	test_club_carries()
+	test_wind()
+	test_lie()
+	test_slice()
+	test_boost()
+	test_lies_penalty()
+	test_miss_costs_distance()
+	test_shot_styles()
+	test_spin_and_side()
+	test_swing_trace()
+	test_trace_detection()
+	test_contact()
+	test_short_game_spin()
+	test_shot_report()
+	test_difficulty()
+	test_water()
+	test_trees()
+	test_meter_edges()
+	test_miss_face()
+	test_golfer_fairness()
+	test_courses_valid()
+	test_bot_plays_full_hole()
+	print("— Parcours Longchamp")
+	test_longchamp()
+	test_longchamp_greens()
+	print("")
+	print("%d vérifications, %d échec(s)" % [_count, _fails])
+	quit(1 if _fails > 0 else 0)
+
+
+class _AllGreen extends Course:
+	func surface_at(_x: float, _y: float) -> int:
+		return Course.Surface.GREEN
+
+
+## Coup sur un grand green plat : distance de vol et roulement (m).
+func _green_shot(club: int, power: float, style: int, ctl: int) -> Vector2:
+	var c := _AllGreen.new()
+	var f0 := Course.flat()
+	c.par = 4
+	c.length = 600.0
+	c.hw0 = 60.0
+	c.fw_start = -50.0
+	c.green = f0.green
+	c.green_cx = 0.0
+	c.green_cy = 2000.0
+	c.hole_x = 0.0
+	c.hole_y = 2000.0
+	var s := Shot.make_full(PI / 2.0, club, roundi((Shot.UP_US - 1) * power), Shot.DOWN_US, false, style as Shot.Style, ctl, 0)
+	var fs := FlightSim.new(c, 0.0, 0.0)
+	fs.start(s, Golfer.new())
+	fs.run_to_end()
+	return Vector2(fs.carry, fs.y - fs.carry)
+
+
+func test_short_game_spin() -> void:
+	print("— Jeu court : effet rétro et roulement")
+	var sw := Clubs.count() - 1
+	var full_back := _green_shot(sw, 1.0, Shot.Style.FULL, Shot.CTL_MAX)
+	check(full_back.y < -0.5, "cocheur plein, rétro maximal : la balle revient sur le green (%.1f m)" % full_back.y)
+	var full := _green_shot(sw, 1.0, Shot.Style.FULL, 0)
+	check(absf(full.y) < 2.0, "cocheur plein, effet normal : la balle s'arrête presque net (%+.1f m)" % full.y)
+	var chip := _green_shot(sw, 0.15, Shot.Style.FULL, 0)
+	check(chip.y > chip.x * 0.35, "petit chip au cocheur : la balle roule (vol %.1f m, roule %.1f m)" % [chip.x, chip.y])
+	var ch := _green_shot(sw, 1.0, Shot.Style.CHIP, 0)
+	check(ch.x > 15.0 and ch.x < 40.0 and ch.y > 1.0, "chip au cocheur, jauge pleine : petit vol puis roule (vol %.1f m, roule %.1f m)" % [ch.x, ch.y])
+	var rl := _green_shot(9, 1.0, Shot.Style.BUMP, 0)
+	check(rl.y > rl.x * 2.5 and rl.x + rl.y < 70.0, "roulé au fer 8 : surtout du roulement (vol %.1f m, roule %.1f m)" % [rl.x, rl.y])
+	check(Shot.styles_for(20.0, Course.Surface.FAIRWAY)[0] == Shot.Style.CHIP
+		and not Shot.Style.BUMP in Shot.styles_for(150.0, Course.Surface.FAIRWAY)
+		and not Shot.Style.PUNCH in Shot.styles_for(30.0, Course.Surface.SAND), "coups proposés selon la distance et le lie")
+	check(not Shot.style_allowed(Shot.Style.BUMP, 13) and not Shot.style_allowed(Shot.Style.CHIP, 1), "roulé sans cocheur de sable, pas de chip au bois")
+	var bump := _green_shot(9, 0.2, Shot.Style.PUNCH, 0)
+	check(bump.y > bump.x * 2.0, "roulé au fer 8 (punch) : roule bien plus qu'il ne vole (vol %.1f m, roule %.1f m)" % [bump.x, bump.y])
+
+
+func test_shot_report() -> void:
+	print("— Bilan du coup")
+	var g := Golfer.new()
+	var s := Shot.make_full(PI / 2.0, 7, roundi(Shot.UP_US * 0.9), Shot.DOWN_US)
+	s.down_us = s.down_time_us()
+	var f := FlightSim.new(Course.flat(), 0.0, 0.0)
+	f.start(s, g, SwingTrace.neutral())
+	while f.phase == FlightSim.Phase.AIR:
+		f.step()
+	var r := ShotReport.breakdown(s, g, SwingTrace.neutral(), Course.Surface.FAIRWAY, f.carry)
+	check(absf(r.lie) < 0.01 and absf(r.precision) < 0.01 and absf(r.terrain) < 0.01 and absf(r.base - f.carry) < 0.01,
+		"coup parfait de l'allée, terrain plat : vol réel = vol prévu (%.1f m)" % r.base)
+	var rr := ShotReport.breakdown(s, g, SwingTrace.neutral(), Course.Surface.ROUGH, f.carry)
+	check(rr.lie < -3.0, "depuis le rough : le lie coûte de la distance (%.1f m)" % rr.lie)
+	var bad := SwingTrace.neutral()
+	bad.strike = 1.0
+	var rb := ShotReport.breakdown(s, g, bad, Course.Surface.FAIRWAY, f.carry)
+	check(rb.precision < -2.0, "frappe sur la pointe : la précision coûte de la distance (%.1f m)" % rb.precision)
+	check(absf(r.base + r.lie + r.precision + r.terrain - r.carry) < 0.01, "les écarts s'additionnent jusqu'au vol réel")
+
+
+func test_contact() -> void:
+	print("— Contact (point d'impact + tracé)")
+	var c := SwingTrace.neutral()
+	check(is_equal_approx(FlightSim.contact(c), 1.0), "centre de la face, tracé parfait : contact 100 %")
+	var toe := c.duplicate()
+	toe.strike = 1.0
+	check(FlightSim.contact(toe) < 0.9, "pointe franche : contact sous 90 %% (%.2f)" % FlightSim.contact(toe))
+	var half := c.duplicate()
+	half.strike = 0.5
+	check(FlightSim.contact(half) < FlightSim.contact(c) and FlightSim.contact(half) > FlightSim.contact(toe),
+		"le contact baisse à mesure qu'on s'éloigne du centre")
+	# Un tracé propre qui finit loin du centre du cercle : conseil « finis au centre »
+	var line := PackedInt32Array([500, 800, 500, 200])
+	var tr := PackedInt32Array()
+	for i in 21:
+		tr.append_array([500, 800 - i * 34, i * 40]) # droit, mais finit 80 unités après le bout
+	var sw := SwingTrace.evaluate(line, tr, 2000, false, 1.0)
+	check(sw.fault == "centre" and FlightSim.contact(sw) < 1.0, "fin du tracé à côté du cercle : contact réduit, conseil centre (%s, %.2f)" % [sw.fault, FlightSim.contact(sw)])
+
+
+func check(cond: bool, label: String) -> void:
+	_count += 1
+	if cond:
+		print("  ok  ", label)
+	else:
+		_fails += 1
+		print("  ÉCHEC  ", label)
+
+
+func test_rng_matches_web_prototype() -> void:
+	# Valeurs calculées avec le prototype JavaScript (même algorithme)
+	var r := Mulberry32.new(202612071)
+	var expected := [0.521584080066532, 0.540774672525004, 0.146856697974727, 0.227393894921988, 0.209409617353231]
+	var same := true
+	for e: float in expected:
+		same = same and absf(r.next() - e) < 1e-12
+	check(same, "le hasard donne les mêmes nombres que le prototype web")
+	var r2 := Mulberry32.new(4294967295)
+	check(absf(r2.next() - 0.8964226141106337) < 1e-12, "le hasard fonctionne aussi avec un très grand numéro")
+
+
+func test_same_seed_same_green() -> void:
+	var a := Green.from_seed(202612071)
+	var b := Green.from_seed(202612071)
+	var c := Green.from_seed(202612072)
+	check(a.hole_x == b.hole_x and a.start_y == b.start_y and a.height(5.0, 7.0) == b.height(5.0, 7.0), "même numéro = même green")
+	check(a.hole_x != c.hole_x, "numéro différent = green différent")
+	check(a.stimp >= 9.5 and a.stimp <= 12.5, "Stimp entre 9,5 et 12,5 pi")
+	var d := sqrt(pow(a.hole_x - a.start_x, 2) + pow(a.hole_y - a.start_y, 2))
+	check(d >= 2.5 and d <= 14.0, "balle entre 2,5 et 14 m du trou")
+
+
+func test_stimp_distance_on_flat_green() -> void:
+	# Sur un green plat, une force de 10 pi doit faire rouler la balle 10 pi.
+	var g := Green.flat(10.0)
+	var sim := PuttSim.new(g, 10.0, 22.0)
+	var shot := Shot.make(-PI / 2.0, 10, Shot.UP_US - 1, Shot.DOWN_US)
+	sim.start(shot)
+	sim.run_to_end()
+	var rolled := 22.0 - sim.y
+	check(absf(rolled - shot.power_m()) < 0.02, "force 10 pi sur plat = 10 pi de roulement (%.3f m)" % rolled)
+
+
+func _flat_putt(extra_m: float, aim_off_rad: float) -> PuttSim:
+	var g := Green.flat(11.0)
+	var dist := g.start_y - g.hole_y
+	var level := (dist + extra_m) / (50.0 * Shot.FT)
+	var shot := Shot.make(-PI / 2.0 + aim_off_rad, 50, roundi(level * Shot.UP_US), Shot.DOWN_US)
+	var sim := PuttSim.new(g, g.start_x, g.start_y)
+	sim.start(shot)
+	sim.run_to_end()
+	return sim
+
+
+func test_straight_putt_drops() -> void:
+	check(_flat_putt(0.4, 0.0).holed, "putt droit, 40 cm de trop : dans le trou")
+
+
+func test_too_fast_does_not_drop() -> void:
+	var sim := _flat_putt(6.0, 0.0)
+	check(not sim.holed, "putt beaucoup trop fort : la balle passe par-dessus")
+	var lipped := _flat_putt(3.0, 0.0025)
+	check(not lipped.holed and lipped.lip, "trop fort en frôlant le bord : lèvre")
+	var shoe := _flat_putt_off(2.0, 0.035)
+	check(not shoe.holed and shoe.horseshoe, "assez vite, à 3,5 cm du centre : la balle fait le tour du trou (horseshoe)")
+	check(_flat_putt_off(0.3, 0.045).holed, "lentement, en accrochant le bord : la balle tombe")
+	check(_flat_putt_off(1.0, 0.0).holed and not _flat_putt_off(4.5, 0.0).holed, "plein centre : tombe à vitesse normale, ressort si beaucoup trop fort")
+
+
+## Putt droit sur un green plat, départ décalé de côté de « off » mètres.
+func _flat_putt_off(extra_m: float, off: float) -> PuttSim:
+	var g := Green.flat(11.0)
+	var dist := g.start_y - g.hole_y
+	var shot := Shot.make(-PI / 2.0, 50, roundi((dist + extra_m) / (50.0 * Shot.FT) * Shot.UP_US), Shot.DOWN_US)
+	var sim := PuttSim.new(g, g.start_x + off, g.start_y)
+	sim.start(shot)
+	sim.run_to_end()
+	return sim
+
+
+func test_determinism() -> void:
+	var g := Green.from_seed(202612073)
+	var shot := Shot.make(atan2(g.hole_y - g.start_y, g.hole_x - g.start_x), 50, 900_000, 812_345)
+	var a := PuttSim.new(g, g.start_x, g.start_y)
+	a.start(shot)
+	a.run_to_end()
+	var b := PuttSim.new(Green.from_seed(202612073), g.start_x, g.start_y)
+	b.start(Shot.from_dict(shot.to_dict()))
+	b.run_to_end()
+	check(a.x == b.x and a.y == b.y and a.steps == b.steps, "même coup = exactement le même résultat (%d pas)" % a.steps)
+
+
+func test_live_play_equals_replay() -> void:
+	# Le jeu avance la balle quelques pas par image; le serveur, d'un coup. Même résultat attendu.
+	var s := 202612074
+	var g := Green.from_seed(s)
+	var x := g.start_x
+	var y := g.start_y
+	var shots: Array[Shot] = []
+	for i in 3:
+		var shot := Shot.make(atan2(g.hole_y - y, g.hole_x - x) + 0.01 * i, 50, 500_000 + 37_000 * i, 790_000 + 4_000 * i)
+		var sim := PuttSim.new(g, x, y)
+		sim.start(shot)
+		var frame := 0
+		while sim.rolling:
+			for k in (7 + frame % 5): # nombre de pas variable par image, comme en vrai
+				sim.step()
+			frame += 1
+		shots.append(shot)
+		x = sim.x
+		y = sim.y
+		if sim.holed:
+			break
+	var r := HoleReplay.replay(s, shots)
+	check(r.ok and r.x == x and r.y == y and r.putts == shots.size(), "partie jouée image par image = rejeu « serveur »")
+
+
+func test_invalid_shots_rejected() -> void:
+	var bad_power := Shot.make(0.0, 50, Shot.UP_US + 5, Shot.DOWN_US)
+	var bad_mode := Shot.make(0.0, 70, 500_000, Shot.DOWN_US)
+	var too_late := Shot.make(0.0, 50, 500_000, Shot.DOWN_US + Shot.OVER_US + 1)
+	check(not bad_power.is_valid() and not bad_mode.is_valid() and not too_late.is_valid(), "coups impossibles refusés")
+	var g := Green.flat(11.0)
+	var dist := g.start_y - g.hole_y
+	var good := Shot.make(-PI / 2.0, 120, roundi((dist + 0.4) / (120.0 * Shot.FT) * Shot.UP_US), Shot.DOWN_US)
+	var r := HoleReplay.replay_on(g, [good, good])
+	check(not r.ok, "coup joué après le trou refusé")
+
+
+func test_timing_error_direction() -> void:
+	var early := Shot.make(0.0, 50, 500_000, Shot.DOWN_US - 50_000)
+	var late := Shot.make(0.0, 50, 500_000, Shot.DOWN_US + 50_000)
+	check(absf(rad_to_deg(late.face_error()) - 1.0027) < 0.01, "50 ms de retard = environ 1°")
+	check(early.face_error() < 0.0 and late.face_error() > 0.0, "trop tôt = à gauche, trop tard = à droite")
+
+
+# ---------------------------------------------------------------- trou complet
+
+func test_club_carries() -> void:
+	# Moyennes des pros (Trackman) : bois 1 ≈ 275 v, fer 7 ≈ 172 v, cocheur d'allée ≈ 136 v
+	var d := FlightSim.full_carry(1) / 0.9144
+	var i7 := FlightSim.full_carry(8) / 0.9144
+	var pw := FlightSim.full_carry(11) / 0.9144
+	check(d > 250.0 and d < 285.0, "bois 1 : %d verges de vol" % roundi(d))
+	check(i7 > 160.0 and i7 < 182.0, "fer 7 : %d verges de vol" % roundi(i7))
+	check(pw > 125.0 and pw < 145.0, "cocheur d'allée : %d verges de vol" % roundi(pw))
+	var prev := 1e9
+	var ordered := true
+	for c in range(1, Clubs.count()):
+		var cy := FlightSim.full_carry(c)
+		ordered = ordered and cy < prev
+		prev = cy
+	check(ordered, "chaque bâton porte moins loin que le précédent")
+
+
+func _fly(c: Course, club: int, late_us := 0, boost := false, style := Shot.Style.FULL, spin := 0, side := 0) -> FlightSim:
+	var f := FlightSim.new(c, 0.0, 0.0)
+	var t := Shot.make_full(0.0, club, 1, 0, boost, style, spin, side)
+	f.start(Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, t.down_time_us() + late_us, boost, style, spin, side), Golfer.new())
+	f.run_to_end()
+	return f
+
+
+func test_wind() -> void:
+	var calm := _fly(Course.flat(), 8)
+	var head := Course.flat()
+	head.wind_y = -6.0 # vent de face (le coup va vers +y)
+	var tail := Course.flat()
+	tail.wind_y = 6.0
+	var cross := Course.flat()
+	cross.wind_x = 6.0
+	var fh := _fly(head, 8)
+	var ft := _fly(tail, 8)
+	var fc := _fly(cross, 8)
+	check(fh.carry < calm.carry - 8.0 and ft.carry > calm.carry + 5.0, "vent de face : plus court, de dos : plus long (%d / %d / %d m)" % [roundi(fh.carry), roundi(calm.carry), roundi(ft.carry)])
+	check(fc.x > 3.0, "vent de côté : la balle dérive (%.1f m)" % fc.x)
+
+
+func test_lie() -> void:
+	var c := Course.flat()
+	var fw := _fly(c, 8)
+	var rough := FlightSim.new(c, 0.0, 0.0)
+	rough.lie = Course.Surface.ROUGH
+	rough.start(Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new())
+	rough.run_to_end()
+	check(rough.carry < fw.carry, "du rough, la balle porte moins loin")
+
+
+func test_slice() -> void:
+	var c := Course.flat()
+	var late := _fly(c, 1, 40_000)
+	var early := _fly(c, 1, -40_000)
+	# Le coup va vers +y; la droite du golfeur est vers -x
+	check(late.x < -5.0 and early.x > 5.0, "trop tard = à droite, trop tôt = à gauche (%.0f m / %.0f m)" % [late.x, early.x])
+
+
+func test_boost() -> void:
+	var c := Course.flat()
+	var normal := _fly(c, 8)
+	var strong := _fly(c, 8, 0, true)
+	check(strong.carry > normal.carry + 8.0, "coup puissant : plus loin (%d v de plus)" % roundi((strong.carry - normal.carry) / 0.9144))
+	var s1 := Shot.make_full(0.0, 8, 500_000, 0)
+	var s2 := Shot.make_full(0.0, 8, 500_000, 0, true)
+	check(s2.down_time_us() < s1.down_time_us() / 2, "coup puissant : la jauge revient plus de deux fois plus vite")
+
+
+func test_lies_penalty() -> void:
+	var c := Course.flat()
+	var carries := []
+	for lie in [Course.Surface.FAIRWAY, Course.Surface.ROUGH, Course.Surface.DEEP_ROUGH]:
+		var f := FlightSim.new(c, 0.0, 0.0)
+		f.lie = lie
+		f.start(Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new())
+		f.run_to_end()
+		carries.append(roundi(f.carry / 0.9144))
+	check(carries[0] > carries[1] + 8 and carries[1] > carries[2] + 25, "fer 7 : allée %d v, rough %d v, gros rough %d v" % carries)
+
+
+func test_miss_costs_distance() -> void:
+	var c := Course.flat()
+	var good := _fly(c, 8)
+	var late := _fly(c, 8, 80_000)
+	check(late.carry < good.carry - 4.0, "frappe en retard : moins loin (%d v de moins)" % roundi((good.carry - late.carry) / 0.9144))
+	var g := Green.flat(10.0)
+	var a := PuttSim.new(g, 10.0, 22.0)
+	a.start(Shot.make(-PI / 2.0, 10, Shot.UP_US - 1, Shot.DOWN_US))
+	a.run_to_end()
+	var b := PuttSim.new(g, 10.0, 22.0)
+	b.start(Shot.make(-PI / 2.0, 10, Shot.UP_US - 1, Shot.DOWN_US - 100_000))
+	b.run_to_end()
+	check(b.y > a.y + 0.05, "putt frappé trop tôt : un peu plus court")
+
+
+func test_shot_styles() -> void:
+	var c := Course.flat()
+	var full := _fly(c, 8)
+	var punch := _fly(c, 8, 0, false, Shot.Style.PUNCH)
+	check(punch.launch_angle_deg < full.launch_angle_deg - 4.0 and punch.carry < full.carry, "punch : balle plus basse, moins de vol")
+	var lob_ok := Shot.style_allowed(Shot.Style.LOB, 13) and not Shot.style_allowed(Shot.Style.LOB, 8)
+	check(lob_ok, "lob : seulement avec un cocheur")
+	var lw := _fly(c, 13)
+	var lob := _fly(c, 13, 0, false, Shot.Style.LOB)
+	check(lob.launch_angle_deg > lw.launch_angle_deg + 8.0 and lob.carry < lw.carry, "lob : balle haute et courte")
+	check(Shot.make_full(0.0, 13, 1, 0, false, Shot.Style.LOB).down_time_us() < Shot.make_full(0.0, 13, 1, 0).down_time_us(), "lob : jauge plus rapide")
+
+
+func test_spin_and_side() -> void:
+	var c := Course.flat()
+	var more := _fly(c, 11, 0, false, Shot.Style.FULL, 2)
+	var less := _fly(c, 11, 0, false, Shot.Style.FULL, -2)
+	var roll_more := more.y - (more.start_y + more.carry)
+	var roll_less := less.y - (less.start_y + less.carry)
+	check(roll_more < roll_less, "plus de rétro-effet : la balle roule moins (%.1f m contre %.1f m)" % [roll_more, roll_less])
+	var fade := _fly(c, 8, 0, false, Shot.Style.FULL, 0, 2)
+	var draw := _fly(c, 8, 0, false, Shot.Style.FULL, 0, -2)
+	# Le coup va vers +y; la droite du golfeur est vers -x
+	check(fade.x < -3.0 and draw.x > 3.0, "fade courbe à droite, draw à gauche (%.0f m / %.0f m)" % [fade.x, draw.x])
+
+
+func test_golfer_fairness() -> void:
+	var g := Golfer.new()
+	check(g.is_valid(), "golfeur neutre valide")
+	g.distance = 2
+	check(not g.is_valid(), "talent gratuit refusé (la somme doit être 0)")
+	g.spin = -2
+	check(g.is_valid(), "talent payé ailleurs accepté")
+
+
+func test_courses_valid() -> void:
+	var ok := true
+	for s in range(1, 40):
+		var c := Course.from_seed(s)
+		ok = ok and c.surface_at(c.tee_x, c.tee_y) == Course.Surface.TEE
+		ok = ok and c.surface_at(c.hole_x, c.hole_y) == Course.Surface.GREEN
+		ok = ok and not c.out_of_bounds(c.hole_x, c.hole_y)
+	check(ok, "39 trous : départ sur le tertre, trou sur le green")
+	var margin_ok := true
+	for s2 in range(1, 200):
+		var g := Green.from_seed(s2)
+		for i in 36:
+			var a := TAU * i / 36.0
+			margin_ok = margin_ok and g.on_green(g.hole_x + cos(a) * 1.8, g.hole_y + sin(a) * 1.8)
+	check(margin_ok, "règle : le drapeau toujours à au moins 6 pi du bord du green (200 greens)")
+	# Drapeau d'une ronde
+	var base := HolePlay.full_hole(202612073)
+	var p1 := HolePlay.full_hole(202612073, 555)
+	var p1b := HolePlay.full_hole(202612073, 555)
+	var p2 := HolePlay.full_hole(202612073, 556)
+	check(p1.course.hole_x == p1b.course.hole_x and p1.course.hole_y == p1b.course.hole_y, "même numéro de ronde = même drapeau (tournoi : pareil pour tous)")
+	check(Vector2(p1.course.hole_x, p1.course.hole_y).distance_to(Vector2(p2.course.hole_x, p2.course.hole_y)) > 0.5
+		and Vector2(p1.course.hole_x, p1.course.hole_y).distance_to(Vector2(base.course.hole_x, base.course.hole_y)) > 0.5,
+		"autre ronde = autre position du drapeau")
+	var pins_ok := true
+	for ps in range(1, 120):
+		var hp := HolePlay.full_hole(202612073 + ps % 7, ps * 977)
+		var gg := hp.course.green
+		for i in 36:
+			var a := TAU * i / 36.0
+			pins_ok = pins_ok and gg.on_green(gg.hole_x + cos(a) * 1.8, gg.hole_y + sin(a) * 1.8)
+		pins_ok = pins_ok and hp.course.surface_at(hp.course.hole_x, hp.course.hole_y) == Course.Surface.GREEN
+	check(pins_ok, "drapeaux tirés au hasard : toujours sur le green, à 6 pi ou plus du bord")
+	var cat := CourseCatalog.list(20261208, 77)
+	var defi: Dictionary = cat[1]
+	check(CourseCatalog.round_pin_seed(defi, 1) == CourseCatalog.round_pin_seed(defi, 999) and CourseCatalog.round_pin_seed(cat[0], 1) != CourseCatalog.round_pin_seed(cat[0], 999),
+		"Défi du jour : mêmes drapeaux pour tous; parcours du jour : drapeaux de la ronde")
+	var hh := CourseCatalog.make_hole(cat[0], 3, 4242)
+	var hole3 := hh.hole_world()
+	var shot3 := Shot.make_full(atan2(hole3.y - hh.y, hole3.x - hh.x), 1, 1_500_000, Shot.DOWN_US)
+	hh.play(shot3)
+	var r3 := HoleReplay.replay_full(20261208 + 2, [shot3], null, 4242)
+	check(r3.ok and r3.x == hh.x and r3.y == hh.y, "rejeu serveur avec le drapeau de la ronde : même résultat")
+	# Chipper depuis le collet
+	var cs := 202612073
+	var h := HolePlay.full_hole(cs)
+	var c2 := h.course
+	var gx := c2.green_cx
+	var gy := c2.green_cy - c2.green_half.y + 0.3
+	while c2.surface_at(gx, gy) != Course.Surface.FRINGE and gy < c2.green_cy:
+		gy += 0.1
+	h.x = gx
+	h.y = gy
+	check(h.can_chip(), "balle sur le collet : on peut chipper")
+	var aim := atan2(c2.hole_y - gy, c2.hole_x - gx)
+	var chip := Shot.make_full(aim, Clubs.count() - 1, roundi(Shot.UP_US * 0.15), Shot.DOWN_US)
+	check(h.begin(chip) == "", "chip au cocheur accepté depuis le collet")
+	var hd := HolePlay.full_hole(cs)
+	var drv := Shot.make_full(0.0, Clubs.DRIVER, Shot.UP_US / 2, Shot.DOWN_US)
+	check(hd.begin(drv) == "", "bois 1 permis sur le tertre de départ")
+	var hf := HolePlay.full_hole(cs)
+	hf.x = hf.course.center_x(150.0)
+	hf.y = 150.0
+	var drv2 := Shot.make_full(0.0, Clubs.DRIVER, Shot.UP_US / 2, Shot.DOWN_US)
+	check(hf.course.surface_at(hf.x, hf.y) != Course.Surface.TEE and hf.begin(drv2) != ""
+		and hf.begin(Shot.make_full(0.0, 2, Shot.UP_US / 2, Shot.DOWN_US)) == "", "bois 1 refusé dans l'allée (bois 3 permis)")
+	var n := 0
+	while h.is_moving() and n < 20000:
+		h.step()
+		n += 1
+	check(not h.is_moving() and Course.dist(gx, gy, h.x, h.y) > 1.0, "le chip part et s'arrête (%.1f m plus loin, reste %.1f m)" % [Course.dist(gx, gy, h.x, h.y), h.distance_to_hole()])
+	var h2 := HolePlay.full_hole(cs)
+	h2.x = c2.hole_x
+	h2.y = c2.hole_y - 3.0
+	check(not h2.can_chip() and h2.begin(Shot.make_full(aim, 5, Shot.UP_US / 2, Shot.DOWN_US)) != "", "sur le green : on doit putter")
+	# Fosse de sable dans le cadre du green : coup complet, jamais le fer droit
+	var found := false
+	var lc: Dictionary = {}
+	for e in CourseCatalog.list(1, 1):
+		if e.id == "longchamp":
+			lc = e
+	for k in 18:
+		var hs := CourseCatalog.make_hole(lc, k + 1, 0)
+		var cc := hs.course
+		var yy := cc.green_cy - cc.green_half.y
+		while yy < cc.green_cy + cc.green_half.y and not found:
+			var xx := cc.green_cx - cc.green_half.x
+			while xx < cc.green_cx + cc.green_half.x:
+				if cc.in_green_rect(xx, yy) and cc.surface_at(xx, yy) == Course.Surface.SAND:
+					hs.x = xx
+					hs.y = yy
+					found = true
+					check(not hs.on_green_area() and not hs.can_chip(), "fosse de sable près du green : pas de putt, coup complet")
+					break
+				xx += 0.5
+			yy += 0.5
+		if found:
+			break
+	check(found, "Longchamp a une fosse dans le cadre d'un green")
+	# Tracé droit qui part un peu après le point vert et finit un peu avant le centre du cercle : 100 %
+	var tl := PackedInt32Array([400, 300, 700, 800])
+	var tt := PackedInt32Array()
+	var ta := Vector2(400, 300)
+	var tdir := (Vector2(700, 800) - ta).normalized()
+	for i in 41:
+		var q: Vector2 = ta + tdir * lerpf(25.0, 583.0 - 25.0, i / 40.0)
+		tt.append_array([roundi(q.x), roundi(q.y), i * 20])
+	var ev := SwingTrace.evaluate(tl, tt, 2000, true, 1.0)
+	check(ev.quality > 0.99, "tracé droit, départ et fin à quelques unités des bouts : tracé 100 %% (%.0f %%)" % (ev.quality * 100.0))
+	# Dénivelé : un drapeau plus haut se joue plus long
+	var up := 0
+	var down := 0
+	for k in 18:
+		var hl := CourseCatalog.make_hole(lc, k + 1, 0)
+		var dz := hl.elevation_to_hole()
+		if dz > 1.0 and hl.plays_like() > hl.distance_to_hole():
+			up += 1
+		elif dz < -1.0 and hl.plays_like() < hl.distance_to_hole():
+			down += 1
+	check(up > 0 and down > 0, "Longchamp : départs plus bas et plus hauts que le drapeau, distance jouée ajustée (%d en montée, %d en descente)" % [up, down])
+
+
+## Vrais greens de Longchamp : pentes du LiDAR, lisses et réalistes.
+func test_longchamp_greens() -> void:
+	Course.layout = "longchamp"
+	var real := true
+	var smooth := true
+	var slopes := PackedFloat64Array()
+	var pins_ok := true
+	for n in range(1, 19):
+		var g := Course.from_seed(n).green
+		real = real and g.real
+		var gr := g.gradient(g.hole_x, g.hole_y)
+		pins_ok = pins_ok and sqrt(gr[0] * gr[0] + gr[1] * gr[1]) < 0.03 + 1e-9
+		var x := 0.25
+		while x < g.w:
+			var y := 0.25
+			while y < g.h:
+				if g.edge(x, y) < -0.1:
+					var a := g.gradient(x, y)
+					var e := 0.01
+					var nx := (g.height(x + e, y) - g.height(x - e, y)) / (2.0 * e)
+					var ny := (g.height(x, y + e) - g.height(x, y - e)) / (2.0 * e)
+					smooth = smooth and absf(nx - a[0]) < 1e-3 and absf(ny - a[1]) < 1e-3
+					slopes.append(sqrt(a[0] * a[0] + a[1] * a[1]))
+				y += 1.3
+			x += 1.3
+	slopes.sort()
+	var med := slopes[slopes.size() / 2]
+	check(real, "18 vrais greens : altitudes du LiDAR")
+	check(smooth, "pente du green = dérivée exacte de son altitude (roulé sans à-coups)")
+	check(med > 0.008 and med < 0.04, "pente médiane des greens réaliste (%.1f %%)" % (med * 100.0))
+	check(pins_ok, "drapeaux sur une zone de 3 % de pente ou moins")
+	Course.layout = ""
+
+
+## Un « robot » joue un trou complet : bâton selon la distance, visée au drapeau
+## (sur un vrai parcours, il suit l'axe de l'allée dans les doglegs).
+func _bot_hole(s: int) -> Dictionary:
+	var h := HolePlay.full_hole(s)
+	var live := HolePlay.full_hole(s)
+	var frame := 0
+	while not h.holed and h.strokes < 15:
+		var hole := h.hole_world()
+		var target := _bot_target(h, hole)
+		var aim := atan2(target.y - h.y, target.x - h.x)
+		var d := Vector2(target.x - h.x, target.y - h.y).length() if target != hole else h.distance_to_hole()
+		var shot: Shot
+		if h.on_green_area():
+			var mode := 10 if d < 2.5 else (50 if d < 12.0 else 120)
+			shot = Shot.make(aim, mode, mini(Shot.UP_US - 1, roundi((d + 0.35) / (mode * Shot.FT) * Shot.UP_US)), Shot.DOWN_US)
+		else:
+			var club := Clubs.count() - 1
+			for c in range(Clubs.first_on(h.course.surface_at(h.x, h.y)), Clubs.count()):
+				if FlightSim.full_carry(c) <= d * 0.93:
+					club = c
+					break
+			var lv := clampf(d * 0.93 / FlightSim.full_carry(club), 0.05, 0.999)
+			shot = Shot.make_full(aim, club, roundi(lv * Shot.UP_US), Shot.DOWN_US)
+		h.play(shot)
+		# Le même coup, avancé image par image comme dans le jeu
+		live.begin(shot)
+		while live.is_moving():
+			for k in (5 + frame % 7):
+				live.step()
+			frame += 1
+	return {"h": h, "live": live}
+
+
+## Cible du robot : le drapeau s'il est à portée, sinon le point de l'axe de l'allée le plus loin à portée.
+func _bot_target(h: HolePlay, hole: Vector2) -> Vector2:
+	var reach := FlightSim.full_carry(1) * 0.93
+	var m := h.course.map
+	if m == null or h.distance_to_hole() <= reach or h.on_green_area():
+		return hole
+	var pts: Array = m.data.get("axe", [])
+	var ball := Vector2(h.x, h.y)
+	var k0 := 0
+	for k in pts.size():
+		if Vector2(pts[k][0], pts[k][1]).distance_to(ball) < Vector2(pts[k0][0], pts[k0][1]).distance_to(ball):
+			k0 = k
+	var best := hole
+	var best_d := 0.0
+	for k in range(k0, pts.size()):
+		var p := Vector2(pts[k][0], pts[k][1])
+		var dd := p.distance_to(ball)
+		if dd <= reach and dd > best_d:
+			best = p
+			best_d = dd
+	return best
+
+
+func test_bot_plays_full_hole() -> void:
+	var all_ok := true
+	var all_same := true
+	var total := 0
+	for s in [11, 12, 13]:
+		var r := _bot_hole(s)
+		var h: HolePlay = r.h
+		var live: HolePlay = r.live
+		all_ok = all_ok and h.holed
+		all_same = all_same and live.x == h.x and live.y == h.y and live.strokes == h.strokes
+		total += h.strokes
+		var rep := HoleReplay.replay_full(s, h.shots)
+		all_same = all_same and rep.ok and rep.putts == h.strokes and rep.holed
+	check(all_ok, "un robot termine 3 trous complets (%d coups au total)" % total)
+	check(all_same, "trou complet : image par image = rejeu « serveur »")
+
+
+func _trace_along(line: PackedInt32Array, rot_deg: float, offset: float, wobble: float, ms: int, upto := 1.0) -> PackedInt32Array:
+	var a := Vector2(line[0], line[1])
+	var b := Vector2(line[2], line[3])
+	var mid := (a + b) * 0.5
+	var u := (b - a).rotated(deg_to_rad(rot_deg))
+	var nrm := Vector2(-(b - a).normalized().y, (b - a).normalized().x)
+	var out := PackedInt32Array()
+	for i in 21:
+		var t := float(i) / 20.0 * upto
+		var p := mid - u * 0.5 + u * t + nrm * (offset + wobble * sin(i * 2.1))
+		out.append_array([roundi(p.x), roundi(p.y), roundi(t * ms)])
+	return out
+
+
+## Tracé dessiné en coordonnées de la ligne : shape(t) donne (s, d) = (position le long de la ligne 0..1, écart).
+func _trace_shape(line: PackedInt32Array, shape: Callable, points: int, ms: int) -> PackedInt32Array:
+	var a := Vector2(line[0], line[1])
+	var b := Vector2(line[2], line[3])
+	var u := b - a
+	var nrm := Vector2(-u.normalized().y, u.normalized().x)
+	var out := PackedInt32Array()
+	for i in points + 1:
+		var t := float(i) / points
+		var sd: Vector2 = shape.call(t)
+		var p := a + u * sd.x + nrm * sd.y
+		out.append_array([roundi(p.x), roundi(p.y), roundi(t * ms)])
+	return out
+
+
+func test_trace_detection() -> void:
+	var line := SwingTrace.random_line(4242)
+	var L := Vector2(line[2] - line[0], line[3] - line[1]).length()
+	var fidele := func(t: float) -> Vector2: return Vector2(t, 22.0 * sin(t * PI) + 6.0 * sin(t * 37.0))
+	var human := SwingTrace.evaluate(line, _trace_shape(line, fidele, 60, 900), 1400)
+	check(human.quality > 0.97 and human.fault == "", "tracé humain fidèle (léger arc, petit tremblement) : 100 %% (%d %%)" % roundi(human.quality * 100))
+	var dense := SwingTrace.evaluate(line, _trace_shape(line, fidele, 200, 900), 1400)
+	var sparse := SwingTrace.evaluate(line, _trace_shape(line, fidele, 25, 900), 1400)
+	check(absf(dense.quality - sparse.quality) < 0.03 and absf(dense.path_deg - sparse.path_deg) < 0.5,
+		"même dessin, peu ou beaucoup de points (doigt rapide ou lent) : même résultat")
+	var zig := SwingTrace.evaluate(line, _trace_shape(line, func(t): return Vector2(t, 45.0 * sin(t * 40.0)), 160, 900), 1400)
+	check(zig.quality < 0.35 and zig.fault == "zigzag", "zigzag serré autour de la ligne : contact raté (%d %%, %s)" % [roundi(zig.quality * 100), zig.fault])
+	var wide := SwingTrace.evaluate(line, _trace_shape(line, func(t): return Vector2(t, 90.0 * sin(t * 12.0)), 160, 900), 1400)
+	check(wide.quality < 0.3, "zigzag large : contact raté (%d %%)" % roundi(wide.quality * 100))
+	var scrib := SwingTrace.evaluate(line, _trace_shape(line, func(t): return Vector2(0.5 + 0.5 * sin(t * 18.0), 10.0 * sin(t * 50.0)), 200, 900), 1400)
+	check(scrib.quality < 0.1, "gribouillage de va-et-vient sur la ligne : contact raté (%d %%, %s)" % [roundi(scrib.quality * 100), scrib.fault])
+	var far := SwingTrace.evaluate(line, _trace_shape(line, func(t): return Vector2(t, 200.0), 40, 900), 1400)
+	check(far.quality < 0.4 and far.fault in ["ecart", "sortie"], "tracé droit mais à côté de la ligne : pénalisé (%d %%)" % roundi(far.quality * 100))
+	var near := SwingTrace.evaluate(line, _trace_shape(line, func(t): return Vector2(t, 14.0), 40, 900), 1400)
+	check(near.quality > 0.97, "tracé un peu décalé (moins d'un demi-couloir) : pas pénalisé")
+	var excursion := SwingTrace.evaluate(line, _trace_shape(line, func(t): return Vector2(t, 260.0 * exp(-pow((t - 0.5) * 12.0, 2.0))), 80, 900), 1400)
+	check(excursion.quality < human.quality - 0.3, "grosse sortie de la ligne au milieu : pénalisée (%d %%)" % roundi(excursion.quality * 100))
+	var hook := SwingTrace.evaluate(line, _trace_shape(line, func(t): return Vector2(t, 0.0) if t < 0.95 else Vector2(0.95, (t - 0.95) * 600.0), 80, 900), 1400)
+	check(absf(hook.path_deg) < 2.0, "petit crochet à la fin : le path suit la direction moyenne (%.1f°)" % hook.path_deg)
+	var there_back := func(t: float) -> Vector2:
+		if t < 0.4: return Vector2(t / 0.4 * 0.8, 0.0)
+		if t < 0.6: return Vector2(0.8 - (t - 0.4) / 0.2 * 0.3, 0.0)
+		return Vector2(0.5 + (t - 0.6) / 0.4 * 0.5, 0.0)
+	var back := SwingTrace.evaluate(line, _trace_shape(line, there_back, 80, 900), 1400)
+	check(back.backtrack > 0.25 and back.quality < 0.3, "aller-retour sur la ligne : détecté et raté (%d %%)" % roundi(back.quality * 100))
+	var rev := SwingTrace.evaluate(line, _trace_shape(line, func(t): return Vector2(1.0 - t, 0.0), 40, 900), 1400)
+	check(rev.strike_v < -0.9 and rev.quality < 0.2, "tracé à l'envers : raté")
+	var mid := func(t: float) -> Vector2: return Vector2(t, 35.0 + 15.0 * sin(t * 9.0))
+	var mouse := SwingTrace.evaluate(line, _trace_shape(line, mid, 60, 900), 1400, false)
+	var finger := SwingTrace.evaluate(line, _trace_shape(line, mid, 60, 900), 1400, true)
+	check(finger.quality > mouse.quality + 0.1 and finger.quality > 0.8,
+		"au doigt, tolérance plus large qu'à la souris (%d %% contre %d %%)" % [roundi(finger.quality * 100), roundi(mouse.quality * 100)])
+	var ok := true
+	for i in 50:
+		var l := SwingTrace.random_line(i * 131 + 5)
+		var e := SwingTrace.evaluate(l, _trace_shape(l, fidele, 50, 900), 1400)
+		ok = ok and e.quality > 0.95
+	check(ok and L > 0.0, "tracé fidèle bien noté sur 50 lignes différentes (gauche, droite, penchées)")
+	check(SwingTrace.grade_name(1.0) == "Parfait" and SwingTrace.grade_name(0.1) == "Raté" and SwingTrace.fault_tip("zigzag") != "", "notes et conseils du tracé")
+
+
+func test_difficulty() -> void:
+	var c := Course.flat()
+	var carries := []
+	var downs := []
+	for lvl in Shot.LEVELS.size():
+		var s := Shot.make_full(PI / 2.0, 5, Shot.UP_US - 1, 0)
+		s.difficulty = lvl
+		s.down_us = s.down_time_us()
+		var f := FlightSim.new(c, 0.0, 0.0)
+		f.start(s, Golfer.new())
+		f.run_to_end()
+		carries.append(f.carry)
+		downs.append(s.down_time_us())
+	check(carries[0] < carries[1] and carries[1] < carries[2] and carries[2] < carries[3],
+		"niveau plus haut = plus loin (fer 5 : %s)" % ", ".join(carries.map(func(v): return "%.0f m" % v)))
+	check(downs[0] > downs[1] and downs[1] > downs[2] and downs[2] > downs[3], "niveau plus haut = jauge plus rapide")
+	var late := Shot.make_full(0.0, 5, Shot.UP_US - 1, Shot.DOWN_US + 40000)
+	var late_e := Shot.make_full(0.0, 5, Shot.UP_US - 1, 0)
+	late_e.difficulty = 3
+	late_e.down_us = late_e.down_time_us() + 40000
+	var late_b := Shot.make_full(0.0, 5, Shot.UP_US - 1, 0)
+	late_b.difficulty = 0
+	late_b.down_us = late_b.down_time_us() + 40000
+	check(absf(late_e.face_error()) > absf(late_b.face_error()), "même retard : plus pénalisé au niveau Élite qu'au niveau Débutant")
+	var line := SwingTrace.random_line(31)
+	var a := Vector2(line[0], line[1])
+	var b := Vector2(line[2], line[3])
+	var n := Vector2(-(b - a).normalized().y, (b - a).normalized().x)
+	var tr := PackedInt32Array()
+	for i in 41:
+		var p := a.lerp(b, i / 40.0) + n * 45.0
+		tr.append_array([roundi(p.x), roundi(p.y), i * 20])
+	var easy := SwingTrace.evaluate(line, tr, 2000, false, Shot.LEVELS[0][3])
+	var hard := SwingTrace.evaluate(line, tr, 2000, false, Shot.LEVELS[3][3])
+	check(easy.quality > hard.quality + 0.1, "même tracé : mieux noté au niveau Débutant (%d %% contre %d %%)" % [roundi(easy.quality * 100), roundi(hard.quality * 100)])
+	var sd := Shot.make_full(0.0, 5, 1_000_000, Shot.DOWN_US)
+	sd.difficulty = 3
+	check(Shot.from_dict(sd.to_dict()).difficulty == 3 and Shot.from_dict({"kind": 1, "club": 5}).difficulty == 2,
+		"le niveau voyage avec le coup (rejeu serveur); ancien coup sans niveau = Pro")
+	# Impact sur la face : talon = fade (droite), pointe = draw (gauche); haut = plus haut, bas = plus bas
+	var base_sw := SwingTrace.neutral()
+	var res := {}
+	for k in ["centre", "pointe", "talon", "haut", "bas"]:
+		var sw := base_sw.duplicate()
+		match k:
+			"pointe": sw.strike = 0.8
+			"talon": sw.strike = -0.8
+			"haut": sw.strike_v = 0.8
+			"bas": sw.strike_v = -0.8
+		var fs := FlightSim.new(c, 0.0, 0.0)
+		fs.start(Shot.make_full(PI / 2.0, 1, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new(), sw)
+		var apex := 0.0
+		while fs.phase == FlightSim.Phase.AIR:
+			fs.step()
+			apex = maxf(apex, fs.z)
+		res[k] = [fs.x, apex]
+	# (x plus grand = vers la gauche, comme dans les autres tests)
+	check(res.pointe[0] > res.centre[0] + 5.0 and res.talon[0] < res.centre[0] - 5.0,
+		"bois 1 : pointe = draw (%.0f m à gauche), talon = fade (%.0f m à droite)" % [res.pointe[0] - res.centre[0], res.centre[0] - res.talon[0]])
+	# Fer 9, face ouverte par rapport au path, impact vers la pointe (le coup de Sébastien) :
+	# l'engrenage est presque nul sur un fer, la balle doit quand même tourner vers la droite (fade)
+	var swi := SwingTrace.neutral()
+	swi.strike = 0.4
+	swi.path_deg = -0.3
+	var si := Shot.make_full(PI / 2.0, 10, Shot.UP_US - 1, Shot.DOWN_US)
+	si.down_us = si.down_time_us() + 8000 # un peu tard = face ouverte
+	var fi := FlightSim.new(c, 0.0, 0.0)
+	fi.start(si, Golfer.new(), swi)
+	while fi.phase == FlightSim.Phase.AIR:
+		fi.step()
+	check(rad_to_deg(si.face_error()) > 0.1 and fi.x < 0.0, "fer 9 face ouverte / path ext.-int., impact pointe : la balle finit à droite, pas de draw (x %.2f m)" % fi.x)
+	check(res.haut[1] > res.centre[1] - 0.5 and res.bas[1] < res.centre[1] - 2.0,
+		"haut de la face = balle plus haute (%.0f m), bas = plus basse (%.0f m), centre %.0f m" % [res.haut[1], res.bas[1], res.centre[1]])
+	var lnt := SwingTrace.random_line(8)
+	var ex_tr := PackedInt32Array()
+	for i in 21:
+		var t := i / 20.0
+		ex_tr.append_array([roundi(lerpf(lnt[0], lnt[2], t)) + 60, roundi(lerpf(lnt[1], lnt[3], t)), i * 40])
+	var s_easy := SwingTrace.evaluate(lnt, ex_tr, 2000, false, Shot.LEVELS[0][3])
+	var s_hard := SwingTrace.evaluate(lnt, ex_tr, 2000, false, Shot.LEVELS[3][3])
+	check(absf(s_hard.strike) > absf(s_easy.strike) + 0.15, "même écart au bout : plus décentré au niveau Élite (cible plus petite)")
+	var bad := Shot.make_full(0.0, 5, 1_000_000, Shot.DOWN_US)
+	bad.difficulty = 9
+	check(not bad.is_valid(), "niveau inconnu refusé")
+
+
+func test_meter_edges() -> void:
+	# 2e touche juste après le bout de la jauge (avant que l'image suivante ne la fasse redescendre),
+	# et 3e touche juste après la fin de la zone permise : le coup doit rester valide.
+	var m := PowerMeter.new()
+	var got := []
+	m.struck.connect(func(u: int, d: int): got.append([u, d]))
+	var tmpl := Shot.make_full(0.0, 7, 1, 0)
+	m.down_us = tmpl.down_time_us()
+	m.over_us = tmpl.over_us()
+	m.tap(1_000_000)
+	m.tap(1_000_000 + Shot.UP_US + 5000)
+	m.tap(1_000_000 + Shot.UP_US + 5000 + m.down_us + m.over_us + 40_000)
+	var ok := got.size() == 1
+	if ok:
+		var s := Shot.make_full(0.0, 7, got[0][0], got[0][1])
+		ok = s.is_valid()
+	check(ok, "jauge : touchers juste après les limites = coup quand même valide (pas refusé)")
+	m.free()
+
+
+func _tree_shot(tf: TreeField, club := 7) -> FlightSim:
+	var c := Course.flat()
+	c._trees = tf
+	var f := FlightSim.new(c, 0.0, 0.0)
+	f.start(Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new())
+	f.run_to_end()
+	return f
+
+
+func test_trees() -> void:
+	var free := _tree_shot(TreeField.new())
+	# Un feuillu sur la trajectoire, la balle traverse le côté de sa couronne
+	var y_mid := free.carry * 0.5
+	var leafy := TreeField.new()
+	leafy.add(3.5, y_mid, 0.0, 40.0, 6.0, false)
+	var a := _tree_shot(leafy)
+	var b := _tree_shot(leafy)
+	check(a.in_leaves and a.y < free.y - 10.0 and a.y > y_mid - 5.0,
+		"feuillage : la balle est freinée (%.0f m au lieu de %.0f) sans être arrêtée net" % [a.y, free.y])
+	check(a.x == b.x and a.y == b.y and a.tree_hits == b.tree_hits, "arbres : même coup = même résultat (rejeu)")
+	# Un tronc juste devant : la balle, encore basse, rebondit vers l'arrière
+	var trunk := TreeField.new()
+	trunk.add(0.0, 6.0, 0.0, 20.0, 4.0, false)
+	var t := _tree_shot(trunk)
+	check(t.tree_hits > 0 and t.y < 6.0, "tronc : la balle rebondit (finit à %.1f m)" % t.y)
+	# Les arbres du vrai parcours sont bien chargés pour la physique
+	var lc := Course.from_map("longchamp", 1)
+	check(lc.trees().size() > 50, "Longchamp : %d arbres dans la physique" % lc.trees().size())
+
+
+func test_swing_trace() -> void:
+	var line := SwingTrace.random_line(12345)
+	var ok := true
+	for i in 200:
+		ok = ok and SwingTrace.line_is_valid(SwingTrace.random_line(i * 31 + 7))
+	check(ok and line != SwingTrace.random_line(12346), "lignes au hasard, toujours dans la zone et de longueur permise")
+	var up_ok := true
+	var min_ax := 1000
+	var max_ax := 0
+	var min_tilt := 0.0
+	var max_tilt := 0.0
+	for i in 300:
+		var l := SwingTrace.random_line(i * 7919 + 3)
+		up_ok = up_ok and l[3] < l[1] - 300
+		min_ax = mini(min_ax, l[0])
+		max_ax = maxi(max_ax, l[0])
+		var tilt := rad_to_deg(atan2(l[2] - l[0], l[1] - l[3]))
+		min_tilt = minf(min_tilt, tilt)
+		max_tilt = maxf(max_tilt, tilt)
+	check(up_ok and min_ax < 250 and max_ax > 750 and min_tilt < -30.0 and max_tilt > 30.0,
+		"ligne toujours du bas vers le haut, départ à gauche/centre/droite, angles variés")
+	check(not SwingTrace.line_is_valid(PackedInt32Array([500, 200, 500, 850])), "ligne du haut vers le bas refusée")
+	var snap := Shot.make_full(0.0, 1, roundi(Shot.UP_US * 0.97), Shot.DOWN_US)
+	check(snap.level() == 1.0 and Shot.make(0.0, 50, roundi(Shot.UP_US * 0.97), Shot.DOWN_US).level() < 1.0,
+		"coup complet : 97 % compte pour 100 % (pas au putting)")
+	var late := Shot.make_full(0.0, 1, 1_000_000, 0)
+	late.down_us = late.down_time_us() + late.over_us()
+	check(late.is_valid(), "jauge arrêtée au bout sans 3e touche : coup accepté (en retard au maximum)")
+	check(not SwingTrace.line_is_valid(PackedInt32Array([0, 0, 1000, 1000])), "ligne trop longue refusée")
+	var perfect := SwingTrace.evaluate(line, _trace_along(line, 0.0, 0.0, 0.0, 800), 1400)
+	check(absf(perfect.path_deg) < 0.5 and absf(perfect.strike) < 0.05 and perfect.quality > 0.95, "tracé parfait : path neutre, impact au centre")
+	var rotated := SwingTrace.evaluate(line, _trace_along(line, 8.0, 0.0, 0.0, 800), 1400)
+	check(rotated.path_deg > 3.0, "tracé tourné : path de l'intérieur vers l'extérieur (%.1f°)" % rotated.path_deg)
+	var shifted := SwingTrace.evaluate(line, _trace_along(line, 0.0, 90.0, 0.0, 800), 1400)
+	check(shifted.strike > 0.4, "tracé décalé : impact sur la pointe")
+	var high := SwingTrace.evaluate(line, _trace_along(line, 0.0, 0.0, 0.0, 800, 1.2), 1400)
+	var low := SwingTrace.evaluate(line, _trace_along(line, 0.0, 0.0, 0.0, 800, 0.8), 1400)
+	check(high.strike_v > 0.3 and low.strike_v < -0.3, "doigt plus loin que le bout = haut de la face, avant = bas")
+	var shaky := SwingTrace.evaluate(line, _trace_along(line, 0.0, 0.0, 70.0, 800), 1400)
+	check(shaky.quality < perfect.quality - 0.2, "tracé tremblant : contact moins bon")
+	var slow := SwingTrace.evaluate(line, _trace_along(line, 0.0, 0.0, 0.0, 2500), 1400)
+	check(slow.coverage < 0.7 and absf(slow.path_deg) > 2.0, "trop lent : élan incomplet, coup erratique")
+	var c := Course.flat()
+	var good := FlightSim.new(c, 0.0, 0.0)
+	good.start(Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new(), perfect)
+	good.run_to_end()
+	var mess := SwingTrace.neutral()
+	mess.quality = 0.0 # tracé gribouillé : contact raté
+	var bad := FlightSim.new(c, 0.0, 0.0)
+	bad.start(Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new(), mess)
+	bad.run_to_end()
+	check(bad.carry < good.carry * 0.65, "tracé gribouillé : contact raté, beaucoup moins loin (%.0f m au lieu de %.0f m)" % [bad.carry, good.carry])
+	var toe := FlightSim.new(c, 0.0, 0.0)
+	toe.start(Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new(), shifted)
+	toe.run_to_end()
+	check(toe.carry < good.carry - 3.0 and absf(toe.x - good.x) < 4.0, "impact sur la pointe d'un fer : moins loin, à peine dévié (%+.1f m)" % (toe.x - good.x))
+	var io := FlightSim.new(c, 0.0, 0.0)
+	io.start(Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new(), rotated)
+	io.run_to_end()
+	check(io.x > good.x + 2.0, "path intérieur-extérieur, face droite : draw (%.1f m)" % (io.x - good.x))
+	# Rejeu serveur avec tracé
+	var s := 202612073
+	var h := HolePlay.full_hole(s)
+	var shot := Shot.make_full(0.0, 1, 1_500_000, Shot.DOWN_US)
+	var hole := h.hole_world()
+	shot.aim_urad = roundi(atan2(hole.y - h.y, hole.x - h.x) * 1e6)
+	shot.line = SwingTrace.random_line(99)
+	shot.trace = _trace_along(shot.line, 5.0, 20.0, 10.0, 900)
+	h.play(shot)
+	var r := HoleReplay.replay_full(s, [Shot.from_dict(shot.to_dict())])
+	check(r.ok and r.x == h.x and r.y == h.y, "coup avec tracé : le serveur obtient le même résultat")
+
+
+func test_water() -> void:
+	# Un trou avec de l'eau : on tire au cocheur vers le milieu de l'étang, à plusieurs forces
+	var s := 202612073
+	var c: Course = null
+	while true:
+		c = Course.from_seed(s)
+		if not c.water.is_empty() and c.par != 3:
+			break
+		s += 1
+	var w := c.water
+	check(c.surface_at(w[0], w[1]) == Course.Surface.WATER, "l'étang est une surface d'eau")
+	var club := 13
+	var sx := w[0] - w[2] - 30.0 # 30 m avant le bord de l'eau
+	while c.water_q(sx, w[1]) < 1.3 or c.out_of_bounds(sx, w[1]):
+		sx += 2.0 # on se place hors de l'eau, dans les limites
+	var h: HolePlay = null
+	for k in range(30, 100, 3): # au moins une force finit dans l'eau
+		h = HolePlay.full_hole(s)
+		h.x = sx
+		h.y = w[1]
+		h.play(Shot.make_full(0.0, club, roundi(k / 100.0 * (Shot.UP_US - 1)), Shot.DOWN_US))
+		if h.penalty != "":
+			break
+	check(h.strokes == 2 and h.penalty.begins_with("Dans l'eau") and h.course.water_q(h.x, h.y) > 1.0,
+		"balle dans l'eau : 1 coup de pénalité, déposée hors de l'eau")
+
+
+func test_longchamp() -> void:
+	Course.layout = "longchamp"
+	check(CourseMap.hole_count("longchamp") == 18, "18 trous dans data/longchamp")
+	var pars := 0
+	var ok := true
+	var margin_ok := true
+	var len_ok := true
+	var w_in := 0
+	var w_wet := 0
+	for n in range(1, 19):
+		var c := Course.from_seed(n)
+		pars += c.par
+		ok = ok and c.hole_number == n
+		ok = ok and c.surface_at(c.tee_x, c.tee_y) == Course.Surface.TEE and not c.out_of_bounds(c.tee_x, c.tee_y)
+		ok = ok and c.surface_at(c.hole_x, c.hole_y) == Course.Surface.GREEN and not c.out_of_bounds(c.hole_x, c.hole_y)
+		var g := c.green
+		for i in 36:
+			var a := TAU * i / 36.0
+			margin_ok = margin_ok and g.on_green(g.hole_x + cos(a) * 1.83, g.hole_y + sin(a) * 1.83)
+		var yd := float(c.map.data.get("longueur_jeu", c.length)) / 0.9144 # le long de l'allée (doglegs)
+		# 0,83 : le couloir du trou 11 n'a pas de place pour un départ plus reculé (environ 350 v pour 415)
+		len_ok = len_ok and yd > c.map.yards * 0.83 and yd < float(c.map.data.verges_bleu) * 1.03
+		for pond in c.map.ponds:
+			# Points à 3 m d'écart dans chaque plan d'eau : presque tous sont de l'eau
+			var r2 := Rect2(pond[0], Vector2.ZERO)
+			for p in pond:
+				r2 = r2.expand(p)
+			var x := r2.position.x
+			while x < r2.end.x:
+				var y := r2.position.y
+				while y < r2.end.y:
+					if absf(x) < 150.0 and y > c.map.my0 + 5.0 and y < c.map.my0 + c.map.mny * c.map.mres - 5.0 \
+							and Geometry2D.is_point_in_polygon(Vector2(x, y), pond):
+						w_in += 1
+						if c.surface_at(x, y) == Course.Surface.WATER:
+							w_wet += 1
+					y += 3.0
+				x += 3.0
+	check(pars == 72, "normale 72 (%d)" % pars)
+	check(ok, "18 trous : départ sur le tertre, trou sur le vrai green")
+	check(margin_ok, "règle des 6 pi sur les 18 vrais greens")
+	check(len_ok, "longueurs proches de la carte de pointage (départs blancs à bleus, -17 % à +3 %)")
+	check(w_wet > w_in * 0.97, "les étangs sont de l'eau (%d points sur %d)" % [w_wet, w_in])
+	var c1 := Course.from_seed(1)
+	check(absf(c1.height(0.0, 0.0)) < 0.5 and c1.height(0.0, 100.0) == Course.from_seed(1).height(0.0, 100.0), "relief réel lu au départ, toujours le même")
+	var all_ok := true
+	var all_same := true
+	var total := 0
+	var worst := 0
+	for s in range(1, 19):
+		var r := _bot_hole(s)
+		var h: HolePlay = r.h
+		var live: HolePlay = r.live
+		all_ok = all_ok and h.holed
+		all_same = all_same and live.x == h.x and live.y == h.y and live.strokes == h.strokes
+		total += h.strokes
+		worst = maxi(worst, h.strokes - h.course.par)
+		var rep := HoleReplay.replay_full(s, h.shots)
+		all_same = all_same and rep.ok and rep.putts == h.strokes and rep.holed
+	check(all_ok, "un robot joue les 18 trous de Longchamp (%d coups, pire trou : %+d)" % [total, worst])
+	check(all_same, "Longchamp : image par image = rejeu « serveur »")
+	Course.layout = ""
+	# Drapeaux au hasard à chaque ronde, toujours à 6 pi du bord; même numéro = mêmes drapeaux
+	var entry := {}
+	for e in CourseCatalog.list(20261208, 12345):
+		if e.id == "longchamp":
+			entry = e
+	check(entry.get("ready", false), "Longchamp jouable dans le choix du parcours")
+	var pins_ok := true
+	var moved := 0
+	for n in range(1, 19):
+		var a := CourseCatalog.make_hole(entry, n, 777)
+		var b := CourseCatalog.make_hole(entry, n, 777)
+		var o := CourseCatalog.make_hole(entry, n, 0)
+		pins_ok = pins_ok and a.course.hole_x == b.course.hole_x and a.course.hole_y == b.course.hole_y
+		pins_ok = pins_ok and a.green.inside_by(a.green.hole_x, a.green.hole_y, Green.PIN_MARGIN)
+		pins_ok = pins_ok and a.course.surface_at(a.course.hole_x, a.course.hole_y) == Course.Surface.GREEN
+		if Course.dist(a.course.hole_x, a.course.hole_y, o.course.hole_x, o.course.hole_y) > 1.0:
+			moved += 1
+	check(pins_ok and moved >= 14, "Longchamp : drapeaux de la ronde valides et identiques pour tous (%d/18 déplacés)" % moved)
+	var bot := _bot_entry(entry, 5, 777)
+	var rep := HoleReplay.replay_entry(entry, 5, bot.shots, 777)
+	check(bot.holed and rep.ok and rep.putts == bot.strokes, "Longchamp : rejeu « serveur » avec le catalogue (trou 5, %d coups)" % bot.strokes)
+
+
+func _bot_entry(entry: Dictionary, n: int, pin_seed: int) -> HolePlay:
+	var h := CourseCatalog.make_hole(entry, n, pin_seed)
+	while not h.holed and h.strokes < 15:
+		var hole := h.hole_world()
+		var target := _bot_target(h, hole)
+		var aim := atan2(target.y - h.y, target.x - h.x)
+		var d := Vector2(target.x - h.x, target.y - h.y).length() if target != hole else h.distance_to_hole()
+		var shot: Shot
+		if h.on_green_area():
+			var mode := 10 if d < 2.5 else (50 if d < 12.0 else 120)
+			shot = Shot.make(aim, mode, mini(Shot.UP_US - 1, roundi((d + 0.35) / (mode * Shot.FT) * Shot.UP_US)), Shot.DOWN_US)
+		else:
+			var club := Clubs.count() - 1
+			for c in range(Clubs.first_on(h.course.surface_at(h.x, h.y)), Clubs.count()):
+				if FlightSim.full_carry(c) <= d * 0.93:
+					club = c
+					break
+			var lv := clampf(d * 0.93 / FlightSim.full_carry(club), 0.05, 0.999)
+			shot = Shot.make_full(aim, club, roundi(lv * Shot.UP_US), Shot.DOWN_US)
+		h.play(shot)
+	return h
+
+
+func test_miss_face() -> void:
+	print("\n[Coup complètement raté : face très ouverte]")
+	for lvl in [3, 2, 0]:
+		var s := Shot.new()
+		s.kind = Shot.Kind.FULL
+		s.club = 4
+		s.difficulty = lvl
+		s.up_us = 1_000_000
+		s.down_us = s.down_time_us() + s.over_us()
+		var miss := rad_to_deg(s.face_error())
+		check(absf(miss - float(Shot.MISS_FACE_DEG[lvl])) < 0.05, "niveau %s, raté complet : face ouverte de %.1f°" % [Shot.LEVEL_NAMES[lvl], miss])
+		s.down_us = s.down_time_us() - s.over_us()
+		check(absf(rad_to_deg(s.face_error()) + float(Shot.MISS_FACE_DEG[lvl])) < 0.05, "niveau %s, beaucoup trop tôt : face fermée d'autant" % Shot.LEVEL_NAMES[lvl])
+	var p := Shot.new()
+	p.kind = Shot.Kind.FULL
+	p.club = 4
+	p.difficulty = 2
+	p.up_us = 1_000_000
+	p.down_us = p.down_time_us() + 20_000
+	var small := rad_to_deg(p.face_error())
+	check(small > 0.5 and small < 0.65, "Pro, 20 ms de retard : erreur fine inchangée (%.2f°)" % small)
+	p.down_us = p.down_time_us() + 110_000
+	var mid := rad_to_deg(p.face_error())
+	check(mid > 5.0, "Pro, 110 ms de retard : face déjà bien ouverte (%.1f°, avant 3,2°)" % mid)

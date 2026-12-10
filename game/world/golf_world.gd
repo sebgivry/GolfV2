@@ -1,0 +1,841 @@
+class_name GolfWorld
+extends Node3D
+## Le monde 3D de GolfPro : UN seul monde pour tout le trou, du départ au fond de la coupe (le putting
+## se joue sur le même terrain, sans changer de scène). Il ne fait que MONTRER l'état du jeu, lu dans
+## main.gd ; il ne décide jamais où va la balle.
+## Coordonnées : x du parcours -> X, y du parcours -> Z, altitude -> Y (mètres).
+## Le green a ses propres coordonnées (0..w, 0..h) : on y ajoute l'origine du green.
+
+const BALL_R := 0.0214
+const ADDR_BACK := 3.0
+const ADDR_UP := 1.2
+const ADDR_DROP := 5.6
+const FLYOVER_S := 5.5
+const SETTLE_S := 1.4
+const CUP_CAM_DIST := 1.0
+
+var game: Node
+var course: Course
+var green: Green
+var camera := Camera3D.new()
+var realtime_shadows := false ## (réglage de l'ancienne version : ici, les ombres sont précalculées)
+var grass_enabled := true
+var style := "shade"
+
+var _env: Environment
+var _hole := Node3D.new() ## terrain, arbres, eau du trou (refaits à chaque trou)
+var _terrain_mat := ShaderMaterial.new()
+var _leaf_mat := ShaderMaterial.new()
+var _bark_mat := ShaderMaterial.new()
+var _water_mat := ShaderMaterial.new()
+var _far_mat := ShaderMaterial.new()
+var _ponds: Array = [] ## [polygone, niveau]
+var ground: Terrain
+var _slope: Dictionary = {}
+var _detail: Texture2D = preload("res://assets/sol/detail.png")
+
+var ball: MeshInstance3D
+var ball_shadow: MeshInstance3D
+var cup: MeshInstance3D
+var cup3d: MeshInstance3D
+var pin: Node3D
+var target_ring: MeshInstance3D
+var pin_label := Label3D.new()
+var pin_dist := Label3D.new()
+var aim_arrow := MeshInstance3D.new()
+var _arrow_mesh := ImmediateMesh.new()
+var _arrow_key := Vector4(INF, 0, 0, 0)
+var trail_mesh := ImmediateMesh.new()
+var _trail_mat := ShaderMaterial.new()
+var putt_trail := ImmediateMesh.new()
+var marker := MeshInstance3D.new()
+
+# Caméra
+var rig := CameraRig.new()
+var flyover_t := -1.0
+var _fly_path := PackedVector2Array()
+var _fly_len := PackedFloat32Array()
+var _look := Vector3.ZERO
+var _cam_pos := Vector3.ZERO
+var _has_cam := false
+var _cam_vel := Vector3.ZERO
+var _look_vel := Vector3.ZERO
+var _settle := 0.0
+var _was_flying := false
+var _was_putting := false
+var _cup_cam := false
+var _cup_dir := Vector2.ZERO
+var _follow_dir := Vector2.RIGHT
+
+
+func _ready() -> void:
+	_make_environment()
+	add_child(_hole)
+	_terrain_mat.shader = preload("res://game/world/terrain.gdshader")
+	_terrain_mat.set_shader_parameter("detail", _detail)
+	_leaf_mat.shader = preload("res://game/world/foliage.gdshader")
+	_leaf_mat.set_shader_parameter("atlas", preload("res://assets/arbres/feuillage.png"))
+	_leaf_mat.set_shader_parameter("atlas_n", preload("res://assets/arbres/feuillage_n.png"))
+	_far_mat.shader = preload("res://game/world/tree_far.gdshader")
+	_far_mat.set_shader_parameter("atlas", preload("res://assets/arbres/lointains.png"))
+	_bark_mat.shader = preload("res://game/world/bark.gdshader")
+	_bark_mat.set_shader_parameter("detail", _detail)
+	_water_mat.shader = preload("res://game/world/water.gdshader")
+	_water_mat.set_shader_parameter("detail", _detail)
+	_trail_mat.shader = preload("res://game/world/trail.gdshader")
+	_make_props()
+	camera.fov = 52.0
+	camera.near = 0.03
+	camera.far = 3000.0
+	add_child(camera)
+	camera.current = true
+
+
+func _make_environment() -> void:
+	var sky_mat := ShaderMaterial.new()
+	sky_mat.shader = preload("res://game/world/sky.gdshader")
+	sky_mat.set_shader_parameter("clouds", _detail)
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	sky.process_mode = Sky.PROCESS_MODE_QUALITY
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_SKY
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	_env.ambient_light_color = Color("#9fb6cf")
+	_env.ambient_light_energy = 0.55
+	_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	# Les couleurs sont choisies telles qu'elles doivent apparaître : pas de courbe qui les délave
+	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	_env.tonemap_exposure = 1.0
+	# Perspective aérienne : le loin se fond dans le bleu pâle de l'horizon
+	_env.fog_enabled = true
+	_env.fog_mode = Environment.FOG_MODE_DEPTH
+	_env.fog_light_color = Color("#c4dbee")
+	_env.fog_light_energy = 1.0
+	_env.fog_depth_begin = 140.0
+	_env.fog_depth_end = 1400.0
+	_env.fog_depth_curve = 1.6
+	_env.fog_density = 0.75
+	_env.fog_sky_affect = 0.0
+	var we := WorldEnvironment.new()
+	we.environment = _env
+	add_child(we)
+	# Lumière pour les petits objets (balle, drapeau) ; le sol et les arbres ont leur propre éclairage
+	var sun := DirectionalLight3D.new()
+	sun.light_color = Color("#fff1d8")
+	sun.light_energy = 1.3
+	sun.shadow_enabled = false
+	add_child(sun)
+	sun.look_at_from_position(Vector3(-0.6659, 0.4994, -0.5549), Vector3.ZERO)
+
+
+func _make_props() -> void:
+	ball = Props.make_ball(BALL_R)
+	(ball.material_override as StandardMaterial3D).emission = Color(0.55, 0.55, 0.53)
+	add_child(ball)
+	ball_shadow = Props.make_ball_shadow()
+	add_child(ball_shadow)
+	cup = Props.make_cup()
+	(cup.material_override as StandardMaterial3D).no_depth_test = true
+	(cup.material_override as StandardMaterial3D).render_priority = 10
+	add_child(cup)
+	cup3d = Props.make_cup_3d()
+	add_child(cup3d)
+	pin = Props.make_pin()
+	add_child(pin)
+	for l: Label3D in [pin_label, pin_dist]:
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.fixed_size = true
+		l.pixel_size = 0.0012
+		l.no_depth_test = true
+		l.outline_size = 8
+		l.modulate = Color("#f3efe2")
+		l.outline_modulate = Color(0.05, 0.12, 0.07, 0.85)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		add_child(l)
+	pin_label.text = "▼"
+	pin_label.font_size = 22
+	pin_label.offset = Vector2(0, -6)
+	pin_dist.font_size = 26
+	pin_dist.offset = Vector2(0, 20)
+	target_ring = Props.flat_decal(1.0, Props.radial([[0.0, Color(1, 1, 1, 0)], [0.78, Color(1, 1, 1, 0)],
+		[0.84, Color(1, 1, 1, 0.85)], [0.94, Color(1, 1, 1, 0.85)], [1.0, Color(1, 1, 1, 0)]]))
+	target_ring.material_override.no_depth_test = true
+	add_child(target_ring)
+	aim_arrow.mesh = _arrow_mesh
+	var am := ShaderMaterial.new()
+	am.shader = preload("res://game/world/aim_arrow.gdshader")
+	aim_arrow.material_override = am
+	aim_arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(aim_arrow)
+	var trail_mi := MeshInstance3D.new()
+	trail_mi.mesh = trail_mesh
+	trail_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(trail_mi)
+	var pt := MeshInstance3D.new()
+	pt.mesh = putt_trail
+	pt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(pt)
+	# Petit repère d'alignement devant la balle, au putting
+	var bx := BoxMesh.new()
+	bx.size = Vector3(0.008, 0.003, 1.0)
+	marker.mesh = bx
+	marker.material_override = Props.line_material(0.9)
+	add_child(marker)
+
+
+# ---------------------------------------------------------------- le trou
+
+## Point 3D au-dessus du point (x, y) du parcours, posé sur le relief.
+func p3(x: float, y: float, lift := 0.0) -> Vector3:
+	return Vector3(x, course.height(x, y) + lift, y)
+
+
+## Point 3D au-dessus du point (x, y) du green (coordonnées du green).
+func gp3(x: float, y: float, lift := 0.0) -> Vector3:
+	return p3(x + course.green_origin_x(), y + course.green_origin_y(), lift)
+
+
+func vis_height(x: float, y: float) -> float:
+	return ground.vis_height(x, y) if ground != null else course.height(x, y)
+
+
+func set_green(g: Green, st: String) -> void:
+	green = g
+	_slope = _slope_maps(g)
+	set_style(st)
+
+
+func set_style(st: String) -> void:
+	style = st
+
+
+func set_course(c: Course) -> void:
+	course = c
+	green = c.green
+	if _slope.is_empty():
+		_slope = _slope_maps(green)
+	for n in _hole.get_children():
+		n.queue_free()
+	_ponds.clear()
+	var m := c.map
+	var tp := func(k: String, v: Variant) -> void:
+		_terrain_mat.set_shader_parameter(k, v)
+	var map_tex := ImageTexture.create_from_image(_precise(m.map))
+	tp.call("map_tex", map_tex)
+	tp.call("map_origin", Vector2(m.mx0, m.my0))
+	tp.call("map_size", Vector2(m.mnx, m.mny) * m.mres)
+	tp.call("map_scale", m.mscale)
+	tp.call("green_tex", ImageTexture.create_from_image(_precise(m.green_img)))
+	tp.call("green_origin", Vector2(c.green_origin_x(), c.green_origin_y()))
+	tp.call("green_size", Vector2(m.green_img.get_width(), m.green_img.get_height()) * m.green_res)
+	tp.call("green_scale", m.green_scale)
+	tp.call("collar_m", Green.COLLAR * Green.EDGE_UNIT)
+	var sd: Dictionary = m.data.get("ombre", {})
+	if not sd.is_empty():
+		var shade := CourseMap.image(CourseMap.ROOT + m.course_name + "/" + sd.image)
+		tp.call("shade_tex", ImageTexture.create_from_image(_with_mips(shade)))
+		tp.call("shade_origin", Vector2(sd.x0, sd.y0))
+		tp.call("shade_size", Vector2(sd.nx, sd.ny) * float(sd.res))
+	tp.call("tee", Vector2(c.tee_x, c.tee_y))
+	tp.call("green_c", Vector2(c.green_cx, c.green_cy))
+	tp.call("hole_pos", Vector2(c.hole_x, c.hole_y))
+	tp.call("hole_r", PuttSim.HOLE_R)
+	tp.call("axis_dir", Vector2(c.green_cx - c.tee_x, c.green_cy - c.tee_y).normalized())
+	tp.call("slope_h", ImageTexture.create_from_image(_slope.height))
+	tp.call("slope_shade", ImageTexture.create_from_image(_slope.shade))
+	tp.call("n0", _slope.n0)
+	tp.call("nb", _slope.nb)
+	ground = Terrain.build(c, _hole, _terrain_mat)
+	Forest.build(c, ground, _hole, _leaf_mat, _bark_mat, _far_mat)
+	_make_water()
+	Horizon.build(c, _hole)
+	_add_tee_markers()
+	var hp := p3(c.hole_x, c.hole_y)
+	cup.position = hp + Vector3(0, 0.006, 0)
+	cup3d.position = hp - Vector3(0, PuttSim.CUP_DEPTH * 0.5, 0)
+	pin.position = hp
+	pin_label.position = hp + Vector3(0, 2.15, 0)
+	pin_dist.position = hp + Vector3(0, 2.15, 0)
+	rig.trees = c.trees()
+	_fly_path = PackedVector2Array()
+	_has_cam = false
+	_cup_cam = false
+	flyover_t = 0.0
+	_arrow_key = Vector4(INF, 0, 0, 0)
+
+
+## Cartes de distance en demi-flottants : le filtre bilinéaire d'une image 8 bits rend souvent un
+## résultat arrondi à 8 bits (1/8 m ici) et les contours deviennent des marches d'escalier.
+static func _precise(img: Image) -> Image:
+	var c := img.duplicate() as Image
+	c.convert(Image.FORMAT_RGBAH)
+	return c
+
+
+static func _with_mips(img: Image) -> Image:
+	var c := img.duplicate() as Image
+	c.generate_mipmaps()
+	return c
+
+
+## Images du green pour lire les pentes au putting : altitudes (« 1 teinte = 1 po ») et ombrage
+## (lumière du haut à gauche, relief exagéré). Même calcul que l'ancienne vue, sur le rectangle du green.
+func _slope_maps(g: Green) -> Dictionary:
+	const R := 10
+	const BAND := 0.0254
+	var pw := int(ceilf(g.w)) * R
+	var ph := int(ceilf(g.h)) * R
+	var hm := PackedFloat32Array()
+	hm.resize(pw * ph)
+	var lo := INF
+	var hi := -INF
+	for j in ph:
+		for i in pw:
+			var x := (i + 0.5) / R
+			var y := (j + 0.5) / R
+			var h := g.height(x, y)
+			hm[j * pw + i] = h
+			if g.on_green(x, y):
+				lo = minf(lo, h)
+				hi = maxf(hi, h)
+	var light := Vector3(-1, -1, 1.1).normalized()
+	var ex := 6.0 if g.real else 14.0
+	var shade := PackedByteArray()
+	shade.resize(pw * ph)
+	for j in ph:
+		for i in pw:
+			var il := maxi(i - 1, 0)
+			var ir := mini(i + 1, pw - 1)
+			var ju := maxi(j - 1, 0)
+			var jd := mini(j + 1, ph - 1)
+			var gx := (hm[j * pw + ir] - hm[j * pw + il]) * R / float(ir - il)
+			var gy := (hm[jd * pw + i] - hm[ju * pw + i]) * R / float(jd - ju)
+			var n := Vector3(-gx * ex, -gy * ex, 1.0).normalized()
+			var f := clampf(1.0 + 1.6 * (n.dot(light) - light.z), 0.45, 1.5)
+			shade[j * pw + i] = roundi(f / 1.5 * 255.0)
+	var n0 := floorf(lo / BAND)
+	return {
+		"height": Image.create_from_data(pw, ph, false, Image.FORMAT_RF, hm.to_byte_array()),
+		"shade": Image.create_from_data(pw, ph, false, Image.FORMAT_L8, shade),
+		"n0": n0,
+		"nb": maxf(1.0, floorf(hi / BAND) - n0),
+	}
+
+
+## Chaque étang : un plan posé juste sous sa berge la plus basse ; le bord vient de la carte de l'eau.
+func _make_water() -> void:
+	var m := course.map
+	_water_mat.set_shader_parameter("map_tex", ImageTexture.create_from_image(_precise(m.map)))
+	_water_mat.set_shader_parameter("map_origin", Vector2(m.mx0, m.my0))
+	_water_mat.set_shader_parameter("map_size", Vector2(m.mnx, m.mny) * m.mres)
+	_water_mat.set_shader_parameter("map_scale", m.mscale)
+	for poly in m.ponds:
+		var lvl := Terrain.water_level(course, poly)
+		var grown := Geometry2D.offset_polygon(poly, 1.5)
+		var shape: PackedVector2Array = grown[0] if not grown.is_empty() else poly
+		var idx := Geometry2D.triangulate_polygon(shape)
+		if idx.is_empty():
+			continue
+		_ponds.append([poly, lvl])
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in idx:
+			st.set_normal(Vector3.UP)
+			st.add_vertex(Vector3(shape[i].x, lvl, shape[i].y))
+		var mi := MeshInstance3D.new()
+		mi.mesh = st.commit()
+		mi.material_override = _water_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_hole.add_child(mi)
+
+
+func _add_tee_markers() -> void:
+	var c := course
+	for sx in [-3.0, 3.0]:
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.11
+		sm.height = 0.22
+		mi.mesh = sm
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("#1f6fe0")
+		m.roughness = 0.35
+		mi.material_override = m
+		mi.position = p3(c.tee_x + sx, c.tee_y + 1.5, 0.1)
+		_hole.add_child(mi)
+
+
+func water_level() -> float:
+	if game != null and game.play != null:
+		var p := Vector2(game.play.splash_x, game.play.splash_y)
+		for pond in _ponds:
+			if Geometry2D.is_point_in_polygon(p, pond[0]):
+				return pond[1]
+	return _ponds[0][1] if not _ponds.is_empty() else 0.0
+
+
+func apply_shadows() -> void:
+	pass
+
+
+func prewarm() -> void:
+	pass
+
+
+func end_prewarm() -> void:
+	pass
+
+
+## Gerbe d'eau quand la balle tombe dans l'étang.
+func splash(at: Vector3) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.emitting = false
+	p.amount = 60
+	p.lifetime = 1.1
+	p.explosiveness = 0.95
+	p.direction = Vector3.UP
+	p.spread = 28.0
+	p.initial_velocity_min = 3.0
+	p.initial_velocity_max = 7.0
+	p.gravity = Vector3(0, -9.8, 0)
+	p.scale_amount_min = 0.12
+	p.scale_amount_max = 0.3
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 6
+	sm.rings = 3
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.9, 0.97, 1.0)
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.material = m
+	p.mesh = sm
+	p.position = at
+	add_child(p)
+	p.emitting = true
+	var ring := Props.flat_decal(1.0, Props.radial([[0.0, Color(1, 1, 1, 0)], [0.7, Color(1, 1, 1, 0)],
+		[0.85, Color(1, 1, 1, 0.9)], [1.0, Color(1, 1, 1, 0)]]))
+	ring.position = at + Vector3(0, 0.03, 0)
+	add_child(ring)
+	var tw := create_tween()
+	tw.tween_property(ring, "scale", Vector3(6, 1, 6), 1.2)
+	tw.parallel().tween_property(ring.material_override, "albedo_color:a", 0.0, 1.2)
+	tw.tween_callback(func():
+		ring.queue_free()
+		p.queue_free())
+
+
+# ---------------------------------------------------------------- chaque image
+
+func _putting(g: Node) -> bool:
+	return g.putting_view()
+
+
+func _process(delta: float) -> void:
+	if course == null or game == null:
+		return
+	var g: Node = game
+	var play: HolePlay = g.play
+	var putting := _putting(g)
+	var holed: bool = g.holed
+	var moving: bool = play.is_moving()
+	# Lecture des pentes : seulement au putting (en vue du dessus, toujours en couleurs)
+	var gm := 0
+	if putting:
+		gm = 1 if (style == "colors" or not g.view3d) else 2
+	_terrain_mat.set_shader_parameter("green_mode", gm)
+	# ---- la balle
+	var dist_cam := camera.global_position.distance_to(ball.position)
+	var bs := 1.0
+	var bp: Vector3
+	var on_green_ball: bool = play.putt != null or g._drop >= 0.0 or (putting and not moving)
+	if on_green_ball:
+		# Au putting (et dans la coupe), la balle suit les coordonnées du green ; ball_z < 0 dans le trou
+		if not g.view3d:
+			var px_per_m := get_viewport().get_visible_rect().size.y / maxf(camera.size, 0.01)
+			bs = maxf(1.0, 13.0 / (BALL_R * px_per_m))
+		var bz: float = minf(g.ball_z, 0.0)
+		bp = gp3(g.ball_x, g.ball_y, BALL_R * bs + bz)
+		ball_shadow.visible = not holed and bz > -0.001
+		ball_shadow.position = gp3(g.ball_x + 0.008, g.ball_y + 0.006, 0.004)
+		if moving and bz > -0.001:
+			Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
+	else:
+		var ground := course.height(play.x, play.y)
+		var bz: float = g.ball_z if (play.flight != null and moving) else ground
+		bs = clampf(dist_cam / 25.0, 1.5, 12.0) if g.view3d else clampf(dist_cam / 25.0, 1.5, 40.0)
+		bp = Vector3(play.x, maxf(bz, ground) + BALL_R * bs, play.y)
+		ball_shadow.visible = not holed
+		ball_shadow.position = Vector3(play.x + 0.01, ground + 0.004, play.y + 0.008)
+		if moving and bz <= ground + 0.05:
+			Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
+	ball.scale = Vector3.ONE * bs
+	ball.position = bp
+	ball_shadow.scale = Vector3.ONE * minf(bs, 1.5)
+	ball.visible = not holed or g.view3d
+	cup.visible = not g.view3d
+	if not g.view3d:
+		var px := get_viewport().get_visible_rect().size.y / maxf(camera.size, 0.01)
+		cup.scale = Vector3.ONE * maxf(1.0, 16.0 / (PuttSim.HOLE_R * px))
+	pin.visible = not holed
+	# ---- aides : cible, flèche, drapeau lointain
+	var bx: float = play.x
+	var by: float = play.y
+	target_ring.visible = not moving and not holed and g.full_shot() and not g._awaiting and not g.menu.visible
+	if target_ring.visible:
+		var carry: float = g.aim_carry()
+		var tx: float = bx + cos(g.aim) * carry
+		var ty: float = by + sin(g.aim) * carry
+		target_ring.position = p3(tx, ty, 0.05)
+		var s := clampf(carry * 0.035, 0.8, 9.0)
+		target_ring.scale = Vector3(s, 1, s)
+	pin_dist.text = Fmt.yards(Course.dist(bx, by, course.hole_x, course.hole_y))
+	pin_label.visible = (not holed and (not g.view3d or Course.dist(bx, by, course.hole_x, course.hole_y) > 25.0)) \
+		and not g.menu.visible and not putting
+	pin_dist.visible = pin_label.visible
+	aim_arrow.visible = target_ring.visible and g.view3d
+	marker.visible = putting and not moving and not holed and g.view3d
+	if marker.visible:
+		var a := gp3(g.ball_x + cos(g.aim) * 0.06, g.ball_y + sin(g.aim) * 0.06, 0.004)
+		var b := gp3(g.ball_x + cos(g.aim) * 0.4, g.ball_y + sin(g.aim) * 0.4, 0.004)
+		marker.scale = Vector3(1, 1, a.distance_to(b))
+		marker.look_at_from_position((a + b) * 0.5, b)
+	# ---- traînées
+	var pts: PackedVector3Array = g.flight_trail
+	if moving and play.flight != null and play.putt == null and not pts.is_empty():
+		pts = pts.duplicate()
+		var head := Vector3(play.x, play.flight.z, play.y)
+		if head.distance_to(pts[-1]) > 0.02:
+			pts.append(head)
+	_update_trail(pts)
+	_update_putt_trail(g.trail, play.putt != null and moving, g.ball_x, g.ball_y)
+	_update_camera(g, delta, putting)
+	if aim_arrow.visible:
+		var vis_aim: float = g.aim
+		if _has_cam and flyover_t < 0.0:
+			var la := Vector2(_look.x - bx, _look.z - by)
+			if la.length() > 5.0:
+				vis_aim = la.angle()
+		_update_arrow(bx, by, vis_aim, g.aim_carry())
+
+
+func _update_arrow(bx: float, by: float, aim: float, carry: float) -> void:
+	var key := Vector4(bx, by, aim, carry)
+	if key.is_equal_approx(_arrow_key):
+		return
+	_arrow_key = key
+	_arrow_mesh.clear_surfaces()
+	var d := Vector2(cos(aim), sin(aim))
+	var side := Vector2(-d.y, d.x)
+	var start := 1.2
+	var stop := clampf(carry - 2.0, 6.0, 30.0)
+	var half := 0.32
+	_arrow_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	var n := 24
+	for i in n + 1:
+		var t := float(i) / n
+		var dist := lerpf(start, stop, t)
+		var c := Vector2(bx, by) + d * dist
+		var w := half * lerpf(0.75, 1.15, t)
+		var a := smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.7, 1.0, t))
+		for k in 2:
+			var q := c + side * w * (1.0 if k == 0 else -1.0)
+			_arrow_mesh.surface_set_color(Color(1, 1, 1, a))
+			_arrow_mesh.surface_set_uv(Vector2(float(k), dist))
+			_arrow_mesh.surface_add_vertex(p3(q.x, q.y, 0.07))
+	_arrow_mesh.surface_end()
+
+
+func _update_trail(points: PackedVector3Array) -> void:
+	trail_mesh.clear_surfaces()
+	if points.size() < 2:
+		return
+	var cam := camera.global_position
+	var fwd := -camera.global_transform.basis.z
+	var n := points.size()
+	var first := 0
+	while first < n - 1 and (points[first] - cam).dot(fwd) < 3.0:
+		first += 1
+	if n - first < 2:
+		return
+	trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, _trail_mat)
+	for i in range(first, n):
+		var p := points[i] + Vector3(0, 0.05, 0)
+		var dir := (points[mini(i + 1, n - 1)] - points[maxi(i - 1, 0)]).normalized()
+		var side := dir.cross(cam - p)
+		side = side.normalized() if side.length() > 0.05 * p.distance_to(cam) else Vector3(-dir.z, 0, dir.x).normalized()
+		var t := float(i) / float(n - 1)
+		var w := clampf(p.distance_to(cam) * 0.0055, 0.08, 1.8) * (0.55 + 0.45 * t)
+		var col := Color(1, 1, 1, 0.12 + 0.8 * t * t)
+		trail_mesh.surface_set_color(col)
+		trail_mesh.surface_set_uv(Vector2(0, t))
+		trail_mesh.surface_add_vertex(p - side * w)
+		trail_mesh.surface_set_color(col)
+		trail_mesh.surface_set_uv(Vector2(1, t))
+		trail_mesh.surface_add_vertex(p + side * w)
+	trail_mesh.surface_end()
+
+
+func _update_putt_trail(trail: PackedVector2Array, rolling: bool, bx: float, by: float) -> void:
+	putt_trail.clear_surfaces()
+	if trail.size() < 2 and not (rolling and trail.size() == 1):
+		return
+	putt_trail.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, Props.line_material(0.6))
+	for p in trail:
+		putt_trail.surface_add_vertex(gp3(p.x, p.y, 0.006))
+	if rolling:
+		putt_trail.surface_add_vertex(gp3(bx, by, 0.006))
+	putt_trail.surface_end()
+
+
+# ---------------------------------------------------------------- caméra
+
+func _update_camera(g: Node, delta: float, putting: bool) -> void:
+	var play: HolePlay = g.play
+	if not g.view3d:
+		_top_camera(g, putting)
+		return
+	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	_env.fog_enabled = true
+	if putting:
+		_putt_camera(g, delta)
+		_was_putting = true
+		return
+	if _was_putting:
+		_was_putting = false
+		_has_cam = false
+	if flyover_t >= 0.0:
+		if play.is_moving() or play.on_green_area():
+			flyover_t = -1.0
+		else:
+			flyover_t += delta
+			if flyover_t < FLYOVER_S:
+				_flyover_camera(flyover_t / FLYOVER_S, delta)
+				return
+			flyover_t = -1.0
+			_has_cam = true
+	var moving: bool = play.is_moving() and g._hold <= 0.0
+	var pos: Vector3
+	var look: Vector3
+	var ballp := ball.position
+	var flying: bool = moving and play.flight != null
+	if _was_flying and not flying and not play.holed and play.penalty == "" and g._awaiting:
+		_settle = SETTLE_S
+	_was_flying = flying
+	if _settle > 0.0:
+		_settle -= delta
+		if g._awaiting and play.flight != null and rig.state != CameraRig.Shot.NONE:
+			flying = true
+		else:
+			_settle = 0.0
+	if flying and rig.state == CameraRig.Shot.NONE:
+		rig.launch(ballp, play.flight.launch_speed, _cam_pos)
+	elif not flying and rig.state != CameraRig.Shot.NONE:
+		rig.stop()
+	if flying:
+		var tgt: Array = rig.target(play.flight, ballp, g.shot_aim, vis_height, delta)
+		pos = tgt[0]
+		look = tgt[1]
+	else:
+		rig.relax_fov(delta)
+		var d := Vector3(cos(g.aim), 0, sin(g.aim))
+		pos = ballp - d * ADDR_BACK + Vector3(0, ADDR_UP, 0)
+		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
+		pos = rig.clear_address(ballp, pos)
+		look = Vector3(ballp.x + d.x * 22.0, ballp.y - ADDR_DROP, ballp.z + d.z * 22.0)
+	if not _has_cam:
+		_cam_pos = pos
+		_look = look
+		_cam_vel = Vector3.ZERO
+		_look_vel = Vector3.ZERO
+		_has_cam = true
+	elif delta > 0.0:
+		var st := rig.smooth_time(delta)
+		var a: Array = CameraRig.smooth_damp(_cam_pos, pos, _cam_vel, st, delta)
+		_cam_pos = a[0]
+		_cam_vel = a[1]
+		var b: Array = CameraRig.smooth_damp(_look, look, _look_vel, st, delta)
+		_look = b[0]
+		_look_vel = b[1]
+	camera.position = _cam_pos + rig.shake_offset(Time.get_ticks_msec() / 1000.0)
+	camera.fov = rig.fov
+	camera.look_at(_look)
+
+
+## Putting : accroupi derrière la balle ; pendant le roulement, la caméra suit la balle d'un peu
+## plus haut ; près du trou, elle passe de l'autre côté de la coupe et regarde la balle tomber.
+func _putt_camera(g: Node, delta: float) -> void:
+	var rolling: bool = g.is_rolling()
+	var holed: bool = g.holed
+	camera.fov = 46.0
+	var fx: float = g.start_x if rolling else g.ball_x
+	var fy: float = g.start_y if rolling else g.ball_y
+	var a: float = g.shot_aim if rolling else g.aim
+	var dx := cos(a)
+	var dy := sin(a)
+	var cam_target := gp3(fx - dx * 1.6, fy - dy * 1.6, 0.75)
+	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.0, 6.0)
+	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead * 0.45, fy + dy * ahead * 0.45)
+	var to_hole := Vector2(green.hole_x - g.ball_x, green.hole_y - g.ball_y)
+	if not rolling and not holed and g._drop < 0.0:
+		_cup_cam = false
+	elif not _cup_cam and rolling and g.play.putt != null and to_hole.length() < CUP_CAM_DIST:
+		var v := Vector2(g.play.putt.vx, g.play.putt.vy)
+		if v.length() > 0.05 and v.normalized().dot(to_hole.normalized()) > 0.9:
+			_cup_cam = true
+			_cup_dir = v.normalized()
+	if rolling and not _cup_cam and g.play.putt != null:
+		var v := Vector2(g.play.putt.vx, g.play.putt.vy)
+		if v.length() > 0.02:
+			_follow_dir = _follow_dir.lerp(v.normalized(), 1.0 - pow(0.9, delta * 60.0)).normalized()
+		cam_target = gp3(g.ball_x - _follow_dir.x * 2.2, g.ball_y - _follow_dir.y * 2.2, 1.3)
+		target = gp3(g.ball_x + _follow_dir.x * 0.6, g.ball_y + _follow_dir.y * 0.6)
+	elif not rolling:
+		_follow_dir = Vector2(dx, dy)
+	if _cup_cam:
+		var sd := Vector2(-_cup_dir.y, _cup_dir.x)
+		var hx: float = green.hole_x
+		var hy: float = green.hole_y
+		cam_target = gp3(hx + _cup_dir.x * 0.85 + sd.x * 0.3, hy + _cup_dir.y * 0.85 + sd.y * 0.3, 0.45)
+		target = gp3(hx - _cup_dir.x * 0.15, hy - _cup_dir.y * 0.15, -0.01)
+	if not _has_cam:
+		_look = target
+		_cam_pos = cam_target
+		_has_cam = true
+	else:
+		var k := 0.08 if rolling else 0.35
+		if _cup_cam:
+			k = 0.12
+		_look = _look.lerp(target, 1.0 - pow(1.0 - k, delta * 60.0))
+		_cam_pos = _cam_pos.lerp(cam_target, 1.0 - pow(1.0 - 0.1, delta * 60.0)) if rolling or _cup_cam else cam_target
+	camera.position = _cam_pos
+	camera.look_at(_look)
+
+
+func _flyover_camera(t: float, delta: float) -> void:
+	var c := course
+	var e := t * t * (3.0 - 2.0 * t)
+	if _fly_path.size() < 2:
+		_build_fly_path()
+	var total := _fly_len[_fly_len.size() - 1]
+	var s0 := minf(35.0, total * 0.15)
+	var p := _fly_at(lerpf(s0, total, e))
+	var down := smoothstep(0.86, 1.0, t)
+	var lift := lerpf(38.0, 24.0, smoothstep(0.0, 0.8, t)) * (1.0 - down) + 2.5 * down
+	var pos := Vector3(p.x, vis_height(p.x, p.y) + lift, p.y)
+	var flag := p3(c.hole_x, c.hole_y)
+	var g: Node = game
+	var d := Vector3(cos(g.aim), 0, sin(g.aim))
+	var ballp := ball.position
+	var addr_look := Vector3(ballp.x + d.x * 22.0, ballp.y - ADDR_DROP, ballp.z + d.z * 22.0)
+	var look := flag.lerp(addr_look, smoothstep(0.55, 1.0, t))
+	var addr := ballp - d * ADDR_BACK + Vector3(0, ADDR_UP, 0)
+	pos = pos.lerp(addr, down)
+	if delta > 0.0 and flyover_t > delta * 1.5:
+		_cam_vel = (pos - _cam_pos) / delta
+		_look_vel = (look - _look) / delta
+	_cam_pos = pos
+	_look = look
+	camera.fov = 52.0
+	camera.position = pos
+	camera.look_at(look)
+
+
+func _build_fly_path() -> void:
+	var c := course
+	var pts := PackedVector2Array()
+	var axe: Array = c.map.data.get("axe", [])
+	if axe.size() >= 2:
+		for q in axe:
+			pts.append(Vector2(q[0], q[1]))
+	else:
+		pts.append(Vector2(c.tee_x, c.tee_y))
+		pts.append(Vector2(c.green_cx, c.green_cy))
+	pts.reverse()
+	var res := PackedVector2Array([pts[0]])
+	var carry := 0.0
+	for i in range(1, pts.size()):
+		var a := pts[i - 1]
+		var b := pts[i]
+		var L := a.distance_to(b)
+		var s := 4.0 - carry
+		while s <= L:
+			res.append(a.lerp(b, s / L))
+			s += 4.0
+		carry = L - (s - 4.0)
+	res.append(pts[pts.size() - 1])
+	for pass_i in 6:
+		var sm := res.duplicate()
+		for i in range(1, res.size() - 1):
+			sm[i] = res[i - 1] * 0.25 + res[i] * 0.5 + res[i + 1] * 0.25
+		res = sm
+	_fly_path = res
+	_fly_len = PackedFloat32Array([0.0])
+	for i in range(1, res.size()):
+		_fly_len.append(_fly_len[i - 1] + res[i - 1].distance_to(res[i]))
+
+
+func _fly_at(dist: float) -> Vector2:
+	for i in range(1, _fly_path.size()):
+		if _fly_len[i] >= dist:
+			var seg := _fly_len[i] - _fly_len[i - 1]
+			return _fly_path[i - 1].lerp(_fly_path[i], (dist - _fly_len[i - 1]) / maxf(seg, 0.001))
+	return _fly_path[_fly_path.size() - 1]
+
+
+func skip_flyover() -> void:
+	flyover_t = -1.0
+	_has_cam = false
+
+
+func _input(event: InputEvent) -> void:
+	if flyover_t >= 0.0 and (event is InputEventScreenTouch or event is InputEventMouseButton) and event.pressed:
+		skip_flyover()
+
+
+## Vue du dessus : au putting, tout le green (et la balle si elle est sur le collet) ; sinon de la balle
+## au drapeau, le drapeau en haut de l'écran.
+func _top_camera(g: Node, putting: bool) -> void:
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	_env.fog_enabled = false
+	var play: HolePlay = g.play
+	var vs := get_viewport().get_visible_rect().size
+	var aspect := vs.x / maxf(1.0, vs.y)
+	if putting:
+		var px: float = g.start_x if g.is_rolling() else g.ball_x
+		var py: float = g.start_y if g.is_rolling() else g.ball_y
+		var x0 := minf(0.0, px - 1.0)
+		var y0 := minf(0.0, py - 1.0)
+		var x1 := maxf(green.w, px + 1.0)
+		var y1 := maxf(green.h, py + 1.0)
+		camera.size = maxf(y1 - y0, (x1 - x0) / aspect)
+		var c := gp3((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+		camera.look_at_from_position(c + Vector3(0, 200, 0), c, Vector3(0, 0, -1))
+	else:
+		var h := play.hole_world()
+		var from := Vector2(play.last_x, play.last_y) if play.is_moving() else Vector2(play.x, play.y)
+		var dir := (h - from).normalized()
+		if dir.length() < 0.5:
+			dir = Vector2(0, 1)
+		var span := from.distance_to(h)
+		camera.size = maxf(span * 1.3 + 22.0, 28.0)
+		var mid := (from + h) * 0.5
+		var c := Vector3(mid.x, course.height(mid.x, mid.y), mid.y)
+		camera.look_at_from_position(c + Vector3(0, 200, 0), c, Vector3(dir.x, 0, dir.y))
+	_has_cam = false
+
+
+## Point du parcours (x, y) sous un point de l'écran, en vue du dessus.
+func screen_to_course(pos: Vector2) -> Vector2:
+	var p := camera.project_position(pos, 200.0)
+	return Vector2(p.x, p.z)
+
+
+## Point du green (coordonnées du green) sous un point de l'écran, en vue du dessus.
+func screen_to_green(pos: Vector2) -> Vector2:
+	var p := camera.project_position(pos, 200.0)
+	return Vector2(p.x - course.green_origin_x(), p.z - course.green_origin_y())

@@ -1,0 +1,37 @@
+shader_type spatial;
+// Plan d'eau : bleu-vert profond, reflet du ciel plus fort en rasant (Fresnel), petites rides qui
+// bougent, éclat du soleil. Le bord suit la carte de l'eau (la même que la physique) et se fond dans la berge.
+render_mode unshaded, shadows_disabled, depth_draw_always, blend_mix;
+
+#include "res://game/world/look.gdshaderinc"
+
+uniform sampler2D map_tex : filter_linear, repeat_disable;
+uniform vec2 map_origin;
+uniform vec2 map_size;
+uniform float map_scale = 8.0;
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable;
+
+varying vec3 wpos;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+}
+
+void fragment() {
+	vec2 p = wpos.xz;
+	float d = (texture(map_tex, (p - map_origin) / map_size).b * 255.0 - 128.0) / map_scale;
+	vec2 r1 = vec2(texture(detail, p / 9.0 + vec2(TIME * 0.012, 0.0)).a, texture(detail, p / 7.0 + vec2(0.0, TIME * 0.015)).a);
+	vec2 r2 = vec2(texture(detail, p / 2.3 - vec2(TIME * 0.03, TIME * 0.02)).r, texture(detail, p / 2.9 + vec2(TIME * 0.025, 0.0)).r);
+	vec3 n = normalize(vec3((r1.x - 0.5) * 0.25 + (r2.x - 0.5) * 0.35, 1.0, (r1.y - 0.5) * 0.25 + (r2.y - 0.5) * 0.35));
+	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
+	float fres = 0.04 + 0.96 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
+	vec3 deep = srgb(vec3(0.07, 0.19, 0.21));
+	vec3 sky = srgb(mix(vec3(0.62, 0.78, 0.90), vec3(0.36, 0.60, 0.86), clamp(reflect(-v, n).y * 2.0, 0.0, 1.0)));
+	vec3 c = mix(deep, sky, clamp(fres * 1.2, 0.0, 0.6));
+	float spec = pow(max(dot(reflect(-SUN_DIR, n), v), 0.0), 180.0);
+	c += SUN_COL * spec * 2.5;
+	ALBEDO = c;
+	// Bord : l'eau s'éclaircit et devient transparente sur la vase de la berge
+	float edge = smoothstep(0.1, -0.9, d);
+	ALPHA = mix(0.0, 0.92, edge);
+}

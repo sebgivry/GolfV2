@@ -1,0 +1,195 @@
+shader_type spatial;
+// Le sol du trou, peint à chaque pixel à partir des cartes du parcours (aucune image précalculée).
+//  - les bords des surfaces (allée, sable, green, eau) sont lus en B-spline dans les cartes de distance :
+//    contours ronds, sans marches, nets à toute distance (largeur du fondu = taille d'un pixel à l'écran);
+//  - l'ombre des arbres et l'occlusion au pied des arbres viennent de la carte « ombre » du parcours;
+//  - la lumière est calculée ici (soleil + ciel), comme pour les arbres : un seul éclairage pour tout.
+// Mêmes règles de surfaces que core/course.gd (_map_surface) et core/green.gd (surface_at).
+render_mode unshaded, cull_disabled, shadows_disabled;
+
+#include "res://game/world/look.gdshaderinc"
+
+uniform sampler2D map_tex : filter_linear, repeat_disable; // R allée, V sable, B eau, A autres greens
+uniform vec2 map_origin;
+uniform vec2 map_size;
+uniform float map_scale = 8.0;
+uniform sampler2D green_tex : filter_linear, repeat_disable; // distance au bord du green
+uniform vec2 green_origin; // coin du rectangle du green (m, coordonnées du parcours)
+uniform vec2 green_size;
+uniform float green_scale = 16.0;
+uniform float green_res = 0.125;
+uniform float collar_m = 1.08;
+uniform sampler2D shade_tex : filter_linear_mipmap, repeat_disable; // R soleil, V occlusion
+uniform vec2 shade_origin;
+uniform vec2 shade_size;
+uniform sampler2D detail : filter_linear_mipmap_anisotropic, repeat_enable; // R herbe fine, V rough, B sable, A taches
+uniform vec2 tee;
+uniform vec2 green_c;
+uniform vec2 hole_pos;
+uniform float hole_r = 0.054;
+uniform vec2 axis_dir = vec2(0.0, 1.0); // direction du jeu (bandes de tonte)
+// Lecture des pentes sur le green (putting) : 0 rien, 1 couleurs (1 teinte = 1 po), 2 ombrage
+uniform int green_mode = 0;
+uniform sampler2D slope_h : filter_linear, repeat_disable;
+uniform sampler2D slope_shade : filter_linear, repeat_disable;
+uniform float n0 = 0.0;
+uniform float nb = 1.0;
+
+varying vec3 wpos;
+varying vec3 wnrm;
+
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+
+// B-spline cubique en 4 lectures bilinéaires : lisse (pas de cassure aux pixels de la carte).
+// Toujours dans l'image pleine résolution (textureLod 0) : une image réduite (mipmap) donnerait, en
+// regardant le sol en rasant, des bords en dents de scie. Le fondu d'un pixel (fwidth) suffit au loin.
+vec4 bspline(sampler2D t, vec2 uv, vec2 size) {
+	vec2 p = uv * size - 0.5;
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	vec2 f2 = f * f;
+	vec2 f3 = f2 * f;
+	vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+	vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+	vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+	vec2 w3 = f3 / 6.0;
+	vec2 g0 = w0 + w1;
+	vec2 g1 = w2 + w3;
+	vec2 h0 = (i - 0.5 + w1 / g0) / size;
+	vec2 h1 = (i + 1.5 + w3 / g1) / size;
+	return g0.y * (g0.x * textureLod(t, h0, 0.0) + g1.x * textureLod(t, vec2(h1.x, h0.y), 0.0))
+		+ g1.y * (g0.x * textureLod(t, vec2(h0.x, h1.y), 0.0) + g1.x * textureLod(t, h1, 0.0));
+}
+
+// Part couverte par la surface de distance signée d (< 0 dedans), fondu d'un pixel à l'écran.
+// d est d'abord borné : là où une carte s'arrête (bord du rectangle du green, de la carte), d saute
+// d'un coup ; sans borne, ce saut ferait un fondu énorme et un fil pointillé le long de ce bord.
+float inside(float d, float soft) {
+	d = clamp(d, -2.0, 2.0);
+	float e = max(fwidth(d) * 0.75, soft);
+	return 1.0 - smoothstep(-e, e, d);
+}
+
+// Bandes de tonte : 1 ou -1, fondu d'un pixel.
+float stripes(float u, float w) {
+	float e = max(fwidth(u / w) * 1.2, 0.002);
+	float d = abs(fract(u / w) - 0.5) - 0.25;
+	return mix(-1.0, 1.0, smoothstep(-e, e, d));
+}
+
+vec3 ramp(float t) {
+	vec3 c0 = vec3(0.165, 0.357, 0.843);
+	vec3 c1 = vec3(0.122, 0.710, 0.788);
+	vec3 c2 = vec3(0.235, 0.769, 0.353);
+	vec3 c3 = vec3(0.949, 0.824, 0.188);
+	vec3 c4 = vec3(0.949, 0.541, 0.180);
+	vec3 c5 = vec3(0.878, 0.224, 0.243);
+	t = clamp(t, 0.0, 1.0) * 5.0;
+	vec3 c = mix(c0, c1, clamp(t, 0.0, 1.0));
+	c = mix(c, c2, clamp(t - 1.0, 0.0, 1.0));
+	c = mix(c, c3, clamp(t - 2.0, 0.0, 1.0));
+	c = mix(c, c4, clamp(t - 3.0, 0.0, 1.0));
+	return mix(c, c5, clamp(t - 4.0, 0.0, 1.0));
+}
+
+void fragment() {
+	vec2 p = wpos.xz;
+	float dist = length(CAMERA_POSITION_WORLD - wpos);
+	// Le trou : le gazon est ouvert au-dessus de la coupe (la coupe 3D est dessous)
+	if (length(p - hole_pos) < hole_r) {
+		discard;
+	}
+	vec2 muv = (p - map_origin) / map_size;
+	vec4 sd = vec4(16.0);
+	if (muv.x > 0.0 && muv.y > 0.0 && muv.x < 1.0 && muv.y < 1.0) {
+		vec2 msz = vec2(textureSize(map_tex, 0));
+		sd = (bspline(map_tex, muv, msz) * 255.0 - 128.0) / map_scale;
+	}
+	float fw = sd.r;
+	float sand = sd.g;
+	float water = sd.b;
+	float other = sd.a;
+	// Distance au bord du green (rectangle du green seulement)
+	vec2 guv = (p - green_origin) / green_size;
+	float gd = 99.0;
+	if (guv.x > 0.0 && guv.y > 0.0 && guv.x < 1.0 && guv.y < 1.0) {
+		gd = (bspline(green_tex, guv, vec2(textureSize(green_tex, 0))).r * 255.0 - 128.0) / green_scale;
+	}
+	// Détails : herbe tondue, touffes, sable (près), taches (loin)
+	vec4 dn = texture(detail, p / 1.6);
+	float big = texture(detail, p / 41.0).a;
+	float big2 = texture(detail, p / 7.3 + 0.37).a;
+	float near_f = 1.0 - smoothstep(25.0, 90.0, dist);
+
+	// ---- les surfaces, de la plus large à la plus fine
+	vec3 c = srgb(DEEP_ROUGH);
+	float dg = length(vec2((p.x - green_c.x) / 1.4, p.y - green_c.y));
+	float near_play = max(1.0 - smoothstep(10.0, 16.0, fw), 1.0 - smoothstep(26.0, 34.0, dg));
+	vec2 dt = abs(p - tee);
+	near_play = max(near_play, (1.0 - smoothstep(14.0, 18.0, dt.x)) * step(-8.0, p.y) * (1.0 - smoothstep(55.0, 62.0, p.y)));
+	c = mix(c, srgb(ROUGH), near_play);
+	float rough_tex = mix(1.0, (dn.g - 0.5) * 0.9 + 1.0, near_f * 0.9);
+	c *= rough_tex;
+	// 1re coupe : bande un peu plus claire autour de l'allée
+	float cut1 = inside(fw - 1.7, 0.08);
+	vec3 cut_c = srgb(FIRST_CUT) * mix(1.0, (dn.r - 0.5) * 1.4 + 1.0, near_f);
+	c = mix(c, cut_c, cut1);
+	// Allée : bandes de tonte le long du jeu
+	float fair = inside(fw, 0.06);
+	vec2 ax = normalize(axis_dir);
+	float across = dot(p - tee, vec2(-ax.y, ax.x));
+	float st = stripes(across + 0.0, 9.0);
+	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * 0.5 + 0.5);
+	fair_c *= mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
+	c = mix(c, fair_c, fair);
+	// Départ : rectangle tondu ras, coins arrondis
+	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
+	float tee_in = inside(tee_d, 0.05);
+	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(p.y - tee.y, 4.0) * 0.5 + 0.5) * mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
+	c = mix(c, tee_c, tee_in);
+	// Autres greens (autres trous) : comme un collet
+	c = mix(c, srgb(COLLAR) * mix(1.0, (dn.r - 0.5) + 1.0, near_f), inside(other, 0.05));
+	// Le green et son collet
+	float collar = inside(gd - collar_m, 0.04);
+	float on_green = inside(gd, 0.03);
+	vec3 col_c = srgb(COLLAR) * mix(1.0, (dn.r - 0.5) * 1.2 + 1.0, near_f);
+	c = mix(c, col_c, collar * (1.0 - on_green));
+	float gs = stripes(dot(p - hole_pos, ax), 1.6);
+	vec3 green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), gs * 0.5 + 0.5);
+	green_col *= mix(1.0, (dn.r - 0.5) * 0.7 + 1.0, near_f);
+	if (green_mode == 1) {
+		vec2 suv = (p - green_origin) / green_size;
+		float h = texture(slope_h, suv).r;
+		green_col = ramp((floor(h / 0.0254) - n0) / nb) * mix(0.93, 1.0, gs * 0.5 + 0.5);
+	} else if (green_mode == 2) {
+		green_col *= texture(slope_shade, (p - green_origin) / green_size).r * 1.5;
+	}
+	c = mix(c, green_col, on_green);
+	// Variations douces de la couleur de l'herbe (loin : grandes taches)
+	float grass = 1.0 - inside(sand, 0.05);
+	c *= mix(1.0, 1.0 + (big - 0.5) * 0.55 + (big2 - 0.5) * 0.25, grass * (1.0 - on_green * 0.7));
+	// Sable : la lèvre (herbe plus sombre au bord), puis le sable ratissé
+	float lip = (1.0 - smoothstep(0.0, 0.45, sand)) * step(0.0, sand);
+	c *= 1.0 - 0.25 * lip;
+	float in_sand = inside(sand, 0.04);
+	vec3 sand_c = srgb(SAND) * mix(1.0, (dn.b - 0.5) * 1.6 + 1.0, near_f) * (1.0 - 0.1 * (1.0 - smoothstep(0.0, 0.9, -sand)));
+	c = mix(c, sand_c, in_sand);
+	// Fond de l'eau : vase sombre (l'eau, transparente au bord, est un plan au-dessus)
+	c = mix(c, srgb(MUD), inside(water + 0.3, 0.1));
+
+	// ---- la lumière
+	vec2 suv2 = (p - shade_origin) / shade_size;
+	vec2 sh = vec2(1.0);
+	if (suv2.x > 0.0 && suv2.y > 0.0 && suv2.x < 1.0 && suv2.y < 1.0) {
+		sh = texture(shade_tex, suv2).rg; // déjà flou : le bilinéaire suffit
+	}
+	float sunlit = clamp((sh.r - 0.569) / 0.431, 0.0, 1.0); // la carte garde 57 % dans l'ombre : ici, ombre franche
+	vec3 n = normalize(wnrm);
+	float ndl = max(dot(n, SUN_DIR), 0.0);
+	float ao = sh.g;
+	vec3 light = sky_light(n) * ao + SUN_COL * ndl * mix(SHADOW_FLOOR, 1.0, sunlit);
+	ALBEDO = c * light;
+}
