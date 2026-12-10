@@ -7,14 +7,14 @@ const vec3 SUN_DIR = vec3(-0.6659, 0.4994, -0.5549); // vers le soleil
 const vec3 SUN_COL = vec3(1.10, 1.02, 0.88);
 const float SHADOW_FLOOR = 0.12; // part du soleil qui passe encore sous les arbres
 
-const vec3 FAIRWAY_LIGHT = vec3(0.463, 0.667, 0.259);
-const vec3 FAIRWAY_DARK = vec3(0.400, 0.596, 0.216);
-const vec3 FIRST_CUT = vec3(0.361, 0.549, 0.204);
-const vec3 ROUGH = vec3(0.306, 0.478, 0.176);
-const vec3 DEEP_ROUGH = vec3(0.259, 0.408, 0.157);
-const vec3 GREEN_LIGHT = vec3(0.502, 0.722, 0.290);
-const vec3 GREEN_DARK = vec3(0.459, 0.671, 0.255);
-const vec3 COLLAR = vec3(0.416, 0.627, 0.235);
+const vec3 FAIRWAY_LIGHT = vec3(0.525, 0.729, 0.282);
+const vec3 FAIRWAY_DARK = vec3(0.439, 0.647, 0.220);
+const vec3 FIRST_CUT = vec3(0.369, 0.565, 0.204);
+const vec3 ROUGH = vec3(0.282, 0.463, 0.173);
+const vec3 DEEP_ROUGH = vec3(0.196, 0.345, 0.133);
+const vec3 GREEN_LIGHT = vec3(0.557, 0.776, 0.329);
+const vec3 GREEN_DARK = vec3(0.494, 0.722, 0.282);
+const vec3 COLLAR = vec3(0.400, 0.635, 0.235);
 const vec3 SAND = vec3(0.890, 0.839, 0.690);
 const vec3 MUD = vec3(0.180, 0.200, 0.130);
 

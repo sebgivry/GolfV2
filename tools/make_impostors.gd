@@ -55,9 +55,12 @@ func _place() -> void:
 	var bark := ShaderMaterial.new()
 	bark.shader = load("res://game/world/bark.gdshader")
 	bark.set_shader_parameter("detail", load("res://assets/sol/detail.png"))
+	var core := ShaderMaterial.new()
+	core.shader = load("res://game/world/crown.gdshader")
+	core.set_shader_parameter("detail", load("res://assets/sol/detail.png"))
 	var kind: int = [0, 1, 2, 3][row]
 	var r := Forest.IMP_R_PINE if row == Forest.ROW_PINE else Forest.IMP_R
-	holder.add_child(Forest.single(kind, Forest.IMP_H, r, 0.21 + 0.47 * variant, leaf, bark))
+	holder.add_child(Forest.single(kind, Forest.IMP_H, r, 0.21 + 0.47 * variant, leaf, bark, core))
 
 
 func _process(_d: float) -> bool:

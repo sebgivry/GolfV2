@@ -136,6 +136,8 @@ void fragment() {
 	// 1re coupe : bande un peu plus claire autour de l'allée
 	float cut1 = inside(fw - 1.7, 0.08);
 	vec3 cut_c = srgb(FIRST_CUT) * mix(1.0, (dn.r - 0.5) * 1.4 + 1.0, near_f);
+	// Bord de tonte : l'herbe plus haute juste à l'extérieur fait une ombre (limite bien lisible)
+	c *= 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.7, fw - 1.7)) * step(1.7, fw);
 	c = mix(c, cut_c, cut1);
 	// Allée : bandes de tonte le long du jeu
 	float fair = inside(fw, 0.06);
@@ -144,11 +146,12 @@ void fragment() {
 	float st = stripes(across + 0.0, 9.0);
 	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * 0.5 + 0.5);
 	fair_c *= mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
+	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
 	c = mix(c, fair_c, fair);
 	// Départ : rectangle tondu ras, coins arrondis
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
 	float tee_in = inside(tee_d, 0.05);
-	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(p.y - tee.y, 4.0) * 0.5 + 0.5) * mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
+	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(across, 1.5) * 0.5 + 0.5) * mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
 	c = mix(c, tee_c, tee_in);
 	// Autres greens (autres trous) : comme un collet
 	c = mix(c, srgb(COLLAR) * mix(1.0, (dn.r - 0.5) + 1.0, near_f), inside(other, 0.05));
@@ -156,7 +159,11 @@ void fragment() {
 	float collar = inside(gd - collar_m, 0.04);
 	float on_green = inside(gd, 0.03);
 	vec3 col_c = srgb(COLLAR) * mix(1.0, (dn.r - 0.5) * 1.2 + 1.0, near_f);
+	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.5, gd - collar_m)) * step(collar_m, gd);
 	c = mix(c, col_c, collar * (1.0 - on_green));
+	// Collet : tondu en couronne autour du green (fines bandes qui le suivent)
+	float ring_s = stripes(gd, 0.7);
+	c = mix(c, c * (1.0 + 0.05 * ring_s), collar * (1.0 - on_green));
 	float gs = stripes(dot(p - hole_pos, ax), 1.6);
 	vec3 green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), gs * 0.5 + 0.5);
 	green_col *= mix(1.0, (dn.r - 0.5) * 0.7 + 1.0, near_f);

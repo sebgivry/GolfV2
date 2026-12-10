@@ -1,15 +1,26 @@
 shader_type spatial;
-render_mode cull_disabled;
-// Fanion qui flotte : plus on s'éloigne du bâton, plus il bouge.
+render_mode cull_disabled, unshaded, shadows_disabled;
+// Fanion qui flotte : vagues qui partent du mât, plis plus sombres, bord au vent plus libre.
 
-uniform vec4 color : source_color = vec4(0.85, 0.21, 0.16, 1.0);
+#include "res://game/world/look.gdshaderinc"
+
+uniform vec4 color : source_color = vec4(0.86, 0.12, 0.10, 1.0);
+uniform vec4 band : source_color = vec4(0.98, 0.96, 0.92, 1.0);
+
+varying float fold;
 
 void vertex() {
-	float x = VERTEX.x;
-	VERTEX.z += sin(x * 9.0 - TIME * 3.8) * 0.045 * x / 0.5 + sin(TIME * 1.1) * 0.02 * x;
+	float x = VERTEX.x / 0.55; // 0 au mât, 1 au bout
+	float ph = x * 7.5 - TIME * 4.2;
+	VERTEX.z += sin(ph) * 0.05 * x + sin(TIME * 1.3 + x * 2.0) * 0.025 * x;
+	VERTEX.y -= x * x * 0.03;
+	fold = cos(ph) * x;
 }
 
 void fragment() {
-	ALBEDO = color.rgb;
-	ROUGHNESS = 0.8;
+	// Bande claire horizontale au milieu (fanion bicolore, comme sur les vrais parcours)
+	float mid = step(abs(UV.y - 0.5), 0.12);
+	vec3 alb = mix(color.rgb, band.rgb, mid);
+	float l = 0.82 + 0.28 * fold;
+	ALBEDO = alb * l * (FRONT_FACING ? 1.0 : 0.85);
 }

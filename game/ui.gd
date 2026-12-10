@@ -459,6 +459,8 @@ func _ready() -> void:
 	b_left.custom_minimum_size = Vector2(96, 96)
 	b_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b_left.add_theme_font_size_override("font_size", 46)
+	meter.start_blocked = func() -> bool:
+		return spin_popup.visible or club_popup.visible or (shot_popup != null and shot_popup.visible)
 	tap_pad = Button.new()
 	tap_pad.text = "FRAPPER"
 	tap_pad.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END

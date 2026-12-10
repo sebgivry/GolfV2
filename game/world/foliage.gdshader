@@ -14,8 +14,8 @@ uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat
 uniform sampler2D atlas_n : filter_linear_mipmap, repeat_disable;
 uniform float tiles = 4.0;
 // Au loin, chaque arbre devient une seule image (tree_far.gdshader) : fondu pointilliste entre les deux
-uniform float lod0 = 130.0;
-uniform float lod1 = 160.0;
+uniform float lod0 = 170.0;
+uniform float lod1 = 210.0;
 
 varying vec3 sph; // de la couronne vers le point (repère de la vue), en rayons
 varying vec2 rot_cs;
@@ -40,7 +40,10 @@ void vertex() {
 	float shrub = step(15.5, tile);
 	tile -= 16.0 * shrub;
 	lod_f = smoothstep(lod0, lod1, length(cc) + shrub * 20.0);
-	if (lod_f >= 1.0) {
+	// Bouquet caché derrière le volume plein de la couronne : on ne le dessine pas
+	vec3 off_v = c - cc;
+	bool behind = shrub < 0.5 && dot(off_v, -cc) < -0.45 * length(off_v) * length(cc);
+	if (lod_f >= 1.0 || behind) {
 		VERTEX = vec3(0.0, 0.0, 1.0e6); // hors de la vue : rien à dessiner
 	}
 	vec2 cell = vec2(mod(tile, tiles), floor(tile / tiles));

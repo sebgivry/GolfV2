@@ -12,11 +12,12 @@ const ROW_PINE := 0
 const ROW_OAK := 1
 const ROW_ASH := 2
 const ROW_ASPEN := 3
-const TINTS := [Color(0.80, 0.92, 0.86), Color(1.0, 1.0, 1.0), Color(1.04, 1.04, 0.92), Color(1.06, 1.08, 0.94)]
+const TINTS := [Color(0.80, 0.92, 0.86), Color(1.0, 1.0, 1.0), Color(1.04, 1.04, 0.92), Color(0.88, 0.94, 0.86)]
 const BARK := [Color("#4a3b2e"), Color("#5a4a3c"), Color("#6b5f55"), Color("#8c877c")]
 
 var _clumps := {} ## zone (Vector2i) -> Array de [pos, taille, teinte (Color), décalage vers le centre, case + rotation]
 var _bark := {} ## zone -> SurfaceTool
+var _cores := {} ## zone -> SurfaceTool : volume plein de chaque couronne (même forme de tous les côtés)
 var _sparse := false ## arbres du décor lointain : moins de bouquets, plus gros
 var _far := true ## noter aussi l'image lointaine de chaque arbre
 var _imps := {} ## zone -> Array de [pied, hauteur, rayon, case]
@@ -31,7 +32,7 @@ const IMP_FRAME := 16.0
 const IMP_FOOT := 0.4
 
 
-static func build(c: Course, ground: Terrain, parent: Node3D, leaf_mat: Material, bark_mat: Material, imp_mat: Material) -> void:
+static func build(c: Course, ground: Terrain, parent: Node3D, leaf_mat: Material, bark_mat: Material, imp_mat: Material, core_mat: Material) -> void:
 	var f := Forest.new()
 	var m := c.map
 	for t in m.trees():
@@ -63,10 +64,18 @@ static func build(c: Course, ground: Terrain, parent: Node3D, leaf_mat: Material
 		mi.material_override = bark_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		parent.add_child(mi)
+	for zone in f._cores:
+		var mi := MeshInstance3D.new()
+		mi.mesh = (f._cores[zone] as SurfaceTool).commit()
+		mi.material_override = core_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Le volume plein ne sert que de près : au loin, l'image de l'arbre le contient déjà
+		mi.visibility_range_end = 260.0
+		parent.add_child(mi)
 
 
 ## Un arbre seul (pour précalculer les images des arbres lointains, tools/make_impostors.gd).
-static func single(kind: int, h: float, r: float, rnd: float, leaf_mat: Material, bark_mat: Material) -> Node3D:
+static func single(kind: int, h: float, r: float, rnd: float, leaf_mat: Material, bark_mat: Material, core_mat: Material) -> Node3D:
 	var f := Forest.new()
 	f._far = false
 	if kind == 0:
@@ -80,6 +89,11 @@ static func single(kind: int, h: float, r: float, rnd: float, leaf_mat: Material
 		var mi := MeshInstance3D.new()
 		mi.mesh = (f._bark[zone] as SurfaceTool).commit()
 		mi.material_override = bark_mat
+		node.add_child(mi)
+	for zone in f._cores:
+		var mi := MeshInstance3D.new()
+		mi.mesh = (f._cores[zone] as SurfaceTool).commit()
+		mi.material_override = core_mat
 		node.add_child(mi)
 	return node
 
@@ -105,14 +119,17 @@ func _broadleaf(foot: Vector3, h: float, r: float, kind: int, rnd: float) -> voi
 	var ry := (h - base) * 0.5
 	var center := foot + Vector3(0, cy, 0)
 	var tint: Color = TINTS[row] * (0.9 + 0.2 * rnd)
-	# Assez de bouquets pour une couronne pleine, pas plus : chaque bouquet de trop se dessine
-	# par-dessus les autres (environ 3 épaisseurs en moyenne)
-	var s := clampf(maxf(r, ry) * 0.95, 1.3, 6.0)
-	var n := clampi(roundi(6.0 + r * r * 0.45), 8, 22)
+	# La couronne : un volume plein et bosselé (le même de tous les côtés), couvert de bouquets posés
+	# à sa surface. Les bouquets ne font que le contour feuillu : de près comme en tournant autour,
+	# l'arbre garde sa forme.
+	var lean := Vector3(_fr(rnd * 13.1) - 0.5, 0, _fr(rnd * 5.7) - 0.5) * r * 0.12
+	var cr := Vector3(r, ry, r)
+	_core(center + lean, cr * 0.62, tint, rnd)
+	var s := clampf(maxf(r, ry) * 0.95, 1.3, 7.0)
+	var n := clampi(roundi(8.0 + r * r * 0.45), 10, 30)
 	if _sparse:
-		n = 6
+		n = 7
 		s *= 1.15
-	var lean := Vector3(_fr(rnd * 13.1) - 0.5, 0, _fr(rnd * 5.7) - 0.5) * r * 0.15
 	for i in n:
 		# Points répartis sur la boule (spirale de Fibonacci), un peu au hasard
 		var u := (i + 0.5) / n
@@ -120,21 +137,13 @@ func _broadleaf(foot: Vector3, h: float, r: float, kind: int, rnd: float) -> voi
 		var ring := sqrt(maxf(0.0, 1.0 - yy * yy))
 		var a := i * 2.39996 + rnd * 6.28
 		var j := _fr(sin(float(i) * 12.9898 + rnd * 78.233) * 43758.55)
-		var k := 0.55 + 0.3 * j
-		if yy < -0.3:
-			yy *= 0.7 # dessous plus plat
-		var d := Vector3(cos(a) * ring * r, yy * ry, sin(a) * ring * r) * k
-		var depth := clampf(k, 0.0, 1.0)
+		var k := 0.58 + 0.27 * j
+		var dir := Vector3(cos(a) * ring, yy, sin(a) * ring)
+		var d := dir * cr * k * _lump(dir, rnd)
 		var low := clampf(0.5 + yy * 0.5, 0.0, 1.0)
 		var t := tint
-		t.a = clampf(0.55 + 0.25 * low + 0.2 * depth, 0.0, 1.0)
-		_add(center + lean * (yy + 1.0) + d, s * (0.85 + 0.3 * j), t, center, row, _fr(j * 3.7 + rnd))
-	# Quelques bouquets au cœur (on ne voit jamais à travers la couronne)
-	for i in (1 if _sparse else 3):
-		var j := _fr(rnd * (i + 3.3) * 9.1)
-		var t := tint
-		t.a = 0.5
-		_add(center + Vector3((j - 0.5) * r * 0.4, (i - 1) * ry * 0.3, (_fr(j * 7.0) - 0.5) * r * 0.4), s * 1.05, t, center, row, j)
+		t.a = clampf(0.6 + 0.4 * low, 0.0, 1.0)
+		_add(center + lean + d, s * (0.85 + 0.3 * j), t, center + lean, row, _fr(j * 3.7 + rnd))
 	_trunk(foot, h * 0.78, 0.12 + 0.011 * h, kind, rnd, base, r)
 	_imp(foot, h, r, row, rnd)
 
@@ -144,6 +153,7 @@ func _conifer(foot: Vector3, h: float, r: float, rnd: float) -> void:
 	var base := h * 0.12
 	var tint: Color = TINTS[ROW_PINE] * (0.88 + 0.2 * rnd)
 	var center := foot + Vector3(0, base + (h - base) * 0.4, 0)
+	_cone(foot + Vector3(0, base, 0), h - base, r * 0.72, tint)
 	var z := base + 0.4
 	var tier := 0
 	while z < h - 0.3:
@@ -193,6 +203,84 @@ func _decor(c: Course, ground: Terrain) -> void:
 			x += STEP
 		y += STEP
 	_sparse = false
+
+
+## Bosses de la couronne : la même fonction place le volume plein et les bouquets.
+static func _lump(dir: Vector3, rnd: float) -> float:
+	var p := rnd * 40.0
+	return 1.0 + 0.13 * sin(dir.x * 3.1 + p) * sin(dir.z * 2.7 + p * 1.3) + 0.08 * sin(dir.y * 4.3 + p * 0.7)
+
+
+static var _ico: PackedVector3Array
+
+
+## Sphère géodésique (42 sommets, 80 faces), calculée une fois.
+static func _sphere() -> PackedVector3Array:
+	if not _ico.is_empty():
+		return _ico
+	var t := (1.0 + sqrt(5.0)) / 2.0
+	var v: Array[Vector3] = []
+	for q in [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
+			[t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]]:
+		v.append(Vector3(q[0], q[1], q[2]).normalized())
+	var f := [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2],
+		[10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11],
+		[6, 2, 10], [8, 6, 7], [9, 8, 1]]
+	var tris := PackedVector3Array()
+	for tri in f:
+		var a: Vector3 = v[tri[0]]
+		var b: Vector3 = v[tri[1]]
+		var c: Vector3 = v[tri[2]]
+		var ab := (a + b).normalized()
+		var bc := (b + c).normalized()
+		var ca := (c + a).normalized()
+		tris.append_array([a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca])
+	_ico = tris
+	return _ico
+
+
+func _core_st(p: Vector3) -> SurfaceTool:
+	var z := _zone(p)
+	if not _cores.has(z):
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_cores[z] = st
+	return _cores[z]
+
+
+## Volume plein d'une couronne de feuillu : ellipsoïde bosselé (couleur : teinte, alpha = ombre).
+func _core(center: Vector3, radii: Vector3, tint: Color, rnd: float) -> void:
+	var st := _core_st(center)
+	for d in _sphere():
+		var p := d * radii * _lump(d, rnd)
+		var c := tint
+		c.a = clampf(0.55 + 0.45 * (d.y * 0.5 + 0.5), 0.0, 1.0)
+		st.set_color(c)
+		st.set_normal((d / radii).normalized())
+		st.add_vertex(center + p)
+
+
+## Volume plein d'un conifère : cône à 10 côtés.
+func _cone(base: Vector3, h: float, r: float, tint: Color) -> void:
+	var st := _core_st(base)
+	const N := 10
+	var top := base + Vector3(0, h, 0)
+	var slope := r / h
+	for i in N:
+		var a0 := TAU * i / N
+		var a1 := TAU * (i + 1) / N
+		var d0 := Vector3(cos(a0), 0, sin(a0))
+		var d1 := Vector3(cos(a1), 0, sin(a1))
+		var n0 := (d0 + Vector3(0, slope, 0)).normalized()
+		var n1 := (d1 + Vector3(0, slope, 0)).normalized()
+		var lo := tint
+		lo.a = 0.55
+		var hi := tint
+		hi.a = 1.0
+		for q in [[base + d0 * r, n0, lo], [top, (n0 + n1).normalized(), hi], [base + d1 * r, n1, lo]]:
+			st.set_color(q[2])
+			st.set_normal(q[1])
+			st.add_vertex(q[0])
 
 
 func _shrub(foot: Vector3, h: float, rnd: float) -> void:

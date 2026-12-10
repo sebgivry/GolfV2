@@ -19,7 +19,9 @@ const LANDING_LEAD := 1.6 ## on part vers le plan d'arrivée quand la chute est 
 const SHAKE_SPEED := 62.0 ## vitesse de balle (m/s) à partir de laquelle la caméra tremble à l'impact
 const RETURN_S := 1.1 ## durée du retour en douceur à l'adresse (s)
 
-enum Shot { NONE, LAUNCH, FOLLOW, LANDING }
+const SHORT_SPEED := 32.0 ## en dessous (m/s au départ) : approche, chip : plan « court »
+
+enum Shot { NONE, LAUNCH, FOLLOW, LANDING, SHORT }
 
 var state := Shot.NONE
 var fov := FOV
@@ -43,6 +45,8 @@ func launch(ball_pos: Vector3, speed: float, cam_pos: Vector3) -> void:
 	_start = ball_pos
 	_addr = cam_pos
 	_seed = fmod(ball_pos.x * 1.37 + ball_pos.z * 0.71, 100.0)
+	if speed < SHORT_SPEED:
+		state = Shot.SHORT # chip, petite approche : on regarde la balle d'où l'on est, sans grand travelling
 	if speed > SHAKE_SPEED:
 		_shake = clampf((speed - SHAKE_SPEED) / 20.0, 0.0, 1.0) * 0.07 + 0.03
 
@@ -64,6 +68,8 @@ func smooth_time(delta: float) -> float:
 			return 0.3
 		Shot.LANDING:
 			return 0.6
+		Shot.SHORT:
+			return 0.45
 	if _return > 0.0:
 		_return -= delta
 		return lerpf(0.13, 0.5, _return / RETURN_S) # lent au début, puis aussi vif qu'avant pour viser
@@ -94,6 +100,8 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 	var pos: Vector3
 	var look: Vector3
 	var want_fov := FOV
+	if state == Shot.SHORT:
+		return _short(f, ball_pos, d, ground, delta)
 	if state == Shot.LAUNCH and _t > LAUNCH_S:
 		state = Shot.FOLLOW
 	if state != Shot.LANDING and f.phase == FlightSim.Phase.AIR and vel.y < 0.0:
@@ -140,6 +148,31 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 			if not inside_tree(pos):
 				break
 	fov = lerpf(fov, want_fov, 1.0 - exp(-3.0 * delta))
+	return [pos, look]
+
+
+## Chip et petite approche (comme les jeux de golf à la télé) : la caméra reste derrière le joueur, monte un
+## peu et tourne la tête pour suivre la balle ; si la balle s'éloigne, elle avance doucement derrière elle
+## (jamais plus de 9 m), à hauteur d'homme, et regarde un peu devant elle (on voit le drapeau et la
+## pente du green). Pas de coupure, pas de plan d'arrivée.
+var hole := Vector3.ZERO ## trou (monde), lu par le plan court
+
+
+func _short(f: FlightSim, ball_pos: Vector3, d: Vector3, ground: Callable, delta: float) -> Array:
+	var flat := Vector3(ball_pos.x - _addr.x, 0.0, ball_pos.z - _addr.z)
+	var dist := flat.length()
+	var dir := flat / dist if dist > 0.5 else d
+	var pos := _addr + Vector3(0, 0.8, 0)
+	if dist > 9.0:
+		pos = Vector3(ball_pos.x, 0.0, ball_pos.z) - dir * 9.0
+		pos.y = maxf(_addr.y + 0.8, ground.call(pos.x, pos.z) + 2.2)
+	var look := ball_pos + Vector3(0, 0.3, 0)
+	# Près du trou, on cadre la balle ET la coupe
+	var to_hole := Vector2(hole.x - ball_pos.x, hole.z - ball_pos.z).length()
+	if f.phase != FlightSim.Phase.AIR and to_hole < 6.0:
+		look = look.lerp(hole, 0.4 * (1.0 - to_hole / 6.0))
+	pos.y = maxf(pos.y, ground.call(pos.x, pos.z) + 1.4)
+	fov = lerpf(fov, 46.0, 1.0 - exp(-3.0 * delta))
 	return [pos, look]
 
 

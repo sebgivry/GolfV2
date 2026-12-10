@@ -6,8 +6,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform float lod0 = 130.0;
-uniform float lod1 = 160.0;
+uniform float lod0 = 170.0;
+uniform float lod1 = 210.0;
 
 varying float lod_f;
 

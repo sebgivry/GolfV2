@@ -29,6 +29,7 @@ var _leaf_mat := ShaderMaterial.new()
 var _bark_mat := ShaderMaterial.new()
 var _water_mat := ShaderMaterial.new()
 var _far_mat := ShaderMaterial.new()
+var _core_mat := ShaderMaterial.new()
 var _ponds: Array = [] ## [polygone, niveau]
 var ground: Terrain
 var _slope: Dictionary = {}
@@ -66,6 +67,8 @@ var _was_putting := false
 var _cup_cam := false
 var _cup_dir := Vector2.ZERO
 var _follow_dir := Vector2.RIGHT
+var _pin_out := 0.0 ## 0 : drapeau dans le trou ; 1 : retiré (au putting, comme les vrais golfeurs)
+var _hole_p := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -78,6 +81,8 @@ func _ready() -> void:
 	_leaf_mat.set_shader_parameter("atlas_n", preload("res://assets/arbres/feuillage_n.png"))
 	_far_mat.shader = preload("res://game/world/tree_far.gdshader")
 	_far_mat.set_shader_parameter("atlas", preload("res://assets/arbres/lointains.png"))
+	_core_mat.shader = preload("res://game/world/crown.gdshader")
+	_core_mat.set_shader_parameter("detail", _detail)
 	_bark_mat.shader = preload("res://game/world/bark.gdshader")
 	_bark_mat.set_shader_parameter("detail", _detail)
 	_water_mat.shader = preload("res://game/world/water.gdshader")
@@ -249,7 +254,7 @@ func set_course(c: Course) -> void:
 	tp.call("n0", _slope.n0)
 	tp.call("nb", _slope.nb)
 	ground = Terrain.build(c, _hole, _terrain_mat)
-	Forest.build(c, ground, _hole, _leaf_mat, _bark_mat, _far_mat)
+	Forest.build(c, ground, _hole, _leaf_mat, _bark_mat, _far_mat, _core_mat)
 	_make_water()
 	Horizon.build(c, _hole)
 	_add_tee_markers()
@@ -257,9 +262,12 @@ func set_course(c: Course) -> void:
 	cup.position = hp + Vector3(0, 0.006, 0)
 	cup3d.position = hp - Vector3(0, PuttSim.CUP_DEPTH * 0.5, 0)
 	pin.position = hp
+	_hole_p = hp
+	_pin_out = 0.0
 	pin_label.position = hp + Vector3(0, 2.15, 0)
 	pin_dist.position = hp + Vector3(0, 2.15, 0)
 	rig.trees = c.trees()
+	rig.hole = hp
 	_fly_path = PackedVector2Array()
 	_has_cam = false
 	_cup_cam = false
@@ -481,7 +489,13 @@ func _process(delta: float) -> void:
 	if not g.view3d:
 		var px := get_viewport().get_visible_rect().size.y / maxf(camera.size, 0.01)
 		cup.scale = Vector3.ONE * maxf(1.0, 16.0 / (PuttSim.HOLE_R * px))
-	pin.visible = not holed
+	# Le drapeau : on le retire du trou quand on putte (il monte doucement et disparaît), il reste
+	# planté pour les approches et les chips, et il revient pour le trou suivant
+	var want_out := 1.0 if putting and g.view3d else 0.0
+	_pin_out = move_toward(_pin_out, want_out, get_process_delta_time() * (1.2 if want_out > _pin_out else 3.0))
+	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
+	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
+	pin.visible = _pin_out < 0.98 and not (holed and putting)
 	# ---- aides : cible, flèche, drapeau lointain
 	var bx: float = play.x
 	var by: float = play.y
@@ -643,10 +657,16 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 	else:
 		rig.relax_fov(delta)
 		var d := Vector3(cos(g.aim), 0, sin(g.aim))
-		pos = ballp - d * ADDR_BACK + Vector3(0, ADDR_UP, 0)
+		# Près du green (chip, approche) : un peu plus haut, et on regarde le drapeau plutôt que 22 m devant
+		var to_hole := Course.dist(play.x, play.y, course.hole_x, course.hole_y)
+		var near := 1.0 - smoothstep(25.0, 60.0, to_hole)
+		var ahead := lerpf(22.0, clampf(to_hole * 0.8, 6.0, 22.0), near)
+		pos = ballp - d * lerpf(ADDR_BACK, 3.6, near) + Vector3(0, lerpf(ADDR_UP, 1.9, near), 0)
 		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
 		pos = rig.clear_address(ballp, pos)
-		look = Vector3(ballp.x + d.x * 22.0, ballp.y - ADDR_DROP, ballp.z + d.z * 22.0)
+		var hole_y := course.height(course.hole_x, course.hole_y)
+		var look_y := lerpf(ballp.y - ADDR_DROP, lerpf(ballp.y, hole_y, 0.7) - 1.2, near)
+		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
 	if not _has_cam:
 		_cam_pos = pos
 		_look = look

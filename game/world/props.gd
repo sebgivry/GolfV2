@@ -89,37 +89,48 @@ static func make_cup_3d() -> MeshInstance3D:
 ## Drapeau : bâton jaune et blanc, fanion qui flotte au vent.
 static func make_pin() -> Node3D:
 	var pin := Node3D.new()
+	# Mât en fibre : bandes blanches et jaunes de 30 cm, assez épais pour se voir de loin
 	var stripes := Image.create(4, 64, false, Image.FORMAT_RGB8)
 	for j in 64:
 		for i in 4:
-			stripes.set_pixel(i, j, Color("#f5f1e6") if (j / 8) % 2 == 1 else Color("#e9c43a"))
+			stripes.set_pixel(i, j, Color("#f7f4ea") if (j / 9) % 2 == 1 else Color("#f0c419"))
 	var stick := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	cm.top_radius = 0.0065
-	cm.bottom_radius = 0.0065
-	cm.height = 2.1
-	cm.radial_segments = 10
+	cm.top_radius = 0.011
+	cm.bottom_radius = 0.012
+	cm.height = 2.2
+	cm.radial_segments = 12
 	stick.mesh = cm
 	var stm := StandardMaterial3D.new()
 	stm.albedo_texture = ImageTexture.create_from_image(stripes)
-	stm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	stm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	stm.roughness = 0.4
+	stm.emission_enabled = true
+	stm.emission = Color(0.25, 0.25, 0.22)
 	stick.material_override = stm
-	stick.position.y = 1.05
+	stick.position.y = 1.1
 	pin.add_child(stick)
+	var top := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.018
+	sm.height = 0.036
+	top.mesh = sm
+	top.material_override = stm
+	top.position.y = 2.2
+	pin.add_child(top)
 	var flag := MeshInstance3D.new()
 	var qm := QuadMesh.new()
-	qm.size = Vector2(0.5, 0.33)
-	qm.subdivide_width = 12
-	qm.subdivide_depth = 4
-	qm.center_offset = Vector3(0.25, 0, 0)
+	qm.size = Vector2(0.55, 0.38)
+	qm.subdivide_width = 16
+	qm.subdivide_depth = 6
+	qm.center_offset = Vector3(0.275, 0, 0)
 	flag.mesh = qm
 	var fm := ShaderMaterial.new()
 	fm.shader = preload("res://game/world/flag.gdshader")
 	flag.material_override = fm
-	flag.position = Vector3(0.007, 1.92, 0)
+	flag.position = Vector3(0.012, 1.98, 0)
 	pin.add_child(flag)
 	return pin
-
 
 ## La balle roule : elle tourne sur elle-même d'autant qu'elle a avancé au sol (purement visuel).
 ## prev, now : centre de la balle à l'image précédente et à celle-ci ; radius : rayon affiché.

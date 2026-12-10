@@ -23,6 +23,7 @@ const RED := Color("#ff5a36")
 const HOT := Color("#ffc935")
 
 var phase := Phase.IDLE
+var start_blocked: Callable = func() -> bool: return false ## vrai : un toucher ne lance pas l'élan
 var enabled := true
 var mode_ft := 50
 ## Texte affiché pour un niveau de jauge (0 à 1). Par défaut : distance de putt en pieds.
@@ -83,6 +84,8 @@ func _gui_input(event: InputEvent) -> void:
 func tap(now: int) -> void:
 	if not enabled:
 		return
+	if phase == Phase.IDLE and start_blocked.call():
+		return # un réglage est ouvert (effet, bâton...) : on ne part pas un élan par mégarde
 	if _last_tap != 0 and now - _last_tap < MIN_GAP_US and phase != Phase.IDLE:
 		return
 	if phase == Phase.DOWN and _auto_at >= 0 and now - _auto_at < AUTO_TOP_GRACE_US:
