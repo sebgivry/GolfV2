@@ -94,15 +94,15 @@ static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
 		mi.mesh = mesh
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Fine de près, allégée au loin (distance au centre de la tuile, avec une marge pour ne pas
-		# basculer sans cesse) : le relief lointain coûtait plus que tout le reste en vol
+		# Fine de près, allégée au loin (distance au centre de la tuile). Pas de marge : avec une marge,
+		# une bande de tuiles n'était ni fine ni allégée (on voyait le plateau lointain à travers).
 		var job: Array = t._jobs[i]
 		if job[9] == 2:
 			mi.visibility_range_begin = job[10]
-			mi.visibility_range_begin_margin = 8.0
+			mi.visibility_range_begin_margin = 0.0
 		elif job[9] == 1:
 			mi.visibility_range_end = job[10]
-			mi.visibility_range_end_margin = 8.0
+			mi.visibility_range_end_margin = 0.0
 		parent.add_child(mi)
 	t._add_far(parent, mat, area)
 	return t

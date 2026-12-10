@@ -28,10 +28,14 @@ void vertex() {
 	float s = length(MODEL_MATRIX[0].xyz);
 	float a = fract(INSTANCE_CUSTOM.w) * 6.2831853;
 	rot_cs = vec2(cos(a), sin(a));
-	vec2 q = VERTEX.xy;
-	q = vec2(q.x * rot_cs.x - q.y * rot_cs.y, q.x * rot_cs.y + q.y * rot_cs.x) * s;
 	vec3 wc = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
 	vec3 cc = (VIEW_MATRIX * vec4(wc + INSTANCE_CUSTOM.xyz, 1.0)).xyz;
+	// À mi-distance, une couronne garde moins de bouquets, un peu plus grands (la silhouette reste,
+	// le téléphone dessine nettement moins de feuillage)
+	float thin = smoothstep(100.0, 175.0, length(cc)) * 0.4;
+	bool dropped = fract(INSTANCE_CUSTOM.w * 13.37 + 0.31) < thin;
+	vec2 q = VERTEX.xy;
+	q = vec2(q.x * rot_cs.x - q.y * rot_cs.y, q.x * rot_cs.y + q.y * rot_cs.x) * s * (1.0 + thin * 0.45);
 	float cr = max(length(INSTANCE_CUSTOM.xyz), s * 0.5);
 	VERTEX = c + vec3(q, 0.0);
 	sph = (VERTEX - cc) / (cr + s * 0.5);
@@ -43,7 +47,7 @@ void vertex() {
 	// Bouquet caché derrière le volume plein de la couronne : on ne le dessine pas
 	vec3 off_v = c - cc;
 	bool behind = shrub < 0.5 && dot(off_v, -cc) < -0.45 * length(off_v) * length(cc);
-	if (lod_f >= 1.0 || behind) {
+	if (lod_f >= 1.0 || behind || (dropped && shrub < 0.5)) {
 		VERTEX = vec3(0.0, 0.0, 1.0e6); // hors de la vue : rien à dessiner
 	}
 	vec2 cell = vec2(mod(tile, tiles), floor(tile / tiles));

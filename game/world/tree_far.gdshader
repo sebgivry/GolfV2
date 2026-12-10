@@ -1,7 +1,8 @@
 shader_type spatial;
 // Arbre lointain : une seule image (assets/arbres/lointains.png, précalculée avec les vrais bouquets,
-// tools/make_impostors.gd), tournée vers la caméra autour de l'axe vertical. Près de lod0..lod1, fondu
-// pointilliste avec l'arbre en bouquets (foliage.gdshader) : jamais d'arbre qui « saute ».
+// tools/make_impostors.gd), tournée vers la caméra autour de l'axe vertical. Dès lod0, elle est entière ;
+// l'arbre en bouquets (foliage.gdshader) s'efface en pointillé devant elle jusqu'à lod1 : jamais
+// d'arbre qui « saute », ni de couronne trouée pendant le passage.
 // INSTANCE_CUSTOM.y : hauteur du centre de la couronne ; .w : case de l'atlas.
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled;
 
@@ -31,9 +32,6 @@ void vertex() {
 }
 
 void fragment() {
-	if (fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) >= lod_f) {
-		discard;
-	}
 	vec4 col = texture(atlas, UV);
 	float lod = textureQueryLod(atlas, UV * vec2(textureSize(atlas, 0))).y;
 	col.a = clamp(col.a * (1.0 + max(lod - 1.0, 0.0) * 0.3), 0.0, 1.0);
