@@ -19,7 +19,14 @@ const BANK_END := 45.0
 const BANK_H := 24.0
 
 var course: Course
-var _ponds: Array = [] ## [polygone, niveau de l'eau, Rect2 élargi]
+## Niveau de l'eau, point par point (grille de WL_RES m sur la carte, NAN loin de l'eau) : un ruisseau
+## descend avec le terrain (un seul plan à la berge la plus basse creusait une tranchée de plusieurs
+## mètres en amont) ; un étang reste plat.
+const WL_RES := 1.0
+var _wl := PackedFloat32Array()
+var _wl_o := Vector2.ZERO
+var _wl_nx := 0
+var _wl_ny := 0
 var _area := Rect2()
 var _jobs: Array = [] ## [x0, y0, nx, ny, step, cut (Rect2), green?, jupes, maille du pourtour (tuile allégée), rôle (0, 1 fine, 2 allégée), distance de bascule]
 var _out: Array = []
@@ -32,11 +39,8 @@ static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
 	var m := c.map
 	var area := Rect2(m.hx0, m.hy0, m.hstep * (m.hnx - 1), m.hstep * (m.hny - 1))
 	t._area = area
-	for poly in m.ponds:
-		t._ponds.append([poly, water_level(c, poly), Rect2(poly[0], Vector2.ZERO).expand(poly[0])])
-		for q in poly:
-			t._ponds[-1][2] = (t._ponds[-1][2] as Rect2).expand(q)
-		t._ponds[-1][2] = (t._ponds[-1][2] as Rect2).grow(5.0)
+	if not m.ponds.is_empty():
+		t._build_levels()
 	var play := Rect2(m.mx0, m.my0, m.mnx * m.mres, m.mny * m.mres)
 	# Le green : rectangle du green arrondi au mètre (les tuiles s'arrêtent à son bord)
 	var g0 := Vector2(c.green_origin_x(), c.green_origin_y())
@@ -142,12 +146,162 @@ static func _has_sand(c: Course, r: Rect2) -> bool:
 	return false
 
 
-## Niveau de l'eau d'un étang : juste sous sa berge la plus basse (le plan d'eau, golf_world.gd).
-static func water_level(c: Course, poly: PackedVector2Array) -> float:
-	var lvl := INF
-	for q in poly:
-		lvl = minf(lvl, c.height(q.x, q.y))
-	return lvl - 0.12
+## Grille des niveaux : dans l'eau, la surface du relevé (plate sur un étang, en pente le long d'un
+## ruisseau), débarrassée de ses bosses (minimum local) puis prolongée sous la berge et lissée.
+func _build_levels() -> void:
+	var m := course.map
+	_wl_o = Vector2(m.mx0, m.my0)
+	_wl_nx = int(m.mnx * m.mres / WL_RES) + 1
+	_wl_ny = int(m.mny * m.mres / WL_RES) + 1
+	var n := _wl_nx * _wl_ny
+	var raw := PackedFloat32Array()
+	raw.resize(n)
+	var near := PackedByteArray() # 0 loin, 1 près (berge), 2 dans l'eau
+	near.resize(n)
+	for j in _wl_ny:
+		for i in _wl_nx:
+			var x := _wl_o.x + i * WL_RES
+			var y := _wl_o.y + j * WL_RES
+			var ws := m.sdf(CourseMap.Ch.WATER, x, y)
+			var k := j * _wl_nx + i
+			raw[k] = NAN
+			if ws < 0.0:
+				near[k] = 2
+				raw[k] = course.height(x, y)
+			elif ws < 5.0:
+				near[k] = 1
+	# Minimum local dans l'eau (2 m autour) : les retours du relevé au-dessus de l'eau disparaissent
+	var lv := raw.duplicate()
+	for j in _wl_ny:
+		for i in _wl_nx:
+			var k := j * _wl_nx + i
+			if near[k] != 2:
+				continue
+			var lo: float = raw[k]
+			for dj in range(-2, 3):
+				for di in range(-2, 3):
+					var ii := i + di
+					var jj := j + dj
+					if ii >= 0 and jj >= 0 and ii < _wl_nx and jj < _wl_ny:
+						var v := raw[jj * _wl_nx + ii]
+						if not is_nan(v):
+							lo = minf(lo, v)
+			lv[k] = lo
+	# Sous la berge : moyenne des voisins déjà connus, de proche en proche
+	for pass_i in 6:
+		var nxt := lv.duplicate()
+		for j in _wl_ny:
+			for i in _wl_nx:
+				var k := j * _wl_nx + i
+				if near[k] != 1 or not is_nan(lv[k]):
+					continue
+				var sum := 0.0
+				var cnt := 0
+				for o: Vector2i in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1)]:
+					var ii: int = i + o.x
+					var jj: int = j + o.y
+					if ii >= 0 and jj >= 0 and ii < _wl_nx and jj < _wl_ny:
+						var v := lv[jj * _wl_nx + ii]
+						if not is_nan(v):
+							sum += v
+							cnt += 1
+				if cnt > 0:
+					nxt[k] = sum / cnt
+		lv = nxt
+	for j in _wl_ny:
+		for i in _wl_nx:
+			var k := j * _wl_nx + i
+			if near[k] != 0 and is_nan(lv[k]):
+				lv[k] = course.height(_wl_o.x + i * WL_RES, _wl_o.y + j * WL_RES) - 0.3
+	# Lissage (3 passes de 3 × 3)
+	for pass_i in 3:
+		var nxt := lv.duplicate()
+		for j in range(1, _wl_ny - 1):
+			for i in range(1, _wl_nx - 1):
+				var k := j * _wl_nx + i
+				if near[k] == 0:
+					continue
+				var sum := 0.0
+				var cnt := 0
+				for dj in range(-1, 2):
+					for di in range(-1, 2):
+						var v := lv[k + dj * _wl_nx + di]
+						if not is_nan(v):
+							sum += v
+							cnt += 1
+				nxt[k] = sum / cnt
+		lv = nxt
+	for k in n:
+		if not is_nan(lv[k]):
+			lv[k] -= 0.12
+	_wl = lv
+
+
+## Niveau de l'eau en (x, y) (près de l'eau ; ailleurs, la hauteur du sol).
+func water_h(x: float, y: float) -> float:
+	if _wl.is_empty():
+		return course.height(x, y)
+	var u := (x - _wl_o.x) / WL_RES
+	var v := (y - _wl_o.y) / WL_RES
+	var i := clampi(int(floor(u)), 0, _wl_nx - 2)
+	var j := clampi(int(floor(v)), 0, _wl_ny - 2)
+	var fu := clampf(u - i, 0.0, 1.0)
+	var fv := clampf(v - j, 0.0, 1.0)
+	var k := j * _wl_nx + i
+	var a := _wl[k]
+	var b := _wl[k + 1]
+	var c := _wl[k + _wl_nx]
+	var d := _wl[k + _wl_nx + 1]
+	if is_nan(a) or is_nan(b) or is_nan(c) or is_nan(d):
+		var best := NAN
+		for q in [a, b, c, d]:
+			if not is_nan(q):
+				best = q if is_nan(best) else minf(best, q)
+		return best if not is_nan(best) else course.height(x, y) - 0.3
+	return lerpf(lerpf(a, b, fu), lerpf(c, d, fu), fv)
+
+
+## Le plan d'eau : une grille de WL_RES m à la hauteur de l'eau, sur l'eau et sa berge (le shader
+## découpe le bord exact d'après la carte). Par zones de 80 m (une zone hors de l'écran n'est pas dessinée).
+func water_meshes() -> Array[ArrayMesh]:
+	var out: Array[ArrayMesh] = []
+	if _wl.is_empty():
+		return out
+	var zones := {}
+	var m := course.map
+	for j in _wl_ny - 1:
+		for i in _wl_nx - 1:
+			var x := _wl_o.x + (i + 0.5) * WL_RES
+			var y := _wl_o.y + (j + 0.5) * WL_RES
+			if m.sdf(CourseMap.Ch.WATER, x, y) > 1.2:
+				continue
+			var k := j * _wl_nx + i
+			var hs := [_wl[k], _wl[k + 1], _wl[k + _wl_nx], _wl[k + _wl_nx + 1]]
+			if hs.any(func(h): return is_nan(h)):
+				continue
+			var z := Vector2i(floori(x / TILE), floori(y / TILE))
+			if not zones.has(z):
+				zones[z] = PackedVector3Array()
+			var x0 := _wl_o.x + i * WL_RES
+			var y0 := _wl_o.y + j * WL_RES
+			var a := Vector3(x0, hs[0], y0)
+			var b := Vector3(x0 + WL_RES, hs[1], y0)
+			var c := Vector3(x0, hs[2], y0 + WL_RES)
+			var d := Vector3(x0 + WL_RES, hs[3], y0 + WL_RES)
+			zones[z].append_array([a, b, c, b, d, c])
+	for z in zones:
+		var verts: PackedVector3Array = zones[z]
+		var norms := PackedVector3Array()
+		norms.resize(verts.size())
+		norms.fill(Vector3.UP)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = verts
+		arrays[Mesh.ARRAY_NORMAL] = norms
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		out.append(mesh)
+	return out
 
 
 ## Hauteur affichée : celle de la physique, sauf sous l'eau (le fond descend sous le plan d'eau, la
@@ -161,14 +315,11 @@ func _shape(x: float, y: float, h: float, sand := true) -> float:
 	var m := course.map
 	if sand:
 		h -= sand_dip(x, y)
-	if not _ponds.is_empty():
+	if not _wl.is_empty():
 		var ws := m.sdf(CourseMap.Ch.WATER, x, y)
 		if ws < 3.0:
-			for pond in _ponds:
-				if (pond[2] as Rect2).has_point(Vector2(x, y)):
-					var lvl: float = pond[1]
-					h = minf(h, lvl - 0.25 + 0.3 * maxf(ws, 0.0) - 1.2 * smoothstep(0.0, 4.0, -ws))
-					break
+			var lvl := water_h(x, y)
+			h = minf(h, lvl - 0.25 + 0.3 * maxf(ws, 0.0) - 1.2 * smoothstep(0.0, 4.0, -ws))
 	var e := maxf(absf(x) - BANK_X, maxf(_area.position.y + BANK_END - y, y - (_area.end.y - BANK_END)))
 	if e > 0.0:
 		var s := smoothstep(0.0, 130.0, e)

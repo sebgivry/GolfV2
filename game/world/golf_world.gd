@@ -36,7 +36,7 @@ var _bark_mat := ShaderMaterial.new()
 var _water_mat := ShaderMaterial.new()
 var _far_mat := ShaderMaterial.new()
 var _core_mat := ShaderMaterial.new()
-var _ponds: Array = [] ## [polygone, niveau]
+var _ponds: Array = [] ## polygones des étangs
 var ground: Terrain
 var _slope: Dictionary = {}
 var _detail: Texture2D = preload("res://assets/sol/detail.png")
@@ -349,31 +349,21 @@ func _slope_maps(g: Green) -> Dictionary:
 	}
 
 
-## Chaque étang : un plan posé juste sous sa berge la plus basse ; le bord vient de la carte de l'eau.
+## L'eau : une surface à la hauteur de l'eau (en pente le long d'un ruisseau, Terrain.water_h) ; le
+## bord vient de la carte de l'eau.
 func _make_water() -> void:
 	var m := course.map
 	_water_mat.set_shader_parameter("map_tex", ImageTexture.create_from_image(_precise(m.map)))
 	_water_mat.set_shader_parameter("map_origin", Vector2(m.mx0, m.my0))
 	_water_mat.set_shader_parameter("map_size", Vector2(m.mnx, m.mny) * m.mres)
 	_water_mat.set_shader_parameter("map_scale", m.mscale)
-	for poly in m.ponds:
-		var lvl := Terrain.water_level(course, poly)
-		var grown := Geometry2D.offset_polygon(poly, 1.5)
-		var shape: PackedVector2Array = grown[0] if not grown.is_empty() else poly
-		var idx := Geometry2D.triangulate_polygon(shape)
-		if idx.is_empty():
-			continue
-		_ponds.append([poly, lvl])
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in idx:
-			st.set_normal(Vector3.UP)
-			st.add_vertex(Vector3(shape[i].x, lvl, shape[i].y))
+	for mesh in ground.water_meshes():
 		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
+		mi.mesh = mesh
 		mi.material_override = _water_mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_hole.add_child(mi)
+	_ponds = m.ponds
 
 
 func _add_tee_markers() -> void:
@@ -393,12 +383,9 @@ func _add_tee_markers() -> void:
 
 
 func water_level() -> float:
-	if game != null and game.play != null:
-		var p := Vector2(game.play.splash_x, game.play.splash_y)
-		for pond in _ponds:
-			if Geometry2D.is_point_in_polygon(p, pond[0]):
-				return pond[1]
-	return _ponds[0][1] if not _ponds.is_empty() else 0.0
+	if game != null and game.play != null and ground != null:
+		return ground.water_h(game.play.splash_x, game.play.splash_y)
+	return 0.0
 
 
 func apply_shadows() -> void:

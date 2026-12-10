@@ -46,7 +46,7 @@ func _process(_d: float) -> bool:
 		main.mode = "parcours"
 		main.pin_seed = 3
 		var t := Time.get_ticks_msec()
-		main._load_hole(0)
+		main._load_hole(int(OS.get_cmdline_user_args()[0]) - 1 if OS.get_cmdline_user_args().size() > 0 else 0)
 		print("LOAD ", Time.get_ticks_msec() - t, " ms")
 		main.world.skip_flyover()
 	if frames == 40:

@@ -35,8 +35,8 @@ void fragment() {
 	// l'intérieur, un liseré clair (le ciel qui se reflète au ras de la berge) souligne la ligne d'eau.
 	float e = max(fwidth(d), 0.01);
 	float edge = 1.0 - smoothstep(-e, e, d);
-	float rim = 1.0 - smoothstep(0.0, 0.45, -d);
-	c = mix(c, srgb(vec3(0.78, 0.88, 0.92)), rim * 0.55);
+	float rim = 1.0 - smoothstep(0.0, 0.3, -d);
+	c = mix(c, srgb(vec3(0.78, 0.88, 0.92)), rim * 0.45);
 	ALBEDO = c;
 	ALPHA = edge * 0.96;
 }
