@@ -833,6 +833,21 @@ func test_trees() -> void:
 	check(a.in_leaves and a.y < free.y - 10.0 and a.y > y_mid - 5.0,
 		"feuillage : la balle est freinée (%.0f m au lieu de %.0f) sans être arrêtée net" % [a.y, free.y])
 	check(a.x == b.x and a.y == b.y and a.tree_hits == b.tree_hits, "arbres : même coup = même résultat (rejeu)")
+	# En plein dans la couronne : la balle traverse l'arbre et ressort de l'autre côté, freinée et à
+	# peine déviée (jamais renvoyée dans tous les sens comme par un ressort)
+	var through_ok := true
+	var hits := 0
+	var worst := ""
+	for ox in [-2.0, -1.0, 0.5, 1.5, 2.5]:
+		var dense := TreeField.new()
+		dense.add(ox, y_mid, 0.0, 40.0, 6.0, false)
+		var r := _tree_shot(dense)
+		hits += r.tree_hits
+		var fine := r.y > y_mid + 3.0 and r.y < free.y and absf(r.x) < 0.3 * (r.y - y_mid) + 4.0
+		if not fine:
+			worst = "%.1f, %.1f" % [r.x, r.y]
+		through_ok = through_ok and fine
+	check(through_ok and hits > 0, "couronne : la balle traverse et continue vers l'avant (%d branches touchées) %s" % [hits, worst])
 	# Un tronc juste devant : la balle, encore basse, rebondit vers l'arrière
 	var trunk := TreeField.new()
 	trunk.add(0.0, 6.0, 0.0, 20.0, 4.0, false)

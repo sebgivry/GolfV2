@@ -14,7 +14,8 @@ const LEAF_K := 0.11
 const NEEDLE_K := 0.17
 const BRANCH_P := 0.09 ## chance par mètre d'accrocher une branche
 const BRANCH_KEEP := 0.55 ## vitesse gardée après une branche (moyenne)
-const TRUNK_E := 0.45 ## restitution sur un tronc
+const TRUNK_E := 0.3 ## restitution sur un tronc
+const BRANCH_DEFLECT := 0.22 ## déviation latérale maximale sur une branche (≈ 12°)
 
 ## Chaque arbre : x, y, z du pied, hauteur, rayon de la couronne, conifère (1) ou feuillu (0)
 var tx := PackedFloat64Array()

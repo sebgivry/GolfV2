@@ -342,7 +342,8 @@ func _roll_step() -> void:
 		phase = Phase.DONE
 
 
-## Arbres : un tronc fait rebondir la balle; le feuillage la freine et une branche peut la dévier.
+## Arbres : seul le tronc fait rebondir la balle (un peu); le feuillage la laisse passer en la freinant,
+## et une branche la freine net en la déviant à peine.
 ## Le « hasard » vient d'un hachage de l'arbre et du pas de calcul : identique à chaque rejeu.
 func _hit_trees() -> void:
 	for i in trees.near(x, y):
@@ -370,9 +371,9 @@ func _hit_trees() -> void:
 			if vn < 0.0:
 				var tvx := vx - vn * nx
 				var tvy := vy - vn * ny
-				vx = tvx * 0.7 - TreeField.TRUNK_E * vn * nx
-				vy = tvy * 0.7 - TreeField.TRUNK_E * vn * ny
-				vz *= 0.7
+				vx = tvx * 0.6 - TreeField.TRUNK_E * vn * nx
+				vy = tvy * 0.6 - TreeField.TRUNK_E * vn * ny
+				vz *= 0.6
 				spin *= 0.4
 				tree_hits += 1
 			x = trees.tx[i] + nx * (trk + 0.01)
@@ -389,11 +390,12 @@ func _hit_trees() -> void:
 		var keep := exp(-k * ds)
 		spin *= exp(-0.5 * ds)
 		if TreeField.hash01(i, steps, 1) < TreeField.BRANCH_P * ds:
-			# Une branche : la balle est freinée net et repart dans une direction un peu au hasard
-			keep *= clampf(TreeField.BRANCH_KEEP * (0.6 + 0.8 * TreeField.hash01(i, steps, 2)), 0.25, 0.85)
-			var ux := vx / maxf(sp, 1e-6) + (TreeField.hash01(i, steps, 3) * 2.0 - 1.0) * 0.9
-			var uy := vy / maxf(sp, 1e-6) + (TreeField.hash01(i, steps, 4) * 2.0 - 1.0) * 0.9
-			var uz := vz / maxf(sp, 1e-6) + (TreeField.hash01(i, steps, 5) * 2.0 - 1.0) * 0.7 - 0.25
+			# Une branche : la balle est freinée net mais continue À TRAVERS l'arbre, à peine déviée et
+			# un peu vers le bas (pas de rebond dans tous les sens : une branche plie, elle ne renvoie pas)
+			keep *= clampf(TreeField.BRANCH_KEEP * (0.6 + 0.8 * TreeField.hash01(i, steps, 2)), 0.25, 0.8)
+			var ux := vx / maxf(sp, 1e-6) + (TreeField.hash01(i, steps, 3) * 2.0 - 1.0) * TreeField.BRANCH_DEFLECT
+			var uy := vy / maxf(sp, 1e-6) + (TreeField.hash01(i, steps, 4) * 2.0 - 1.0) * TreeField.BRANCH_DEFLECT
+			var uz := vz / maxf(sp, 1e-6) + (TreeField.hash01(i, steps, 5) * 2.0 - 1.0) * 0.15 - 0.2
 			var ul := maxf(sqrt(ux * ux + uy * uy + uz * uz), 1e-6)
 			vx = ux / ul * sp
 			vy = uy / ul * sp
