@@ -43,26 +43,6 @@ void vertex() {
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 
-// B-spline cubique en 4 lectures bilinéaires : lisse (pas de cassure aux pixels de la carte).
-// Toujours dans l'image pleine résolution (textureLod 0) : une image réduite (mipmap) donnerait, en
-// regardant le sol en rasant, des bords en dents de scie. Le fondu d'un pixel (fwidth) suffit au loin.
-vec4 bspline(sampler2D t, vec2 uv, vec2 size) {
-	vec2 p = uv * size - 0.5;
-	vec2 i = floor(p);
-	vec2 f = p - i;
-	vec2 f2 = f * f;
-	vec2 f3 = f2 * f;
-	vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
-	vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
-	vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
-	vec2 w3 = f3 / 6.0;
-	vec2 g0 = w0 + w1;
-	vec2 g1 = w2 + w3;
-	vec2 h0 = (i - 0.5 + w1 / g0) / size;
-	vec2 h1 = (i + 1.5 + w3 / g1) / size;
-	return g0.y * (g0.x * textureLod(t, h0, 0.0) + g1.x * textureLod(t, vec2(h1.x, h0.y), 0.0))
-		+ g1.y * (g0.x * textureLod(t, vec2(h0.x, h1.y), 0.0) + g1.x * textureLod(t, h1, 0.0));
-}
 
 // Part couverte par la surface de distance signée d (< 0 dedans), fondu d'un pixel à l'écran.
 // d est d'abord borné : là où une carte s'arrête (bord du rectangle du green, de la carte), d saute
@@ -187,7 +167,11 @@ void fragment() {
 	vec3 sand_c = srgb(SAND) * mix(1.0, (dn.b - 0.5) * 1.6 + 1.0, near_f) * (1.0 - 0.28 * under * under);
 	c = mix(c, sand_c, in_sand);
 	// Fond de l'eau : vase sombre (l'eau, transparente au bord, est un plan au-dessus)
-	c = mix(c, srgb(MUD), inside(water + 0.3, 0.1));
+	// Berge : une lisière nette d'herbe sombre et mouillée le long de l'eau (on voit exactement où
+	// l'eau commence), puis la vase sous l'eau
+	float bank = inside(water - 0.55, 0.03) * (1.0 - inside(water, 0.03));
+	c = mix(c, c * vec3(0.55, 0.58, 0.48), bank);
+	c = mix(c, srgb(MUD), inside(water, 0.03));
 
 	// ---- la lumière
 	vec2 suv2 = (p - shade_origin) / shade_size;
