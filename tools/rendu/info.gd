@@ -13,24 +13,25 @@ func _process(_d):
 		main._load_hole(int(OS.get_cmdline_user_args()[0]) - 1)
 	if f == 8:
 		var c: Course = main.world.course
+		print("INFO map ", c.map.mx0, " ", c.map.my0, " ", c.map.mnx * c.map.mres, " ", c.map.mny * c.map.mres, " relief ", c.map.hx0, " ", c.map.hy0)
 		var d := Vector2(c.tee_x - c.hole_x, c.tee_y - c.hole_y)
 		var a := Vector2(c.hole_x, c.hole_y) + d * minf(130.0 / d.length(), 0.9)
 		print("INFO tee %.0f,%.0f hole %.0f,%.0f appr %.0f,%.0f h %.1f" % [c.tee_x, c.tee_y, c.hole_x, c.hole_y, a.x, a.y, c.height(a.x, a.y)])
-		var yy := 155.0
-		for xi in range(-30, 31, 2):
-			print("XS x %d sdf %.2f h %.2f wl %.2f" % [xi, c.map.sdf(CourseMap.Ch.WATER, xi, yy), c.height(xi, yy), main.world.ground.water_h(xi, yy)])
-		# Profil : le long de y, points d'eau (sdf<0) les plus proches de l'axe, hauteur du relief
+		# Eau dont la surface est loin du relevé (canopée, marais) : histogramme grossier
+		var t: Terrain = main.world.ground
 		var y := -80.0
-		while y < 500.0:
-			var best := Vector2(INF, 0)
+		var cnt := {}
+		while y < 520.0:
 			var x := -180.0
 			while x < 180.0:
-				var w := c.map.sdf(CourseMap.Ch.WATER, x, y)
-				if w < -0.5 and absf(x) < absf(best.x):
-					best = Vector2(x, w)
-				x += 1.0
-			if best.x < INF:
-				print("WATER y %.0f x %.0f sdf %.1f h %.2f" % [y, best.x, best.y, c.height(best.x, y)])
-			y += 20.0
+				if c.map.sdf(CourseMap.Ch.WATER, x, y) < -0.5:
+					var dz := t.water_h(x, y) - c.height(x, y)
+					var key := "%d,%d %s" % [int(x / 40) * 40, int(y / 40) * 40, "ok" if x < 100.0 else "eau"]
+					cnt[key] = cnt.get(key, 0) + 1
+				x += 2.0
+			y += 2.0
+		for k in cnt:
+			if not k.ends_with("ok"):
+				print("WL ", k, " ", cnt[k])
 		quit()
 	return false

@@ -30,7 +30,8 @@ void fragment() {
 	vec3 sky = srgb(mix(vec3(0.62, 0.78, 0.90), vec3(0.36, 0.60, 0.86), clamp(reflect(-v, n).y * 2.0, 0.0, 1.0)));
 	vec3 c = mix(deep, sky, clamp(fres * 1.2, 0.0, 0.6));
 	float spec = pow(max(dot(reflect(-SUN_DIR, n), v), 0.0), 180.0);
-	c += SUN_COL * spec * 2.5;
+	// Éclats du soleil : de près seulement (au loin, ils fourmillent en points blancs)
+	c += SUN_COL * spec * 2.5 * (1.0 - smoothstep(60.0, 220.0, length(CAMERA_POSITION_WORLD - wpos)));
 	// Bord net (fondu d'un pixel seulement) : on sait exactement où l'eau commence. Juste à
 	// l'intérieur, un liseré clair (le ciel qui se reflète au ras de la berge) souligne la ligne d'eau.
 	float e = max(fwidth(d), 0.01);

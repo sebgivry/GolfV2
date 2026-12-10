@@ -83,10 +83,13 @@ void fragment() {
 		discard;
 	}
 	vec2 muv = (p - map_origin) / map_size;
+	// Hors de la carte : « loin de tout » (16 m), mais en fondu sur 3 m depuis son bord (un saut
+	// brusque laissait une fine ligne claire le long du bord de la carte)
+	vec2 msz = vec2(textureSize(map_tex, 0));
+	float out_m = length(max(max(-muv, muv - 1.0), vec2(0.0)) * map_size);
 	vec4 sd = vec4(16.0);
-	if (muv.x > 0.0 && muv.y > 0.0 && muv.x < 1.0 && muv.y < 1.0) {
-		vec2 msz = vec2(textureSize(map_tex, 0));
-		sd = (bspline(map_tex, muv, msz) * 255.0 - 128.0) / map_scale;
+	if (out_m < 3.0) {
+		sd = mix((bspline(map_tex, clamp(muv, vec2(0.0), vec2(1.0)), msz) * 255.0 - 128.0) / map_scale, vec4(16.0), smoothstep(0.0, 3.0, out_m));
 	}
 	float fw = sd.r;
 	float sand = sd.g;
@@ -107,10 +110,14 @@ void fragment() {
 	// ---- les surfaces, de la plus large à la plus fine
 	vec3 c = srgb(DEEP_ROUGH);
 	float dg = length(vec2((p.x - green_c.x) / 1.4, p.y - green_c.y));
-	float near_play = max(1.0 - smoothstep(10.0, 16.0, fw), 1.0 - smoothstep(26.0, 34.0, dg));
+	// Rough : une bande de largeur fixe autour de l'allée, une ellipse autour du green, le devant du
+	// départ. Bord net et rond (distance), l'herbe haute du gros rough fait une ombre le long du bord.
 	vec2 dt = abs(p - tee);
-	near_play = max(near_play, (1.0 - smoothstep(14.0, 18.0, dt.x)) * step(-8.0, p.y) * (1.0 - smoothstep(55.0, 62.0, p.y)));
+	float tee_box = max(dt.x - 16.0, max(-8.0 - p.y, p.y - 58.0));
+	float rd = min(min(fw - 13.0, dg - 30.0), tee_box);
+	float near_play = inside(rd, 0.1);
 	c = mix(c, srgb(ROUGH), near_play);
+	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.8, -rd)) * near_play;
 	float rough_tex = mix(1.0, (dn.g - 0.5) * 0.9 + 1.0, near_f * 0.9);
 	c *= rough_tex;
 	// 1re coupe : bande un peu plus claire autour de l'allée
@@ -157,7 +164,7 @@ void fragment() {
 	c = mix(c, green_col, on_green);
 	// Variations douces de la couleur de l'herbe (loin : grandes taches)
 	float grass = 1.0 - inside(sand, 0.05);
-	c *= mix(1.0, 1.0 + (big - 0.5) * 0.55 + (big2 - 0.5) * 0.25, grass * (1.0 - on_green * 0.7));
+	c *= mix(1.0, 1.0 + (big - 0.5) * 0.4 + (big2 - 0.5) * 0.2, grass * (1.0 - on_green * 0.7));
 	// Sable : la lèvre (herbe plus sombre au bord), puis le sable ratissé
 	float lip = (1.0 - smoothstep(0.0, 0.45, sand)) * step(0.0, sand);
 	c *= 1.0 - 0.25 * lip;
