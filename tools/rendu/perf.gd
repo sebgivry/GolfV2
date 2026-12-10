@@ -10,6 +10,11 @@ var ci := 0
 var phase := 0
 var t0 := 0
 var cnt := 0
+var proc_sum := 0.0
+var tf := 0
+var t_world := 0
+var t_main := 0
+var t_ui := 0
 
 func _initialize() -> void:
 	root.size = Vector2i(720, 1440)
@@ -47,6 +52,34 @@ func _process(_d: float) -> bool:
 	if frames == 40:
 		main._launch(Shot.UP_US - 1, Shot.DOWN_US, PackedInt32Array(), PackedInt32Array())
 		shot_frame = frames
+	if shot_frame > 0 and frames in [shot_frame + 30, shot_frame + 50, shot_frame + 70, shot_frame + 90]:
+		var k := (frames - shot_frame - 30) / 20
+		if k > 0:
+			print("  tris %d k" % (RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000))
+			print("FLIGHT %s : %d ms" % [["base", "nofoliage", "noterrain"][k - 1], (Time.get_ticks_usec() - tf) / 20000])
+			_apply(["base", "nofoliage", "noterrain"][k - 1], false)
+		if k < 3:
+			_apply(["base", "nofoliage", "noterrain"][k], true)
+		tf = Time.get_ticks_usec()
+	if shot_frame > 0 and frames == shot_frame + 30:
+		t0 = Time.get_ticks_usec()
+	if shot_frame > 0 and frames > shot_frame + 30 and frames <= shot_frame + 90:
+		proc_sum += Performance.get_monitor(Performance.TIME_PROCESS)
+		var ta := Time.get_ticks_usec()
+		main.world._process(0.0)
+		var tb := Time.get_ticks_usec()
+		main._process(0.0)
+		var tc := Time.get_ticks_usec()
+		main.ui._process(0.0) if main.ui.has_method("_process") else null
+		var td := Time.get_ticks_usec()
+		t_world += tb - ta; t_main += tc - tb; t_ui += td - tc
+	if shot_frame > 0 and frames == shot_frame + 90:
+		print("FLIGHT process %.1f ms (world %.1f, main %.1f, ui %.1f)" % [proc_sum / 60.0 * 1000.0, t_world / 60000.0, t_main / 60000.0, t_ui / 60000.0])
+		var rs := RenderingServer
+		print("FLIGHT %d ms, %d draws, %d k tris" % [(Time.get_ticks_usec() - t0) / 60000,
+			rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000])
+		main.ui.viewport.get_texture().get_image().save_png("/tmp/gp_flight.png")
 	if shot_frame > 0 and frames == shot_frame + 400:
 		main._continue()
 	if shot_frame > 0 and frames >= shot_frame + 440:

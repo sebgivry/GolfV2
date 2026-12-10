@@ -14,7 +14,7 @@ uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat
 uniform sampler2D atlas_n : filter_linear_mipmap, repeat_disable;
 uniform float tiles = 4.0;
 // Au loin, chaque arbre devient une seule image (tree_far.gdshader) : fondu pointilliste entre les deux
-uniform float lod0 = 170.0;
+uniform float lod0 = 190.0;
 uniform float lod1 = 210.0;
 
 varying vec3 sph; // de la couronne vers le point (repère de la vue), en rayons
