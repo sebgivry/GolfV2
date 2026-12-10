@@ -1,86 +1,117 @@
 class_name GameUI
 extends Control
-## L'interface : la vue 3D occupe tout l'écran; par-dessus flottent des panneaux arrondis
-## (infos en haut, pavé de frappe pour le pouce en bas), lisibles d'un coup d'œil.
-## Ce fichier construit seulement les boutons et les textes; la logique est dans main.gd.
+## L'interface en jeu de GolfPro, refaite à partir de ce que font les jeux de golf mobiles les plus
+## joués (Golf Clash, Golf Rival, WGT, Ultimate Golf, PGA Tour 2K) :
+##   - en haut : la carte du trou (numéro, normale, coup, score, distance et distance jouée) à gauche,
+##     le cadran du vent à droite; on touche la carte du trou pour voir la carte de pointage;
+##   - en bas, sous le pouce : la barre de réglage du coup (bâton, type de coup, effet), la jauge avec
+##     ses repères de distance, et le gros bouton FRAPPER à droite;
+##   - les réglages s'ouvrent dans des panneaux qui montent du bas, sur un fond assombri : tant qu'un
+##     panneau est ouvert, aucun toucher n'atteint FRAPPER (on ne peut pas lancer un coup par mégarde);
+##   - un guide pas à pas (pastille au-dessus de la jauge) dit quoi faire à chaque étape.
+## La façon de jouer ne change pas (3 touches sur FRAPPER puis le tracé) : seule la présentation change.
+## Ce fichier construit les boutons et les textes; la logique est dans main.gd.
 
 const BG := Color("#0b1a3a")
-const PANEL := Color(0.04, 0.10, 0.24, 0.80)
-const LINE := Color(1, 1, 1, 0.35)
+const PANEL := Color(0.03, 0.07, 0.16, 0.74)
 const INK := Color("#ffffff")
 const DIM := Color("#b9d2ff")
-const BTN := Color("#2d7ff9")
-const BTN_DOWN := Color("#1d5fd0")
-const ACCENT := Color("#ffc935") ## choix actif : jaune
+const ACCENT := Color("#ffc935") ## choix actif : jaune doré
+const GOOD := Color("#9fe07a")
+const WARN := Color("#ff8a5c")
 const OUTLINE := Color("#0b1a3a")
 
-var s_dist: Label
-var s_stimp: Label
-var s_putts: Label
-var s_avg: Label
-var legend: HBoxContainer
-var b_style: Button
-var b_view: Button
-var view_container: SubViewportContainer
-var banner: PanelContainer
-var banner_title: Label
-var banner_sub: Label
 var hud: Control ## toutes les commandes du jeu (cachées quand le menu est ouvert)
 var viewport: SubViewport
-var msg: Label
-var mode_buttons := {}
-var meter: PowerMeter
-var pow_label: Label
-var aim_label: Label
-var b_left: Button
-var b_right: Button
-var seed_label: Label
-var captions: Array[Label] = []
-var b_menu: Button
-var putt_row: HBoxContainer
-var club_row: HBoxContainer
-var b_club_prev: Button
-var b_club_next: Button
-var club_label: Button
-var club_popup: PanelContainer
-var club_grid: GridContainer
-var club_buttons: Array[Button] = []
-var spin_popup: PanelContainer
-var b_ball: Button
-var ball_icon: SpinBall
-var lie_label: Label
-var shot_row: HBoxContainer
-var style_buttons: Array[Button] = []
-var spin_ball: SpinBall
-var spin_label: Label
-var style_detail: Label
-var b_shot: Button ## résumé du type de coup; ouvre la fenêtre de choix
-var b_chip: Button ## sur le collet : chipper au lieu de putter
-var shot_popup: PanelContainer
-var tap_row: HBoxContainer
-var tap_pad: Button
-var continue_btn: Button ## dans la carte de résultat : coup suivant
-var result_card: PanelContainer ## après un coup : une seule carte (résultat, détails, coup suivant)
-var result_title: Label
-var result_sub: Label
-var result_swing: Label
-var b_details: Button
-var fps_label: Label ## compteur FPS (option) : images/s et pire image de la dernière seconde
+var view_container: SubViewportContainer
+var msg: Label ## message du jeu (court), au-dessus des commandes
+var coach: PanelContainer ## guide pas à pas (pastille numérotée)
+var coach_step: Label
+var coach_text: Label
+var coach_enabled := true ## réglage « Aide pas à pas »
+var coach_idle := "" ## texte du guide avant le coup (donné par main.gd)
+var fps_label: Label
 var _fps_frames := 0
 var _fps_time := 0.0
 var _fps_worst := 0.0
-var lie_badge: PanelContainer ## avant le coup : le sol sous la balle, sa pénalité et la pente
+
+# --- En haut
+var b_menu: Button
+var b_hole: Button ## la carte du trou (touche = carte de pointage)
+var hole_title: Label
+var hole_sub: Label
+var dist_big: Label
+var dist_sub: Label
+var wind_dial: WindDial
+var green_speed: Label ## au putting : vitesse du green à la place du vent
+var b_view: Button
+var b_style: Button
+var legend: HBoxContainer
+var aim_label: Label
+
+# --- Bas : réglage du coup
+var controls: Control
+var _shade_bottom: Control
+var lie_badge: PanelContainer
 var lie_dot: Label
 var lie_name: Label
 var lie_effect: Label
 var lie_slope: Label
-var controls: Control ## commandes du bas (bâton, jauge, frappe) : rangées pendant le vol et le bilan
-var _shade_bottom: Control
+var setup_bar: PanelContainer ## bâton | type de coup | effet
+var _setup_sep: ColorRect
+var club_row: HBoxContainer
+var b_club_prev: Button
+var b_club_next: Button
+var b_club: Button
+var club_code: Label
+var club_name: Label
+var club_carry: Label
+var b_shot: Button
+var shot_name: Label
+var b_ball: Button
+var ball_icon: SpinBall
+var ball_caption: Label
+var putt_row: HBoxContainer
+var mode_buttons := {}
+var b_chip: Button
+var meter: PowerMeter
+var pow_label: Label
+var tap_row: HBoxContainer
+var b_left: Button
+var b_right: Button
+var tap_pad: Button
+var seed_label: Label
+
+# --- Panneaux (montent du bas)
+var sheet_layer: Control
+var _backdrop: ColorRect
+var _sheets := {}
+var club_grid: GridContainer
+var club_buttons: Array[Button] = []
+var style_buttons: Array[Button] = []
+var style_detail: Label
+var spin_ball: SpinBall
+var spin_label: Label
+var spin_presets: Array[Button] = []
+var score_grid: GridContainer
+var score_total: Label
+
+# --- Après le coup
+var stage: Control
+var trace_overlay: TraceOverlay
+var impact_inset: ImpactInset
+var result_card: PanelContainer
+var result_title: Label
+var result_sub: Label
+var result_swing: Label
+var b_details: Button
+var continue_btn: Button
+var banner: PanelContainer
+var banner_title: Label
+var banner_sub: Label
 var _controls_shown := true
 var _controls_tw: Tween
 var _card_was_visible := false
-var trace_overlay: TraceOverlay
-var impact_inset: ImpactInset
 
 
 func _ready() -> void:
@@ -92,7 +123,6 @@ func _ready() -> void:
 	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
-	# La vue 3D, en plein écran, derrière les panneaux
 	view_container = SubViewportContainer.new()
 	view_container.stretch = true
 	add_child(view_container)
@@ -103,88 +133,150 @@ func _ready() -> void:
 	resized.connect(apply_render_scale)
 	apply_render_scale.call_deferred()
 
-	# Marges pour l'encoche et la barre du bas des téléphones
+	var shade_top := _gradient_strip(true)
+	add_child(shade_top)
+	_shade_bottom = _gradient_strip(false)
+	add_child(_shade_bottom)
+
 	var safe := MarginContainer.new()
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var inset := _safe_insets()
-	safe.add_theme_constant_override("margin_top", int(inset.x) + 14)
-	safe.add_theme_constant_override("margin_bottom", int(inset.y) + 14)
-	safe.add_theme_constant_override("margin_left", 14)
-	safe.add_theme_constant_override("margin_right", 14)
+	safe.add_theme_constant_override("margin_top", int(inset.x) + 16)
+	safe.add_theme_constant_override("margin_bottom", int(inset.y) + 16)
+	safe.add_theme_constant_override("margin_left", 18)
+	safe.add_theme_constant_override("margin_right", 18)
 	add_child(safe)
 	hud = safe
 	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
+	col.add_theme_constant_override("separation", 12)
 	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	safe.add_child(col)
+	_build_top(col)
+	stage = Control.new()
+	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_child(stage)
+	_build_stage(stage)
+	_build_bottom(col)
+	_build_sheets()
 
-	# --- En haut : infos sans panneau (texte détouré sur un léger dégradé), comme les jeux de golf
-	# récents (WGT Golf, Golf Clash) : le terrain reste visible jusqu'en haut de l'écran.
-	var shade_top := _gradient_strip(true)
-	add_child(shade_top)
-	move_child(shade_top, view_container.get_index() + 1)
+
+# ---------------------------------------------------------------- en haut
+
+func _build_top(col: VBoxContainer) -> void:
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 14)
 	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(top)
-	# Le menu : toujours le premier bouton, en haut à gauche, sur tous les écrans
-	b_menu = _button(top, "☰", false)
-	b_menu.theme_type_variation = "RoundButton"
-	b_menu.custom_minimum_size = Vector2(76, 76)
-	b_menu.add_theme_font_size_override("font_size", 34)
-	var grid := GridContainer.new()
-	grid.columns = 4
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	grid.add_theme_constant_override("h_separation", 8)
-	top.add_child(grid)
-	s_dist = _stat(grid, "Distance")
-	s_dist.add_theme_font_size_override("font_size", 46)
-	s_stimp = _stat(grid, "Stimp (vitesse)")
-	s_putts = _stat(grid, "Putts ce trou")
-	s_avg = _stat(grid, "Moy. / trou")
-
-	# --- Sous les infos, à droite : la vue (3D / du dessus) en petit; légende des pentes au besoin
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 12)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(left)
 	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
 	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(row)
-	legend = HBoxContainer.new()
-	legend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	legend.alignment = BoxContainer.ALIGNMENT_BEGIN
-	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	row.add_child(legend)
-	b_style = _button(row, "Couleurs", false)
-	b_style.theme_type_variation = "ChipButton"
-	b_view = _button(row, "Vue du dessus", false)
+	left.add_child(row)
+	b_menu = _button(row, "☰", false)
+	b_menu.theme_type_variation = "RoundButton"
+	b_menu.custom_minimum_size = Vector2(88, 88)
+	b_menu.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	b_menu.add_theme_font_size_override("font_size", 38)
+	# La carte du trou : trou et normale, coup et score; à droite la distance au drapeau
+	b_hole = Button.new()
+	b_hole.focus_mode = Control.FOCUS_NONE
+	b_hole.theme_type_variation = "HoleCard"
+	b_hole.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_hole.custom_minimum_size = Vector2(0, 124)
+	row.add_child(b_hole)
+	var hb := HBoxContainer.new()
+	hb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hb.offset_left = 22
+	hb.offset_right = -22
+	hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b_hole.add_child(hb)
+	var hv := VBoxContainer.new()
+	hv.alignment = BoxContainer.ALIGNMENT_CENTER
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.add_theme_constant_override("separation", 2)
+	hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(hv)
+	hole_title = _label(hv, "TROU –", 30, ACCENT)
+	hole_sub = _label(hv, "", 23, DIM)
+	var dv := VBoxContainer.new()
+	dv.alignment = BoxContainer.ALIGNMENT_CENTER
+	dv.add_theme_constant_override("separation", 0)
+	dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(dv)
+	dist_big = _label(dv, "–", 52, INK)
+	dist_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	dist_sub = _label(dv, "", 20, DIM)
+	dist_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	# Sous la carte : vue du dessus, lecture du green, FPS
+	var chips := HBoxContainer.new()
+	chips.add_theme_constant_override("separation", 10)
+	chips.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(chips)
+	b_view = _button(chips, "Vue du dessus", false)
 	b_view.theme_type_variation = "ChipButton"
-	# Message du jeu : une bulle discrète sous les infos, seulement quand il y a quelque chose à dire
-	msg = Label.new()
-	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	msg.add_theme_font_size_override("font_size", 24)
-	_outline(msg)
-	col.add_child(msg)
-
-	fps_label = Label.new()
+	b_view.custom_minimum_size = Vector2(0, 66)
+	b_view.add_theme_font_size_override("font_size", 24)
+	b_style = _button(chips, "Couleurs", false)
+	b_style.theme_type_variation = "ChipButton"
+	b_style.custom_minimum_size = Vector2(0, 66)
+	b_style.add_theme_font_size_override("font_size", 24)
+	fps_label = _small(chips, "")
 	fps_label.visible = false
-	fps_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	fps_label.add_theme_font_size_override("font_size", 22)
-	fps_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_outline(fps_label)
-	row.add_child(fps_label)
+	legend = HBoxContainer.new()
+	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(legend)
+	# À droite : le vent (ou la vitesse du green au putting)
+	var wv := VBoxContainer.new()
+	wv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wv.add_theme_constant_override("separation", 0)
+	top.add_child(wv)
+	wind_dial = WindDial.new()
+	wind_dial.custom_minimum_size = Vector2(150, 150)
+	wv.add_child(wind_dial)
+	green_speed = _label(wv, "", 22, INK)
+	green_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	green_speed.custom_minimum_size = Vector2(150, 0)
+	_outline(green_speed)
+	green_speed.visible = false
 
-	# --- Vue 3D
-	var stage := Control.new()
-	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(stage)
+
+## Carte du trou. title : « TROU 3 · NORMALE 4 »; sub : « Coup 2 · Score +1 ».
+func set_hole_info(title: String, sub: String) -> void:
+	hole_title.text = title
+	hole_sub.text = sub
+
+
+## Distance au drapeau (gros) et la ligne en dessous (distance jouée, dénivelé).
+func set_distance(big: String, sub: String) -> void:
+	dist_big.text = big
+	dist_sub.text = sub
+	dist_sub.visible = sub != ""
+
+
+## Vent (coups complets) ou vitesse du green (putting, speed_text non vide).
+func set_wind(wx: float, wy: float, aim: float, speed_text := "") -> void:
+	wind_dial.visible = speed_text == ""
+	green_speed.visible = speed_text != ""
+	if speed_text == "":
+		wind_dial.set_wind(wx, wy, aim)
+	else:
+		green_speed.text = speed_text
+
+
+# ---------------------------------------------------------------- milieu : tracé, analyse, résultat
+
+func _build_stage(st: Control) -> void:
 	impact_inset = ImpactInset.new()
-	stage.add_child(impact_inset)
+	st.add_child(impact_inset)
 	trace_overlay = TraceOverlay.new()
-	stage.add_child(trace_overlay)
-	# Après un coup : une seule carte en bas (les commandes sont rangées) : le résultat en gros,
-	# le lie et ce qui reste, la frappe en petit; « Détails » ouvre l'analyse (vue du dessus, bilan),
-	# « Coup suivant » passe à la suite.
+	st.add_child(trace_overlay)
+	# Après un coup : une seule carte en bas (les commandes sont rangées)
 	result_card = PanelContainer.new()
 	result_card.visible = false
 	result_card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -192,34 +284,26 @@ func _ready() -> void:
 	result_card.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 0)
 	result_card.offset_bottom = -24
 	result_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	stage.add_child(result_card)
+	st.add_child(result_card)
 	var rc := VBoxContainer.new()
-	rc.add_theme_constant_override("separation", 6)
+	rc.add_theme_constant_override("separation", 8)
 	result_card.add_child(rc)
-	result_title = Label.new()
+	result_title = _label(rc, "", 40, INK)
 	result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	result_title.add_theme_font_size_override("font_size", 36)
-	rc.add_child(result_title)
-	result_sub = Label.new()
+	result_sub = _label(rc, "", 28, DIM)
 	result_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	result_sub.add_theme_font_size_override("font_size", 27)
-	result_sub.add_theme_color_override("font_color", DIM)
-	rc.add_child(result_sub)
-	result_swing = Label.new()
+	result_swing = _label(rc, "", 23, Color(1, 1, 1, 0.65))
 	result_swing.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_swing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	result_swing.add_theme_font_size_override("font_size", 22)
-	result_swing.add_theme_color_override("font_color", Color(1, 1, 1, 0.6))
-	rc.add_child(result_swing)
 	var rrow := HBoxContainer.new()
 	rrow.add_theme_constant_override("separation", 14)
 	rrow.alignment = BoxContainer.ALIGNMENT_CENTER
 	rc.add_child(rrow)
-	b_details = _button(rrow, "Détails", false)
+	b_details = _button(rrow, "Analyse", false)
 	b_details.theme_type_variation = "ChipButton"
-	b_details.custom_minimum_size = Vector2(190, 100)
+	b_details.custom_minimum_size = Vector2(220, 104)
 	b_details.add_theme_font_size_override("font_size", 28)
 	b_details.pressed.connect(func():
 		ImpactInset.details_open = not ImpactInset.details_open
@@ -231,261 +315,544 @@ func _ready() -> void:
 	continue_btn.visible = false
 	continue_btn.theme_type_variation = "NextButton"
 	continue_btn.add_theme_font_size_override("font_size", 36)
-	continue_btn.custom_minimum_size = Vector2(400, 100)
+	continue_btn.custom_minimum_size = Vector2(420, 104)
 	rrow.add_child(continue_btn)
-
-	# --- Bannière du score (balle dans le trou) : compacte, en haut, arrive en fondu
+	# Bannière du score (balle dans le trou)
 	banner = PanelContainer.new()
 	banner.visible = false
 	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	banner.theme_type_variation = "Banner"
 	banner.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 30)
 	banner.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	stage.add_child(banner)
+	st.add_child(banner)
 	var bb := VBoxContainer.new()
 	bb.add_theme_constant_override("separation", 0)
 	banner.add_child(bb)
-	banner_title = Label.new()
+	banner_title = _label(bb, "", 64, ACCENT)
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner_title.add_theme_font_size_override("font_size", 58)
-	banner_title.add_theme_color_override("font_color", ACCENT)
-	bb.add_child(banner_title)
-	banner_sub = Label.new()
+	banner_sub = _label(bb, "", 28, DIM)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	banner_sub.add_theme_font_size_override("font_size", 26)
-	banner_sub.add_theme_color_override("font_color", DIM)
-	bb.add_child(banner_sub)
 
-	# --- Fenêtre « Type de coup » (s'ouvre au-dessus du pavé, seulement quand on la demande)
-	shot_popup = PanelContainer.new()
-	shot_popup.visible = false
-	shot_popup.mouse_filter = Control.MOUSE_FILTER_STOP
-	shot_popup.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 0)
-	shot_popup.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	stage.add_child(shot_popup)
-	var pbox := VBoxContainer.new()
-	pbox.add_theme_constant_override("separation", 12)
-	shot_popup.add_child(pbox)
-	var ptitle := Label.new()
-	ptitle.text = "Type de coup"
-	ptitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ptitle.add_theme_font_size_override("font_size", 32)
-	pbox.add_child(ptitle)
-	shot_row = HBoxContainer.new()
-	pbox.add_child(shot_row)
-	var sgroup := ButtonGroup.new()
-	for name in Shot.STYLE_NAMES:
-		var sb := _button(shot_row, name, true)
-		sb.toggle_mode = true
-		sb.button_group = sgroup
-		sb.theme_type_variation = "ModeButton"
-		style_buttons.append(sb)
-	style_detail = Label.new()
-	style_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	style_detail.add_theme_font_size_override("font_size", 24)
-	style_detail.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
-	pbox.add_child(style_detail)
-	var ok := _button(pbox, "OK", true)
-	ok.pressed.connect(func(): shot_popup.visible = false)
 
-	# --- Liste des bâtons : on touche le bâton voulu (comme dans les jeux de golf)
-	club_popup = _popup(stage, "Choisis ton bâton · distance de vol (point de chute)")
-	club_grid = GridContainer.new()
-	club_grid.columns = 3
-	club_grid.add_theme_constant_override("h_separation", 10)
-	club_grid.add_theme_constant_override("v_separation", 10)
-	club_popup.get_child(0).add_child(club_grid)
-	for i in range(1, Clubs.count()):
-		var cb := Button.new()
-		cb.focus_mode = Control.FOCUS_NONE
-		cb.custom_minimum_size = Vector2(0, 92)
-		cb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cb.add_theme_font_size_override("font_size", 26)
-		cb.theme_type_variation = "ModeButton"
-		cb.toggle_mode = true
-		club_grid.add_child(cb)
-		club_buttons.append(cb)
-	var cclose := _button(club_popup.get_child(0), "Fermer", true)
-	cclose.pressed.connect(func(): club_popup.visible = false)
+# ---------------------------------------------------------------- en bas : réglage du coup et frappe
 
-	# --- L'effet : la balle en grand, on glisse le point là où le bâton va la frapper
-	spin_popup = _popup(stage, "Effet sur la balle")
-	var sbox: VBoxContainer = spin_popup.get_child(0)
-	spin_ball = SpinBall.new()
-	spin_ball.custom_minimum_size = Vector2(360, 360)
-	spin_ball.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	sbox.add_child(spin_ball)
-	spin_label = Label.new()
-	spin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	spin_label.add_theme_font_size_override("font_size", 32)
-	sbox.add_child(spin_label)
-	var fx_help := Label.new()
-	fx_help.text = "En bas = rétro (s'arrête) · en haut = coulé (roule)\nà gauche / à droite = la balle tourne de ce côté"
-	fx_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	fx_help.add_theme_font_size_override("font_size", 22)
-	fx_help.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
-	sbox.add_child(fx_help)
-	var sok := _button(sbox, "OK", true)
-	sok.pressed.connect(func(): spin_popup.visible = false)
-
-	# --- En bas : pas de grand panneau. Un léger dégradé, puis des pastilles qui flottent sur le
-	# terrain : le bâton à gauche, le type de coup et l'effet à droite, la jauge fine, et le bouton
-	# de frappe rond au centre (le pouce), avec la visée fine de chaque côté.
-	var shade_bot := _gradient_strip(false)
-	add_child(shade_bot)
-	move_child(shade_bot, view_container.get_index() + 1)
-	_shade_bottom = shade_bot
+func _build_bottom(col: VBoxContainer) -> void:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("separation", 12)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(box)
 	controls = box
-	# Le lie, bien visible avant le coup : sol (pastille de couleur), effet moyen sur la distance,
-	# puis la pente sous les pieds et le dénivelé jusqu'au drapeau
+	# Message du jeu et guide pas à pas
+	msg = _label(box, "", 26, INK)
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_outline(msg)
+	coach = PanelContainer.new()
+	coach.theme_type_variation = "Coach"
+	coach.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	coach.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.add_child(coach)
+	var ch := HBoxContainer.new()
+	ch.add_theme_constant_override("separation", 14)
+	coach.add_child(ch)
+	coach_step = _label(ch, "1", 26, BG)
+	coach_step.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coach_step.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	coach_step.custom_minimum_size = Vector2(44, 44)
+	var dot := StyleBoxFlat.new()
+	dot.bg_color = ACCENT
+	dot.set_corner_radius_all(22)
+	coach_step.add_theme_stylebox_override("normal", dot)
+	coach_text = _label(ch, "", 25, INK)
+	coach_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	# Le lie (sol sous la balle), sa pénalité, la pente; la visée à droite
+	var lrow0 := HBoxContainer.new()
+	lrow0.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(lrow0)
 	lie_badge = PanelContainer.new()
 	lie_badge.theme_type_variation = "LieBadge"
 	lie_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lie_badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	lie_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lie_badge.visible = false
-	box.add_child(lie_badge)
+	lrow0.add_child(lie_badge)
 	var lb := VBoxContainer.new()
 	lb.add_theme_constant_override("separation", 0)
 	lie_badge.add_child(lb)
 	var lrow := HBoxContainer.new()
 	lrow.add_theme_constant_override("separation", 10)
 	lb.add_child(lrow)
-	lie_dot = Label.new()
-	lie_dot.text = "●"
-	lie_dot.add_theme_font_size_override("font_size", 30)
-	lrow.add_child(lie_dot)
-	lie_name = Label.new()
-	lie_name.add_theme_font_size_override("font_size", 30)
-	lrow.add_child(lie_name)
-	lie_effect = Label.new()
-	lie_effect.add_theme_font_size_override("font_size", 27)
-	lrow.add_child(lie_effect)
-	lie_slope = Label.new()
-	lie_slope.add_theme_font_size_override("font_size", 23)
-	lie_slope.add_theme_color_override("font_color", DIM)
-	lb.add_child(lie_slope)
-	# Ligne 1 : le bâton (ou la force de putt) et, à droite, le type de coup et l'effet
-	var choose := HBoxContainer.new()
-	choose.add_theme_constant_override("separation", 10)
-	choose.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(choose)
-	var modes := HBoxContainer.new()
-	modes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	putt_row = modes
-	choose.add_child(modes)
+	lie_dot = _label(lrow, "●", 30, GOOD)
+	lie_name = _label(lrow, "", 29, INK)
+	lie_effect = _label(lrow, "", 25, GOOD)
+	lie_effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lie_effect.clip_text = true
+	lie_slope = _label(lb, "", 22, DIM)
+	aim_label = _small(box, "")
+	aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# La barre de réglage : bâton (le plus grand), type de coup, effet
+	setup_bar = PanelContainer.new()
+	setup_bar.theme_type_variation = "SetupBar"
+	setup_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(setup_bar)
+	var sb := HBoxContainer.new()
+	sb.add_theme_constant_override("separation", 8)
+	setup_bar.add_child(sb)
 	club_row = HBoxContainer.new()
 	club_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	club_row.add_theme_constant_override("separation", 4)
-	choose.add_child(club_row)
+	club_row.add_theme_constant_override("separation", 2)
+	sb.add_child(club_row)
 	b_club_prev = _button(club_row, "‹", false)
-	b_club_prev.theme_type_variation = "ChipButton"
-	b_club_prev.custom_minimum_size = Vector2(56, 84)
-	b_club_prev.add_theme_font_size_override("font_size", 40)
-	club_label = _button(club_row, "", true)
-	club_label.theme_type_variation = "ClubButton"
-	club_label.custom_minimum_size.y = 84
-	club_label.add_theme_font_size_override("font_size", 28)
-	club_label.pressed.connect(func():
-		club_popup.visible = not club_popup.visible
-		shot_popup.visible = false
-		spin_popup.visible = false)
+	b_club_prev.theme_type_variation = "FlatButton"
+	b_club_prev.custom_minimum_size = Vector2(60, 120)
+	b_club_prev.add_theme_font_size_override("font_size", 50)
+	b_club = Button.new()
+	b_club.focus_mode = Control.FOCUS_NONE
+	b_club.theme_type_variation = "FlatButton"
+	b_club.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	b_club.custom_minimum_size = Vector2(0, 120)
+	club_row.add_child(b_club)
+	var cb := HBoxContainer.new()
+	cb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	cb.add_theme_constant_override("separation", 14)
+	cb.alignment = BoxContainer.ALIGNMENT_CENTER
+	cb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b_club.add_child(cb)
+	club_code = _label(cb, "F7", 34, BG)
+	club_code.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	club_code.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	club_code.custom_minimum_size = Vector2(84, 84)
+	var cc := StyleBoxFlat.new()
+	cc.bg_color = ACCENT
+	cc.set_corner_radius_all(42)
+	cc.border_color = Color.WHITE
+	cc.set_border_width_all(3)
+	club_code.add_theme_stylebox_override("normal", cc)
+	var cv := VBoxContainer.new()
+	cv.alignment = BoxContainer.ALIGNMENT_CENTER
+	cv.add_theme_constant_override("separation", 0)
+	cv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cb.add_child(cv)
+	club_name = _label(cv, "", 28, INK)
+	club_carry = _label(cv, "", 23, DIM)
 	b_club_next = _button(club_row, "›", false)
-	b_club_next.theme_type_variation = "ChipButton"
-	b_club_next.custom_minimum_size = Vector2(56, 84)
-	b_club_next.add_theme_font_size_override("font_size", 40)
-	b_shot = _button(choose, "Complet", false)
-	b_shot.theme_type_variation = "ChipButton"
-	b_shot.custom_minimum_size = Vector2(150, 84)
-	b_shot.add_theme_font_size_override("font_size", 22)
-	b_shot.clip_text = true
-	b_shot.pressed.connect(func():
-		shot_popup.visible = not shot_popup.visible
-		club_popup.visible = false
-		spin_popup.visible = false)
-	# La petite balle : montre l'effet choisi; on la touche pour l'afficher en grand
-	b_ball = Button.new()
-	b_ball.focus_mode = Control.FOCUS_NONE
-	b_ball.theme_type_variation = "RoundButton"
-	b_ball.custom_minimum_size = Vector2(84, 84)
-	choose.add_child(b_ball)
-	ball_icon = SpinBall.new()
-	ball_icon.enabled = false
-	ball_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	ball_icon.custom_minimum_size = Vector2.ZERO
-	ball_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	b_ball.add_child(ball_icon)
-	b_ball.pressed.connect(func():
-		spin_popup.visible = not spin_popup.visible
-		club_popup.visible = false
-		shot_popup.visible = false)
-	b_chip = _button(choose, "Chipper", false)
-	b_chip.toggle_mode = true
-	b_chip.theme_type_variation = "ModeButton"
-	b_chip.visible = false
+	b_club_next.theme_type_variation = "FlatButton"
+	b_club_next.custom_minimum_size = Vector2(60, 120)
+	b_club_next.add_theme_font_size_override("font_size", 50)
+	# Putting : les modes de la jauge à la place du bâton
+	putt_row = HBoxContainer.new()
+	putt_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	putt_row.add_theme_constant_override("separation", 8)
+	putt_row.visible = false
+	sb.add_child(putt_row)
 	var group := ButtonGroup.new()
 	for m in Shot.MODES:
-		var b := _button(modes, "0–%d pi" % m, true)
+		var b := _button(putt_row, "0–%d pi" % m, true)
 		b.toggle_mode = true
 		b.button_group = group
 		b.theme_type_variation = "ModeButton"
+		b.custom_minimum_size.y = 100
 		mode_buttons[m] = b
-	# Infos du coup : une ligne, texte détouré, sans panneau
-	var info := HBoxContainer.new()
-	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(info)
-	aim_label = _small(info, "")
-	aim_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lie_label = _small(info, "")
-	# Jauge : fine et translucide (on ne la touche pas, le pouce la cacherait)
+	b_chip = _button(sb, "Chipper", false)
+	b_chip.toggle_mode = true
+	b_chip.theme_type_variation = "ModeButton"
+	b_chip.custom_minimum_size = Vector2(150, 100)
+	b_chip.visible = false
+	var sep := ColorRect.new()
+	_setup_sep = sep
+	sep.color = Color(1, 1, 1, 0.14)
+	sep.custom_minimum_size = Vector2(2, 0)
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sb.add_child(sep)
+	b_shot = Button.new()
+	b_shot.focus_mode = Control.FOCUS_NONE
+	b_shot.theme_type_variation = "FlatButton"
+	b_shot.custom_minimum_size = Vector2(176, 120)
+	sb.add_child(b_shot)
+	var sv := VBoxContainer.new()
+	sv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sv.alignment = BoxContainer.ALIGNMENT_CENTER
+	sv.add_theme_constant_override("separation", 0)
+	sv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b_shot.add_child(sv)
+	shot_name = _label(sv, "Complet", 28, INK)
+	shot_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var st := _label(sv, "Type ▴", 21, DIM)
+	st.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b_ball = Button.new()
+	b_ball.focus_mode = Control.FOCUS_NONE
+	b_ball.theme_type_variation = "FlatButton"
+	b_ball.custom_minimum_size = Vector2(150, 120)
+	sb.add_child(b_ball)
+	var bv := VBoxContainer.new()
+	bv.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bv.alignment = BoxContainer.ALIGNMENT_CENTER
+	bv.add_theme_constant_override("separation", 0)
+	bv.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b_ball.add_child(bv)
+	ball_icon = SpinBall.new()
+	ball_icon.enabled = false
+	ball_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ball_icon.custom_minimum_size = Vector2(76, 76)
+	ball_icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	bv.add_child(ball_icon)
+	ball_caption = _label(bv, "Effet ▴", 21, DIM)
+	ball_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b_club.pressed.connect(open_sheet.bind("club"))
+	b_shot.pressed.connect(open_sheet.bind("type"))
+	b_ball.pressed.connect(open_sheet.bind("effet"))
+	# La jauge, avec ses repères de distance
 	meter = PowerMeter.new()
 	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meter.slim = true
 	box.add_child(meter)
+	meter.start_blocked = func() -> bool: return sheet_open()
 	pow_label = _small(box, "")
 	pow_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# Frappe : un gros bouton rond au centre; visée fine de chaque côté
-	# Frappe à droite (sous le pouce), visée à gauche : le centre du bas reste libre pour la barre
-	# d'accueil du téléphone (geste « accueil »), et on remonte un peu le tout.
+	pow_label.visible = false # le détail de la frappe est sur la carte de résultat
+	# Visée fine à gauche, FRAPPER à droite (sous le pouce); le centre reste libre pour la barre
+	# de gestes du téléphone
 	tap_row = HBoxContainer.new()
-	tap_row.alignment = BoxContainer.ALIGNMENT_BEGIN
-	tap_row.add_theme_constant_override("separation", 26)
+	tap_row.add_theme_constant_override("separation", 20)
 	tap_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(tap_row)
-	b_left = _button(tap_row, "‹", false)
+	var aimbox := VBoxContainer.new()
+	aimbox.alignment = BoxContainer.ALIGNMENT_CENTER
+	aimbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	aimbox.add_theme_constant_override("separation", 4)
+	tap_row.add_child(aimbox)
+	var arow := HBoxContainer.new()
+	arow.add_theme_constant_override("separation", 16)
+	arow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	aimbox.add_child(arow)
+	b_left = _button(arow, "◀", false)
 	b_left.theme_type_variation = "RoundButton"
-	b_left.custom_minimum_size = Vector2(96, 96)
-	b_left.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	b_left.add_theme_font_size_override("font_size", 46)
-	meter.start_blocked = func() -> bool:
-		return spin_popup.visible or club_popup.visible or (shot_popup != null and shot_popup.visible)
+	b_left.custom_minimum_size = Vector2(108, 108)
+	b_left.add_theme_font_size_override("font_size", 34)
+	b_right = _button(arow, "▶", false)
+	b_right.theme_type_variation = "RoundButton"
+	b_right.custom_minimum_size = Vector2(108, 108)
+	b_right.add_theme_font_size_override("font_size", 34)
+	var al := _small(aimbox, "Viser")
+	al.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	al.add_theme_color_override("font_color", DIM)
 	tap_pad = Button.new()
 	tap_pad.text = "FRAPPER"
 	tap_pad.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	tap_pad.focus_mode = Control.FOCUS_NONE
-	tap_pad.custom_minimum_size = Vector2(230, 230)
-	tap_pad.add_theme_font_size_override("font_size", 32)
+	tap_pad.custom_minimum_size = Vector2(250, 250)
+	tap_pad.add_theme_font_size_override("font_size", 38)
 	tap_pad.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	tap_pad.theme_type_variation = "TapPad"
 	tap_pad.gui_input.connect(func(e: InputEvent):
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			meter.tap(Time.get_ticks_usec())) # heure du toucher, lue tout de suite
-	b_right = _button(tap_row, "›", false)
-	b_right.theme_type_variation = "RoundButton"
-	b_right.custom_minimum_size = Vector2(96, 96)
-	b_right.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	b_right.add_theme_font_size_override("font_size", 46)
-	tap_row.add_child(tap_pad) # après les flèches : à droite
-	var lift := Control.new() # marge au-dessus de la barre d'accueil
-	lift.custom_minimum_size = Vector2(0, 36)
+	tap_row.add_child(tap_pad)
+	var lift := Control.new() # marge au-dessus de la barre de gestes
+	lift.custom_minimum_size = Vector2(0, 24)
 	lift.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(lift)
 	seed_label = _small(box, "")
-	seed_label.visible = false # le numéro du trou est dans le menu
+	seed_label.visible = false
 
+
+## Bâton choisi dans la barre de réglage.
+func set_club(code: String, name: String, carry: String) -> void:
+	club_code.text = code
+	club_name.text = name
+	club_carry.text = carry
+
+
+## Type de coup et effet dans la barre de réglage.
+func set_shot_setup(style_name: String, spin: int, side: int) -> void:
+	shot_name.text = style_name
+	ball_icon.set_values(spin, side)
+	ball_caption.text = "Effet ▴" if spin == 0 and side == 0 else SpinBall.short(spin, side)
+	ball_caption.add_theme_color_override("font_color", DIM if spin == 0 and side == 0 else ACCENT)
+
+
+## Coup complet (bâton, type, effet) ou putt (modes de la jauge).
+func set_full_shot(full: bool) -> void:
+	club_row.visible = full
+	putt_row.visible = not full
+	b_shot.visible = full
+	b_ball.visible = full
+	_setup_sep.visible = full
+	if not full:
+		close_sheets()
+
+
+# ---------------------------------------------------------------- panneaux
+
+func _build_sheets() -> void:
+	sheet_layer = Control.new()
+	sheet_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	sheet_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	sheet_layer.visible = false
+	add_child(sheet_layer)
+	# Fond assombri : il prend TOUS les touchers (FRAPPER compris); un toucher dessus ferme le panneau
+	_backdrop = ColorRect.new()
+	_backdrop.color = Color(0.01, 0.03, 0.08, 0.55)
+	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_backdrop.gui_input.connect(func(e: InputEvent):
+		var mb := e as InputEventMouseButton
+		if mb != null and not mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			close_sheets())
+	sheet_layer.add_child(_backdrop)
+
+	# --- Le sac : tous les bâtons, avec leur distance de vol
+	var c := _sheet("club", "Ton sac", "Distance de vol à pleine force, avec le type de coup et l'effet choisis")
+	club_grid = GridContainer.new()
+	club_grid.columns = 3
+	club_grid.add_theme_constant_override("h_separation", 12)
+	club_grid.add_theme_constant_override("v_separation", 12)
+	c.add_child(club_grid)
+	for i in range(1, Clubs.count()):
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.toggle_mode = true
+		b.theme_type_variation = "ClubCard"
+		b.custom_minimum_size = Vector2(0, 132)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		club_grid.add_child(b)
+		var v := VBoxContainer.new()
+		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", 0)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(v)
+		var tag := _label(v, "", 17, BG)
+		tag.name = "Tag"
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var nm := _label(v, Clubs.LIST[i].name, 26, INK)
+		nm.name = "Nom"
+		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var cy := _label(v, "", 30, ACCENT)
+		cy.name = "Vol"
+		cy.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		club_buttons.append(b)
+	_sheet_close(c, "Fermer")
+
+	# --- Type de coup : une ligne par type, avec son explication
+	var t := _sheet("type", "Type de coup", "Le type change la hauteur de la balle et son roulement")
+	var sgroup := ButtonGroup.new()
+	for i in Shot.STYLE_NAMES.size():
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.toggle_mode = true
+		b.button_group = sgroup
+		b.theme_type_variation = "ClubCard"
+		b.custom_minimum_size = Vector2(0, 104)
+		c = VBoxContainer.new()
+		c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		c.offset_left = 28
+		c.alignment = BoxContainer.ALIGNMENT_CENTER
+		c.add_theme_constant_override("separation", 0)
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(c)
+		var n := _label(c, Shot.STYLE_NAMES[i], 30, INK)
+		n.name = "Nom"
+		var d := _label(c, Shot.STYLE_DETAILS[i], 22, DIM)
+		d.name = "Detail"
+		t.add_child(b)
+		style_buttons.append(b)
+	style_detail = _label(t, "", 22, DIM)
+	style_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	style_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sheet_close(t, "OK")
+
+	# --- L'effet : la balle en grand; on glisse le point là où le bâton va la frapper
+	var e := _sheet("effet", "Effet sur la balle", "Glisse le point rouge sur la balle, ou choisis un effet tout fait")
+	spin_ball = SpinBall.new()
+	spin_ball.custom_minimum_size = Vector2(380, 380)
+	spin_ball.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	e.add_child(spin_ball)
+	spin_label = _label(e, "", 32, INK)
+	spin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	spin_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var pg := GridContainer.new()
+	pg.columns = 3
+	pg.add_theme_constant_override("h_separation", 10)
+	pg.add_theme_constant_override("v_separation", 10)
+	e.add_child(pg)
+	for p in SpinBall.PRESETS:
+		var b := _button(pg, p[0], true)
+		b.theme_type_variation = "ChipButton"
+		b.custom_minimum_size.y = 84
+		b.add_theme_font_size_override("font_size", 25)
+		spin_presets.append(b)
+	var help := _label(e, "En bas = rétro (la balle s'arrête) · en haut = coulé (elle roule)\nÀ gauche = draw (courbe à gauche) · à droite = fade", 21, Color(1, 1, 1, 0.7))
+	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sheet_close(e, "OK")
+
+	# --- Carte de pointage
+	var s := _sheet("pointage", "Carte de pointage", "")
+	score_grid = GridContainer.new()
+	score_grid.columns = 10
+	score_grid.add_theme_constant_override("h_separation", 4)
+	score_grid.add_theme_constant_override("v_separation", 4)
+	s.add_child(score_grid)
+	score_total = _label(s, "", 30, INK)
+	score_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sheet_close(s, "Fermer")
+
+
+## Un panneau qui monte du bas : rend la colonne où mettre son contenu.
+func _sheet(id: String, title: String, sub: String) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.theme_type_variation = "Sheet"
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	p.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 0)
+	p.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	p.visible = false
+	sheet_layer.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 16)
+	p.add_child(v)
+	var grip := ColorRect.new() # la poignée, comme les panneaux des téléphones
+	grip.color = Color(1, 1, 1, 0.3)
+	grip.custom_minimum_size = Vector2(90, 8)
+	grip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(grip)
+	var tl := _label(v, title, 40, INK)
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	if sub != "":
+		var sl := _label(v, sub, 23, DIM)
+		sl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_sheets[id] = p
+	return v
+
+
+func _sheet_close(parent: Control, text: String) -> void:
+	var b := _button(parent, text, true)
+	b.theme_type_variation = "PrimaryButton"
+	b.custom_minimum_size.y = 104
+	b.add_theme_font_size_override("font_size", 34)
+	b.pressed.connect(close_sheets)
+	var pad := Control.new()
+	pad.custom_minimum_size = Vector2(0, _safe_insets().y)
+	parent.add_child(pad)
+
+
+signal sheet_opened(id: String)
+
+
+## Ouvre un panneau (« club », « type », « effet », « pointage »). Jamais pendant l'élan.
+func open_sheet(id: String) -> void:
+	if meter.phase != PowerMeter.Phase.IDLE or trace_overlay.is_active():
+		return
+	for k in _sheets:
+		_sheets[k].visible = k == id
+	sheet_layer.visible = true
+	var p: Control = _sheets[id]
+	p.modulate.a = 0.0
+	var tw := create_tween().set_parallel().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(p, "modulate:a", 1.0, 0.18)
+	_backdrop.modulate.a = 0.0
+	tw.tween_property(_backdrop, "modulate:a", 1.0, 0.18)
+	sheet_opened.emit(id)
+
+
+func close_sheets() -> void:
+	if sheet_layer == null:
+		return
+	sheet_layer.visible = false
+	for k in _sheets:
+		_sheets[k].visible = false
+
+
+## Vrai si un panneau est ouvert : la jauge refuse alors de démarrer (meter.start_blocked).
+func sheet_open() -> bool:
+	return sheet_layer != null and sheet_layer.visible
+
+
+## Une case du sac. carry : distance de vol; tag : « CONSEILLÉ » ou vide.
+func set_club_card(i: int, carry: String, selected: bool, disabled: bool, tag: String) -> void:
+	var b := club_buttons[i]
+	b.set_pressed_no_signal(selected)
+	b.disabled = disabled
+	b.modulate = Color(1, 1, 1, 0.4 if disabled else 1.0)
+	(b.find_child("Vol", true, false) as Label).text = "—" if disabled else carry
+	var tl := b.find_child("Tag", true, false) as Label
+	tl.text = tag
+	tl.visible = tag != ""
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = GOOD
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 8
+	sb.content_margin_right = 8
+	tl.add_theme_stylebox_override("normal", sb)
+	tl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+
+
+## Une ligne du choix du type de coup.
+func set_style_row(i: int, shown: bool, selected: bool, allowed: bool, why: String) -> void:
+	var b := style_buttons[i]
+	b.visible = shown
+	b.set_pressed_no_signal(selected)
+	b.disabled = not allowed
+	b.modulate = Color(1, 1, 1, 1.0 if allowed else 0.45)
+	(b.find_child("Detail", true, false) as Label).text = Shot.STYLE_DETAILS[i] if allowed else why
+
+
+## La carte de pointage. rows : [{n, par, strokes (-1 = pas joué)}], current : trou en cours.
+func set_scorecard(rows: Array, current: int) -> void:
+	for ch in score_grid.get_children():
+		ch.queue_free()
+	var total := 0
+	var par_played := 0
+	for half in 2:
+		var part := rows.slice(half * 9, half * 9 + 9)
+		if part.is_empty():
+			break
+		_score_cell("Trou", DIM, Color(0, 0, 0, 0), true)
+		for r in part:
+			_score_cell(str(r.n), ACCENT if r.n == current else INK, Color(1, 1, 1, 0.08 if r.n != current else 0.2), false)
+		_score_cell("Norm.", DIM, Color(0, 0, 0, 0), true)
+		for r in part:
+			_score_cell(str(r.par), DIM, Color(0, 0, 0, 0), false)
+		_score_cell("Coups", DIM, Color(0, 0, 0, 0), true)
+		for r in part:
+			if r.strokes < 0:
+				_score_cell("·", Color(1, 1, 1, 0.3), Color(0, 0, 0, 0), false)
+				continue
+			total += r.strokes
+			par_played += r.par
+			var d: int = r.strokes - r.par
+			var bgc := Color(0, 0, 0, 0)
+			if d <= -1:
+				bgc = Color("#e4483b")
+			elif d == 1:
+				bgc = Color("#2d7ff9")
+			elif d >= 2:
+				bgc = Color("#1d3f8a")
+			_score_cell(str(r.strokes), INK, bgc, false)
+	if par_played == 0:
+		score_total.text = "Aucun trou terminé"
+	else:
+		var diff := total - par_played
+		score_total.text = "%d coups · %s" % [total, "Pair" if diff == 0 else "%+d" % diff]
+
+
+func _score_cell(text: String, fg: Color, bgc: Color, head: bool) -> void:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.custom_minimum_size = Vector2(108 if head else 82, 62)
+	l.add_theme_font_size_override("font_size", 22 if head else 27)
+	l.add_theme_color_override("font_color", fg)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bgc
+	sb.set_corner_radius_all(31 if not head and bgc.a > 0.5 else 10)
+	l.add_theme_stylebox_override("normal", sb)
+	score_grid.add_child(l)
+
+
+# ---------------------------------------------------------------- chaque image
 
 func _process(_delta: float) -> void:
 	if fps_label != null and fps_label.visible:
@@ -494,10 +861,11 @@ func _process(_delta: float) -> void:
 		_fps_worst = maxf(_fps_worst, _delta)
 		if _fps_time >= 1.0:
 			fps_label.text = "%d FPS · pire %d ms" % [roundi(_fps_frames / _fps_time), roundi(_fps_worst * 1000.0)]
-			fps_label.add_theme_color_override("font_color", Color("#9fe07a") if _fps_worst < 0.025 else (Color("#ffc935") if _fps_worst < 0.05 else Color("#ff8a5c")))
+			fps_label.add_theme_color_override("font_color", GOOD if _fps_worst < 0.025 else (ACCENT if _fps_worst < 0.05 else WARN))
 			_fps_frames = 0
 			_fps_time = 0.0
 			_fps_worst = 0.0
+	_update_coach()
 	# La carte de résultat suit le bouton « Coup suivant » (que le jeu montre et cache)
 	var show_card := continue_btn.visible
 	if show_card != _card_was_visible:
@@ -521,8 +889,33 @@ func _process(_delta: float) -> void:
 		_update_details_label()
 
 
+## Le guide pas à pas : ce qu'il faut faire maintenant, selon l'étape de l'élan.
+func _update_coach() -> void:
+	var step := 0
+	var txt := ""
+	if trace_overlay.is_active():
+		step = 4
+		txt = "Trace la ligne d'un seul trait, du point vert au cercle"
+	elif meter.phase == PowerMeter.Phase.UP:
+		step = 2
+		txt = "Touche FRAPPER pour choisir ta force"
+	elif meter.phase == PowerMeter.Phase.DOWN:
+		step = 3
+		txt = "Touche quand le curseur revient sur la ligne jaune"
+	elif coach_idle != "" and meter.enabled and not continue_btn.visible:
+		step = 1
+		txt = coach_idle
+	# Pendant l'élan, le guide est toujours là (il remplace le texte de la jauge); avant le coup,
+	# seulement si l'aide pas à pas est en marche
+	var on := txt != "" and (coach_enabled or step >= 2) and msg.text == ""
+	coach.visible = on
+	if on:
+		coach_step.text = str(step)
+		coach_text.text = txt
+
+
 func _update_details_label() -> void:
-	b_details.text = "Masquer" if ImpactInset.details_open and impact_inset.visible else "Détails"
+	b_details.text = "Masquer" if ImpactInset.details_open and impact_inset.visible else "Analyse"
 
 
 const LIE_COLORS := [Color("#9fe07a"), Color("#7fd35a"), Color("#3f8f2e"), Color("#5c6b25"),
@@ -542,13 +935,13 @@ func set_lie(surface: int, ratio: float, slope: String, touchy: bool) -> void:
 		lie_effect.add_theme_color_override("font_color", DIM)
 	elif ratio > 0.985:
 		lie_effect.text = "aucune pénalité"
-		lie_effect.add_theme_color_override("font_color", Color("#9fe07a"))
+		lie_effect.add_theme_color_override("font_color", GOOD)
 	else:
 		var pct := roundi((1.0 - ratio) * 100.0)
-		lie_effect.text = "−%d %% de distance en moyenne" % pct
-		lie_effect.add_theme_color_override("font_color", Color("#ffc935") if pct < 15 else Color("#ff8a5c"))
+		lie_effect.text = "−%d %% de distance" % pct
+		lie_effect.add_theme_color_override("font_color", ACCENT if pct < 15 else WARN)
 	if touchy and not is_nan(ratio):
-		lie_effect.text += " · frappe plus délicate"
+		lie_effect.text += " · frappe délicate"
 	lie_slope.text = slope
 	lie_slope.visible = slope != ""
 
@@ -624,9 +1017,7 @@ func show_controls(on: bool) -> void:
 		_controls_tw.tween_property(controls, "modulate:a", 1.0, 0.25)
 		_controls_tw.tween_property(_shade_bottom, "modulate:a", 1.0, 0.25)
 	else:
-		club_popup.visible = false
-		shot_popup.visible = false
-		spin_popup.visible = false
+		close_sheets()
 		_controls_tw.tween_property(controls, "modulate:a", 0.0, 0.3)
 		_controls_tw.tween_property(_shade_bottom, "modulate:a", 0.35, 0.3)
 		_controls_tw.chain().tween_callback(func(): controls.visible = false)
@@ -649,10 +1040,10 @@ func _gradient_strip(at_top: bool) -> TextureRect:
 	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if at_top:
 		tr.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-		tr.offset_bottom = 260
+		tr.offset_bottom = 300
 	else:
 		tr.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
-		tr.offset_top = -560
+		tr.offset_top = -760
 	return tr
 
 
@@ -750,41 +1141,14 @@ func set_legend(style: String) -> void:
 	_small(legend, "Haut · 1 teinte = 1 po")
 
 
-func _fx_label(parent: Control) -> Label:
+func _label(parent: Control, text: String, size_px: int, color: Color) -> Label:
 	var l := Label.new()
-	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.add_theme_font_size_override("font_size", 24)
+	l.text = text
+	l.add_theme_font_size_override("font_size", size_px)
+	l.add_theme_color_override("font_color", color)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(l)
 	return l
-
-
-func _panel(parent: Control) -> PanelContainer:
-	var p := PanelContainer.new()
-	p.mouse_filter = Control.MOUSE_FILTER_STOP
-	parent.add_child(p)
-	return p
-
-
-func _stat(parent: Control, caption: String) -> Label:
-	var v := VBoxContainer.new()
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_theme_constant_override("separation", 0)
-	parent.add_child(v)
-	var big := Label.new()
-	big.text = "–"
-	big.add_theme_font_size_override("font_size", 34)
-	big.add_theme_constant_override("outline_size", 10)
-	big.add_theme_color_override("font_outline_color", OUTLINE)
-	v.add_child(big)
-	var small := Label.new()
-	captions.append(small)
-	small.text = caption
-	small.add_theme_color_override("font_color", DIM)
-	small.add_theme_font_size_override("font_size", 18)
-	_outline(small)
-	v.add_child(small)
-	return big
 
 
 func _small(parent: Control, text: String) -> Label:
@@ -792,28 +1156,10 @@ func _small(parent: Control, text: String) -> Label:
 	l.text = text
 	l.add_theme_color_override("font_color", Color("#e6efff"))
 	l.add_theme_font_size_override("font_size", 22)
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_outline(l)
 	parent.add_child(l)
 	return l
-
-
-## Fenêtre qui s'ouvre au-dessus du pavé de frappe, avec un titre; rend le panneau (enfant 0 = la colonne).
-func _popup(parent: Control, title: String) -> PanelContainer:
-	var pc := PanelContainer.new()
-	pc.visible = false
-	pc.mouse_filter = Control.MOUSE_FILTER_STOP
-	pc.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE, Control.PRESET_MODE_MINSIZE, 0)
-	pc.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	parent.add_child(pc)
-	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 12)
-	pc.add_child(vb)
-	var t := Label.new()
-	t.text = title
-	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	t.add_theme_font_size_override("font_size", 32)
-	vb.add_child(t)
-	return pc
 
 
 func _button(parent: Control, text: String, expand: bool) -> Button:
@@ -827,11 +1173,11 @@ func _button(parent: Control, text: String, expand: bool) -> Button:
 	return b
 
 
-func _box(color: Color, border: Color, radius: int) -> StyleBoxFlat:
+func _box(color: Color, border: Color, radius: int, bw := 2) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = color
 	sb.border_color = border
-	sb.set_border_width_all(2)
+	sb.set_border_width_all(bw)
 	sb.set_corner_radius_all(radius)
 	sb.content_margin_left = 16
 	sb.content_margin_right = 16
@@ -840,123 +1186,142 @@ func _box(color: Color, border: Color, radius: int) -> StyleBoxFlat:
 	return sb
 
 
+## Une variante de bouton : normal, appuyé, choisi (toggle) et désactivé.
+func _variation(t: Theme, name: String, normal: StyleBox, down: StyleBox, fg := INK, on: StyleBox = null, on_fg := INK) -> void:
+	if name != "Button":
+		t.set_type_variation(name, "Button")
+	for st in ["normal", "hover", "disabled"]:
+		t.set_stylebox(st, name, normal)
+	t.set_stylebox("pressed", name, on if on != null else down)
+	t.set_stylebox("hover_pressed", name, on if on != null else down)
+	t.set_stylebox("focus", name, StyleBoxEmpty.new())
+	for c in ["font_color", "font_hover_color", "font_focus_color", "font_disabled_color"]:
+		t.set_color(c, name, fg)
+	for c in ["font_pressed_color", "font_hover_pressed_color"]:
+		t.set_color(c, name, on_fg if on != null else fg)
+
+
 func _make_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 26
 	t.set_color("font_color", "Label", INK)
-	var normal := _box(Color(0.03, 0.07, 0.16, 0.7), Color(1, 1, 1, 0.22), 30)
-	normal.shadow_color = Color(0, 0, 0, 0.3)
-	normal.shadow_size = 4
-	normal.shadow_offset = Vector2(0, 3)
-	var down := _box(Color(0.1, 0.2, 0.4, 0.85), Color(1, 1, 1, 0.4), 30)
-	for s in ["normal", "hover", "disabled"]:
-		t.set_stylebox(s, "Button", normal)
-	t.set_stylebox("pressed", "Button", down)
-	t.set_stylebox("hover_pressed", "Button", down)
+	var glass := _box(PANEL, Color(1, 1, 1, 0.2), 30)
+	glass.shadow_color = Color(0, 0, 0, 0.25)
+	glass.shadow_size = 6
+	glass.shadow_offset = Vector2(0, 3)
+	var glass_down := _box(Color(0.12, 0.22, 0.42, 0.88), Color(1, 1, 1, 0.45), 30)
+	_variation(t, "Button", glass, glass_down)
 	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	for c in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color", "font_hover_pressed_color"]:
-		t.set_color(c, "Button", INK)
-	# Boutons de mode : le mode choisi est en crème
-	t.set_type_variation("ModeButton", "Button")
+	# Pastilles et boutons ronds en verre sombre
+	_variation(t, "ChipButton", glass, glass_down)
+	var round := glass.duplicate()
+	round.set_corner_radius_all(999)
+	round.content_margin_left = 4
+	round.content_margin_right = 4
+	var round_down := glass_down.duplicate()
+	round_down.set_corner_radius_all(999)
+	_variation(t, "RoundButton", round, round_down)
+	# Bouton plat (dans la barre de réglage) : invisible, un léger halo quand on appuie
+	var flat := StyleBoxEmpty.new()
+	var flat_down := _box(Color(1, 1, 1, 0.1), Color(0, 0, 0, 0), 22, 0)
+	_variation(t, "FlatButton", flat, flat_down)
+	# Carte du trou : verre, liseré doré à gauche
+	var hole := _box(PANEL, Color(1, 1, 1, 0.2), 30)
+	hole.border_width_left = 6
+	hole.border_color = Color(ACCENT, 0.9)
+	hole.shadow_color = Color(0, 0, 0, 0.25)
+	hole.shadow_size = 6
+	var hole_down := hole.duplicate()
+	hole_down.bg_color = Color(0.12, 0.22, 0.42, 0.88)
+	_variation(t, "HoleCard", hole, hole_down)
+	# Choix (modes de putt, chipper) : le choix actif en doré
 	var on := _box(ACCENT, Color.WHITE, 30)
-	t.set_stylebox("pressed", "ModeButton", on)
-	t.set_stylebox("hover_pressed", "ModeButton", on)
-	t.set_color("font_pressed_color", "ModeButton", BG)
-	t.set_color("font_hover_pressed_color", "ModeButton", BG)
-	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(0.03, 0.07, 0.16, 0.86)
-	panel.set_corner_radius_all(36)
-	panel.border_color = Color(1, 1, 1, 0.18)
-	panel.set_border_width_all(2)
+	_variation(t, "ModeButton", glass, glass_down, INK, on, BG)
+	# Cases du sac et types de coup : le choix actif en doré, le reste en verre
+	var card := _box(Color(1, 1, 1, 0.07), Color(1, 1, 1, 0.16), 24)
+	var card_on := _box(Color(ACCENT, 0.22), ACCENT, 24, 4)
+	_variation(t, "ClubCard", card, card_on, INK, card_on, INK)
+	# Bouton principal (OK, Fermer) : doré
+	var prim := _box(ACCENT, Color.WHITE, 34)
+	var prim_down := _box(ACCENT.darkened(0.15), Color.WHITE, 34)
+	_variation(t, "PrimaryButton", prim, prim_down, BG)
+	# Coup suivant : vert, bien visible
+	var nb := _box(Color("#2fa35a"), Color.WHITE, 40, 4)
+	nb.shadow_color = Color(0, 0, 0, 0.4)
+	nb.shadow_size = 10
+	nb.shadow_offset = Vector2(0, 6)
+	var nbd := nb.duplicate()
+	nbd.bg_color = Color("#23824a")
+	_variation(t, "NextButton", nb, nbd)
+	# FRAPPER : un disque doré, plus clair quand on appuie
+	var pad := _box(Color(1.0, 0.79, 0.21, 0.94), Color(1, 1, 1, 0.95), 999, 6)
+	pad.shadow_color = Color(0, 0, 0, 0.4)
+	pad.shadow_size = 16
+	pad.shadow_offset = Vector2(0, 8)
+	var pad_down := _box(Color(1.0, 0.9, 0.55, 0.98), Color.WHITE, 999, 9)
+	_variation(t, "TapPad", pad, pad_down, BG)
+	var pad_off := pad.duplicate()
+	pad_off.bg_color = Color(1, 1, 1, 0.25)
+	t.set_stylebox("disabled", "TapPad", pad_off)
+	t.set_color("font_disabled_color", "TapPad", Color(BG, 0.5))
+	# Panneaux
+	var panel := _box(Color(0.03, 0.07, 0.16, 0.86), Color(1, 1, 1, 0.18), 36)
 	panel.content_margin_left = 18
 	panel.content_margin_right = 18
 	panel.content_margin_top = 12
 	panel.content_margin_bottom = 12
 	t.set_stylebox("panel", "PanelContainer", panel)
-	# Bouton « Coup suivant » : vert, bien visible
-	t.set_type_variation("NextButton", "Button")
-	var nb := _box(Color("#2fa35a"), Color.WHITE, 40)
-	nb.set_border_width_all(4)
-	nb.shadow_color = Color(0, 0, 0, 0.4)
-	nb.shadow_size = 10
-	nb.shadow_offset = Vector2(0, 6)
-	t.set_stylebox("normal", "NextButton", nb)
-	t.set_stylebox("hover", "NextButton", nb)
-	var nbd := nb.duplicate()
-	nbd.bg_color = Color("#23824a")
-	t.set_stylebox("pressed", "NextButton", nbd)
-	# Pastille du lie : petit panneau sombre
+	t.set_type_variation("SetupBar", "PanelContainer")
+	var bar := _box(PANEL, Color(1, 1, 1, 0.2), 34)
+	bar.content_margin_left = 6
+	bar.content_margin_right = 6
+	bar.content_margin_top = 4
+	bar.content_margin_bottom = 4
+	bar.shadow_color = Color(0, 0, 0, 0.25)
+	bar.shadow_size = 6
+	bar.shadow_offset = Vector2(0, 3)
+	t.set_stylebox("panel", "SetupBar", bar)
+	t.set_type_variation("Sheet", "PanelContainer")
+	var sheet := _box(Color("#0e1e40"), Color(1, 1, 1, 0.16), 44)
+	sheet.corner_radius_bottom_left = 0
+	sheet.corner_radius_bottom_right = 0
+	sheet.content_margin_left = 30
+	sheet.content_margin_right = 30
+	sheet.content_margin_top = 16
+	sheet.content_margin_bottom = 24
+	sheet.shadow_color = Color(0, 0, 0, 0.45)
+	sheet.shadow_size = 24
+	t.set_stylebox("panel", "Sheet", sheet)
 	t.set_type_variation("LieBadge", "PanelContainer")
-	var lbox := _box(Color(0.03, 0.07, 0.16, 0.72), Color(1, 1, 1, 0.16), 20)
-	lbox.content_margin_left = 18
-	lbox.content_margin_right = 18
+	var lbox := _box(Color(0.03, 0.07, 0.16, 0.66), Color(1, 1, 1, 0.14), 22)
+	lbox.content_margin_left = 20
+	lbox.content_margin_right = 20
 	lbox.content_margin_top = 8
 	lbox.content_margin_bottom = 8
 	t.set_stylebox("panel", "LieBadge", lbox)
-	# Carte de résultat : panneau sombre translucide aux coins ronds
+	t.set_type_variation("Coach", "PanelContainer")
+	var cbox := _box(Color(0.03, 0.07, 0.16, 0.85), Color(ACCENT, 0.7), 34)
+	cbox.content_margin_left = 10
+	cbox.content_margin_right = 26
+	cbox.content_margin_top = 8
+	cbox.content_margin_bottom = 8
+	t.set_stylebox("panel", "Coach", cbox)
 	t.set_type_variation("ResultCard", "PanelContainer")
-	var card := _box(Color(0.03, 0.07, 0.16, 0.82), Color(1, 1, 1, 0.18), 28)
-	card.content_margin_left = 24
-	card.content_margin_right = 24
-	card.content_margin_top = 20
-	card.content_margin_bottom = 20
-	card.shadow_color = Color(0, 0, 0, 0.35)
-	card.shadow_size = 12
-	card.shadow_offset = Vector2(0, 6)
-	t.set_stylebox("panel", "ResultCard", card)
-	# Bouton Menu : doré, bien visible
-	t.set_type_variation("MenuButtonGold", "Button")
-	var mbox := _box(ACCENT, Color.WHITE, 24)
-	t.set_stylebox("normal", "MenuButtonGold", mbox)
-	t.set_stylebox("hover", "MenuButtonGold", mbox)
-	t.set_color("font_color", "MenuButtonGold", BG)
-	t.set_color("font_hover_color", "MenuButtonGold", BG)
-	t.set_color("font_pressed_color", "MenuButtonGold", BG)
-	# Zone de frappe : large, claire, avec un liseré doré
-	t.set_type_variation("TapPad", "Button")
-	# Bouton de frappe : un disque doré bien visible, plus clair quand on appuie
-	var pad := _box(Color(1.0, 0.79, 0.21, 0.88), Color(1, 1, 1, 0.9), 999)
-	pad.set_border_width_all(6)
-	pad.shadow_color = Color(0, 0, 0, 0.35)
-	pad.shadow_size = 14
-	pad.shadow_offset = Vector2(0, 6)
-	var pad_down := _box(Color(1.0, 0.9, 0.55, 0.95), Color.WHITE, 999)
-	pad_down.set_border_width_all(8)
-	t.set_color("font_color", "TapPad", BG)
-	t.set_color("font_pressed_color", "TapPad", BG)
-	t.set_color("font_hover_color", "TapPad", BG)
-	t.set_color("font_hover_pressed_color", "TapPad", BG)
-	t.set_color("font_disabled_color", "TapPad", Color(BG, 0.5))
-	var pad_off := pad.duplicate()
-	pad_off.bg_color = Color(1, 1, 1, 0.25)
-	t.set_stylebox("disabled", "TapPad", pad_off)
-	for st in ["normal", "hover"]:
-		t.set_stylebox(st, "TapPad", pad)
-	t.set_stylebox("pressed", "TapPad", pad_down)
-	t.set_stylebox("hover_pressed", "TapPad", pad_down)
-	# Style actuel : pastilles sombres translucides (« verre »), coins très arrondis, texte blanc
-	var glass := _box(Color(0.03, 0.07, 0.16, 0.62), Color(1, 1, 1, 0.22), 42)
-	glass.shadow_color = Color(0, 0, 0, 0.25)
-	glass.shadow_size = 6
-	glass.shadow_offset = Vector2(0, 3)
-	var glass_down := _box(Color(0.1, 0.2, 0.4, 0.8), Color(1, 1, 1, 0.4), 42)
-	for v in ["ChipButton", "ClubButton", "RoundButton"]:
-		t.set_type_variation(v, "Button")
-		var n := glass.duplicate()
-		var d := glass_down.duplicate()
-		if v == "RoundButton":
-			n.set_corner_radius_all(999)
-			d.set_corner_radius_all(999)
-			n.content_margin_left = 4
-			n.content_margin_right = 4
-			d.content_margin_left = 4
-			d.content_margin_right = 4
-		if v == "ClubButton": # le bâton : liseré doré, c'est le choix principal
-			n.border_color = Color(ACCENT, 0.8)
-			n.set_border_width_all(3)
-		for st in ["normal", "hover", "disabled"]:
-			t.set_stylebox(st, v, n)
-		t.set_stylebox("pressed", v, d)
-		t.set_stylebox("hover_pressed", v, d)
+	var rc := _box(Color(0.03, 0.07, 0.16, 0.86), Color(1, 1, 1, 0.18), 34)
+	rc.content_margin_left = 26
+	rc.content_margin_right = 26
+	rc.content_margin_top = 22
+	rc.content_margin_bottom = 22
+	rc.shadow_color = Color(0, 0, 0, 0.35)
+	rc.shadow_size = 12
+	rc.shadow_offset = Vector2(0, 6)
+	t.set_stylebox("panel", "ResultCard", rc)
+	t.set_type_variation("Banner", "PanelContainer")
+	var bn := _box(Color(0.03, 0.07, 0.16, 0.88), Color(ACCENT, 0.85), 40, 3)
+	bn.content_margin_left = 50
+	bn.content_margin_right = 50
+	bn.content_margin_top = 18
+	bn.content_margin_bottom = 18
+	t.set_stylebox("panel", "Banner", bn)
 	t.set_constant("separation", "HBoxContainer", 10)
 	return t

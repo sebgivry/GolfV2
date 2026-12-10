@@ -83,6 +83,24 @@ func _draw() -> void:
 	draw_circle(dot, dr * 0.35, Color.WHITE)
 
 
+## Effets tout faits (nom, rétro, côté), pour ne pas avoir à viser le point sur la balle.
+const PRESETS := [["Aucun", 0, 0], ["Rétro", 2, 0], ["Coulé", -2, 0], ["Draw", 0, -2], ["Fade", 0, 2], ["Rétro + fade", 1, 1]]
+
+
+## Résumé court (sous la petite balle) : « Rétro 2 », « Draw 1 », « Coulé 1 · fade 2 »...
+static func short(p_spin: int, p_side: int) -> String:
+	var parts: Array[String] = []
+	if p_spin > 0:
+		parts.append("Rétro %d" % p_spin)
+	elif p_spin < 0:
+		parts.append("Coulé %d" % -p_spin)
+	if p_side < 0:
+		parts.append("Draw %d" % -p_side)
+	elif p_side > 0:
+		parts.append("Fade %d" % p_side)
+	return " · ".join(parts) if not parts.is_empty() else "Aucun"
+
+
 ## Texte qui décrit le réglage, pour l'afficher à côté de la balle.
 static func describe(p_spin: int, p_side: int) -> String:
 	var a := "Effet normal"

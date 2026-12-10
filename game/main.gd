@@ -27,6 +27,7 @@ var style := "shade"
 var _quality := 0 ## netteté de la 3D (réglage lu avant que l'interface existe)
 var grass_3d := true ## herbe 3D dans le rough (réglage, purement visuel)
 var show_fps := false ## compteur FPS (réglage)
+var _coach := true ## aide pas à pas (réglage lu avant que l'interface existe)
 var view3d := true
 var sound: Sound
 var day_seed := 1 ## numéro du premier trou du jour
@@ -37,6 +38,7 @@ var menu: MainMenu
 var stat_holes := 0
 var stat_strokes := 0
 var stat_par := 0
+var scores := {} ## coups par trou de la ronde en cours (numéro du trou -> coups)
 var _hold := 0.0 ## attente avant l'impact (le golfeur fait son élan)
 var _acc := 0.0
 var _dragging := false
@@ -68,6 +70,7 @@ func _ready() -> void:
 	_load_settings()
 	ui = GameUI.new()
 	ui.render_quality = _quality
+	ui.coach_enabled = _coach
 	add_child(ui)
 	world = GolfWorld.new()
 	world.game = self
@@ -92,11 +95,20 @@ func _ready() -> void:
 	ui.b_club_next.pressed.connect(func(): _set_club(club + 1))
 	for i in ui.club_buttons.size():
 		ui.club_buttons[i].pressed.connect(func():
+			sound.play("click")
 			_set_club(i + 1)
-			ui.club_popup.visible = false)
+			ui.close_sheets())
 	for i in ui.style_buttons.size():
-		ui.style_buttons[i].pressed.connect(_set_style_full.bind(i))
+		ui.style_buttons[i].pressed.connect(func():
+			sound.play("click")
+			_set_style_full(i))
 	ui.spin_ball.changed.connect(func(sp: int, sd: int): _set_fx(sp, sd))
+	for i in ui.spin_presets.size():
+		ui.spin_presets[i].pressed.connect(func():
+			sound.play("click")
+			_set_fx(SpinBall.PRESETS[i][1], SpinBall.PRESETS[i][2]))
+	ui.b_hole.pressed.connect(open_scorecard)
+	ui.meter.started.connect(_on_swing_started)
 	ui.view_container.gui_input.connect(_on_view_input)
 	ui.continue_btn.pressed.connect(_continue)
 	ui.b_chip.toggled.connect(func(on: bool):
@@ -147,6 +159,7 @@ func _start_round(entry: Dictionary) -> void:
 	stat_holes = 0
 	stat_strokes = 0
 	stat_par = 0
+	scores.clear()
 	new_hole(int(entry.first_seed))
 
 
@@ -210,12 +223,12 @@ func _load_hole(s: int) -> void:
 	_prepare_next_shot()
 	if mode == "putting":
 		ui.seed_label.text = "Green n° %d · même numéro = même green pour tes amis" % s
-		say(("Glisse le doigt sur le green" if view3d else "Touche le green") + " pour viser, puis 3 touches sur FRAPPER.")
+		say("" if ui.coach_enabled else ("Glisse le doigt sur le green" if view3d else "Touche le green") + " pour viser, puis 3 touches sur FRAPPER.")
 	else:
 		var c := play.course
 		ui.seed_label.text = "%s · trou %d/%d · normale %d · %s" % [round_course.get("name", ""), hole_no,
 			int(round_course.get("holes", 18)), c.par, Fmt.yards(c.length)]
-		say("Choisis ton bâton, vise en glissant le doigt, puis 3 touches sur FRAPPER.")
+		say("" if ui.coach_enabled else "Choisis ton bâton, vise en glissant le doigt, puis 3 touches sur FRAPPER.")
 	_update_hud()
 
 
@@ -303,42 +316,30 @@ func _show_active_view() -> void:
 
 func _update_controls() -> void:
 	var full := full_shot()
-	ui.putt_row.visible = not full
-	ui.club_row.visible = full
-	ui.shot_row.visible = full
-	ui.b_ball.visible = full
-	if not full:
-		ui.club_popup.visible = false
-		ui.spin_popup.visible = false
+	ui.set_full_shot(full)
 	var here := _styles_here()
 	if not Shot.style_allowed(style_full, club) or not style_full in here:
 		style_full = Shot.Style.FULL
 	for i in ui.style_buttons.size():
-		ui.style_buttons[i].visible = i in here
-		ui.style_buttons[i].set_pressed_no_signal(i == style_full)
-		ui.style_buttons[i].disabled = not Shot.style_allowed(i as Shot.Style, club)
-	ui.style_detail.text = Shot.STYLE_DETAILS[style_full]
+		var ok := Shot.style_allowed(i as Shot.Style, club)
+		var why := "Pas avec %s" % Clubs.LIST[club].name.to_lower()
+		ui.set_style_row(i, i in here, i == style_full, ok, why)
+	ui.style_detail.text = "Ici : " + ", ".join(here.map(func(k: int) -> String: return Shot.STYLE_NAMES[k].to_lower()))
 	ui.spin_ball.set_values(spin_ctl, side_ctl)
-	ui.ball_icon.set_values(spin_ctl, side_ctl)
+	var rec := _recommended_club()
 	for i in ui.club_buttons.size():
 		var ci := i + 1
-		var cb := ui.club_buttons[i]
-		cb.text = "%s\n%s" % [Clubs.LIST[ci].name, Fmt.yards(_preview_carry(ci))]
-		cb.disabled = ci < _min_club()
-		cb.set_pressed_no_signal(ci == club)
+		ui.set_club_card(i, Fmt.yards(_preview_carry(ci)), ci == club, ci < _min_club(), "CONSEILLÉ" if ci == rec else "")
 	ui.spin_ball.enabled = ui.meter.phase == PowerMeter.Phase.IDLE
 	ui.spin_label.text = SpinBall.describe(spin_ctl, side_ctl)
 	var lg := Shot.make_full(0.0, club, 1, 0).ctl_long()
 	if lg > 0.3 and (spin_ctl != 0 or side_ctl != 0):
 		ui.spin_label.text += "\n%s : effet ×%s, jauge plus rapide" % [Clubs.LIST[club].name, ("%.1f" % (1.0 + lg)).replace(".", ",")]
-	ui.b_shot.visible = full
-	ui.shot_popup.visible = ui.shot_popup.visible and full
-	var fx: String = Shot.STYLE_NAMES[style_full] # l'effet se voit sur la petite balle à côté
-	ui.b_shot.text = fx + "  ▴"
+	ui.set_shot_setup(Shot.STYLE_NAMES[style_full], spin_ctl, side_ctl)
 	ui.b_chip.visible = mode == "parcours" and play.can_chip() and not play.holed
 	ui.b_chip.set_pressed_no_signal(chip)
-	ui.tap_row.visible = true # trou fini : la zone reste en place (désactivée), le bouton est en haut
-	ui.meter.idle_text = "Touche FRAPPER 3 fois, puis trace la ligne" if full else ""
+	ui.meter.idle_text = "Touche FRAPPER 3 fois, puis trace la ligne" if full else "Touche FRAPPER 3 fois"
+	ui.coach_idle = "Vise, puis touche FRAPPER pour lancer l'élan" if full else "Glisse sur le green pour viser, puis touche FRAPPER"
 	ui.meter.target_lv = -1.0 # pas de force conseillée sur la jauge (demande de Sébastien)
 	ui.meter.queue_redraw()
 	var tmpl := _template_shot() if full else Shot.make(0.0, mode_ft, 1, 0)
@@ -351,11 +352,14 @@ func _update_controls() -> void:
 		ui.meter.text_for_level = func(lv: float) -> String:
 			if lv >= Shot.FULL_SNAP:
 				lv = 1.0
-			var vol := "vol ~" if style_full == Shot.Style.CHIP or style_full == Shot.Style.BUMP else "~"
-			return "%d %% · %s%s" % [roundi(lv * 100.0), vol, Fmt.yards(_preview_carry() * lv)]
-		ui.club_label.text = "%s · %s  ▴" % [Clubs.LIST[club].name, Fmt.yards(_preview_carry())]
+			var vol := "vol " if style_full == Shot.Style.CHIP or style_full == Shot.Style.BUMP else ""
+			return "%d %% · %s%s" % [roundi(maxf(lv, 0.0) * 100.0), vol, Fmt.yards(_preview_carry() * maxf(lv, 0.0))]
+		ui.meter.tick_text = func(q: float) -> String: return Fmt.yards(_preview_carry() * q)
+		var cl: Dictionary = Clubs.LIST[club]
+		ui.set_club(cl.short, cl.name, "%s de vol" % Fmt.yards(_preview_carry()))
 	else:
-		ui.meter.text_for_level = func(lv: float) -> String: return Fmt.feet(mode_ft * Shot.FT * lv)
+		ui.meter.text_for_level = func(lv: float) -> String: return Fmt.feet(mode_ft * Shot.FT * maxf(lv, 0.0))
+		ui.meter.tick_text = func(q: float) -> String: return Fmt.feet(mode_ft * Shot.FT * q)
 
 
 # ---------------------------------------------------------------- le coup
@@ -494,7 +498,11 @@ var _frozen := false
 
 
 func _update_render_freeze() -> void:
-	var freeze := (ui.meter.phase != PowerMeter.Phase.IDLE or ui.trace_overlay.is_active()) \
+	# Vue d'élan : coups complets en vue 3D seulement (jamais au putting)
+	var swinging_now := ui.meter.phase != PowerMeter.Phase.IDLE or ui.trace_overlay.is_active()
+	world.swing_view = swinging_now and view3d and full_shot() and not is_rolling() and not play.holed
+	# On fige la 3D seulement quand la caméra est posée dans la vue d'élan
+	var freeze := swinging_now and world.swing_settled() \
 		and not is_rolling() and _drop < 0.0 and _force_render <= 0
 	if _force_render > 0:
 		_force_render -= 1
@@ -809,6 +817,7 @@ func _finish_holed() -> void:
 	stat_strokes += play.strokes
 	if mode == "parcours":
 		stat_par += play.course.par
+		scores[hole_no] = play.strokes
 		say("") # la bannière du score arrive après la chute
 	else:
 		say("")
@@ -869,13 +878,20 @@ func _auto_style() -> void:
 
 
 func _auto_club() -> void:
-	# Le plus court bâton qui porte au moins jusqu'au drapeau (bois 1 au maximum)
-	var d := play.distance_to_hole() # distance pure : au joueur d'ajuster (dénivelé, vent, lie, frappe)
+	_set_club(_recommended_club())
+
+
+## Le plus court bâton qui porte au moins jusqu'au drapeau (bois 1 au maximum). Distance pure :
+## au joueur d'ajuster (dénivelé, vent, lie, frappe). Marqué « CONSEILLÉ » dans le sac.
+func _recommended_club() -> int:
+	if play == null or play.course == null:
+		return club
+	var d := play.distance_to_hole()
 	var best := _min_club()
 	for c in range(_min_club(), Clubs.count()):
 		if FlightSim.full_carry(c) >= d * 0.95:
 			best = c
-	_set_club(best)
+	return best
 
 
 ## Le plus long bâton permis ici (le bois 1 seulement au départ).
@@ -1082,36 +1098,30 @@ func _update_hud() -> void:
 	_force_render = 3 # la visée a pu changer : on redessine la 3D
 	var d := play.distance_to_hole()
 	var on_green := play.on_green_area()
-	var c := ui.captions
 	if mode == "putting":
-		c[0].text = "Distance"
-		c[1].text = "Stimp (vitesse)"
-		c[2].text = "Putts ce trou"
-		c[3].text = "Moy. / trou"
-		ui.s_dist.text = "–" if play.holed else Fmt.feet(d)
-		ui.s_stimp.text = Fmt.comma(str(play.green.stimp)) + " pi"
-		ui.s_putts.text = str(play.strokes)
-		ui.s_avg.text = Fmt.comma("%.2f" % (float(stat_strokes) / stat_holes)) if stat_holes > 0 else "–"
+		ui.set_hole_info("GREEN N° %d" % seed_value, "Putt %d · moy. %s" % [play.strokes + 1,
+			Fmt.comma("%.2f" % (float(stat_strokes) / stat_holes)) if stat_holes > 0 else "–"])
+		ui.set_distance("–" if play.holed else Fmt.feet(d), "au trou")
+		ui.set_wind(0.0, 0.0, 0.0, "Green\n%s pi" % Fmt.comma(str(play.green.stimp)))
 	else:
-		c[0].text = "Au drapeau"
+		var par := play.course.par
+		var diff := stat_strokes - stat_par
+		var score := "Pair" if diff == 0 else "%+d" % diff
+		ui.set_hole_info("TROU %d · NORMALE %d" % [hole_no, par],
+			"Coup %d · %s" % [play.strokes + (0 if play.holed else 1), "Score " + score if stat_holes > 0 else Fmt.yards(play.course.length)])
+		var sub := "au trou" if on_green else "au drapeau"
 		var dz := play.elevation_to_hole() if not on_green else 0.0
 		if not on_green and not play.holed and absf(dz) >= 0.9144:
-			# Dénivelé et distance jouée : la balle doit monter (ou descendre) jusqu'au drapeau
-			c[0].text = "Au drapeau · %s %s" % ["▲" if dz > 0.0 else "▼", Fmt.yards(absf(dz))] # dénivelé brut
-		c[1].text = "Vent"
-		c[2].text = "Coups · normale %d" % play.course.par
-		c[3].text = "Score"
-		ui.s_dist.text = "–" if play.holed else (Fmt.feet(d) if on_green else Fmt.yards(d))
-		ui.s_stimp.text = Fmt.wind(play.course.wind_x, play.course.wind_y, aim) if not on_green \
-			else Fmt.comma(str(play.green.stimp)) + " pi"
-		c[1].text = "Vent" if not on_green else "Stimp (vitesse)"
-		ui.s_putts.text = str(play.strokes)
-		var diff := stat_strokes - stat_par
-		ui.s_avg.text = "–" if stat_holes == 0 else ("Pair" if diff == 0 else "%+d" % diff)
-		ui.lie_label.text = ""
+			# Distance jouée : un drapeau plus haut se joue plus long (règle des caddies)
+			sub = "joue %s · %s %s" % [Fmt.yards(play.plays_like()), "▲" if dz > 0.0 else "▼", Fmt.yards(absf(dz))]
+		ui.set_distance("–" if play.holed else (Fmt.feet(d) if on_green else Fmt.yards(d)), sub)
+		if on_green:
+			ui.set_wind(0.0, 0.0, 0.0, "Green\n%s pi" % Fmt.comma(str(play.green.stimp)))
+		else:
+			ui.set_wind(play.course.wind_x, play.course.wind_y, aim)
 	_refresh_lie()
 	if play.holed:
-		ui.aim_label.text = "–"
+		ui.aim_label.text = ""
 		return
 	var h := play.hole_world()
 	# Pendant que la balle bouge, la visée reste celle du coup joué (depuis le point de départ)
@@ -1119,9 +1129,9 @@ func _update_hud() -> void:
 	var fy: float = start_y if is_rolling() else play.y
 	var off := rad_to_deg(wrapf(aim - atan2(h.y - fy, h.x - fx), -PI, PI))
 	if absf(off) < 0.05:
-		ui.aim_label.text = "Droit au drapeau" if not on_green else "Droit au trou"
+		ui.aim_label.text = "Visée : droit au drapeau" if not on_green else "Visée : droit au trou"
 	else:
-		ui.aim_label.text = "%s° à %s %s" % [Fmt.comma("%.1f" % absf(off)), "droite" if off > 0 else "gauche",
+		ui.aim_label.text = "Visée : %s° à %s %s" % [Fmt.comma("%.1f" % absf(off)), "droite" if off > 0 else "gauche",
 			"du drapeau" if not on_green else "du trou"]
 
 
@@ -1138,6 +1148,16 @@ func _make_menu() -> void:
 		course_view.grass_enabled = grass_3d
 		menu.set_grass_label(grass_3d)
 		_save_settings())
+	menu.set_coach_label(ui.coach_enabled)
+	menu.b_coach.pressed.connect(func():
+		sound.play("click")
+		ui.coach_enabled = not ui.coach_enabled
+		menu.set_coach_label(ui.coach_enabled)
+		_save_settings())
+	menu.scorecard.connect(func():
+		sound.play("click")
+		_close_menu()
+		open_scorecard())
 	menu.set_fps_label(show_fps)
 	ui.fps_label.visible = show_fps
 	menu.b_fps.pressed.connect(func():
@@ -1198,10 +1218,50 @@ func _make_menu() -> void:
 		_save_settings())
 
 
+## Normale de chaque trou de la ronde (vrai parcours : lue dans ses données; sinon : trous joués).
+func _round_pars() -> Array:
+	var out := []
+	var n := int(round_course.get("holes", 18))
+	var holes: Array = []
+	if round_course.get("kind", "") == "donnees":
+		holes = CourseMap.course_data(round_course.get("layout", "longchamp")).get("trous", [])
+	for i in n:
+		var par := 4
+		if i < holes.size():
+			par = int(holes[i].get("normale", 4))
+		elif i + 1 == hole_no and play != null and play.course != null:
+			par = play.course.par
+		out.append(par)
+	return out
+
+
+## La carte de pointage (touche sur la carte du trou, ou dans le menu).
+func open_scorecard() -> void:
+	if mode != "parcours" or is_rolling():
+		return
+	var pars := _round_pars()
+	var rows := []
+	for i in pars.size():
+		rows.append({"n": i + 1, "par": pars[i], "strokes": int(scores.get(i + 1, -1))})
+	ui.set_scorecard(rows, hole_no)
+	ui.open_sheet("pointage")
+
+
+## Le joueur lance l'élan (1re touche sur FRAPPER).
+func _on_swing_started() -> void:
+	ui.close_sheets()
+
+
 func open_menu() -> void:
 	if is_rolling():
 		return
-	menu.open(true, ui.seed_label.text)
+	var info := ""
+	if mode == "parcours" and play != null:
+		var diff := stat_strokes - stat_par
+		info = "%s · trou %d · %s" % [round_course.get("name", ""), hole_no,
+			("score " + ("pair" if diff == 0 else "%+d" % diff)) if stat_holes > 0 else "coup %d" % (play.strokes + 1)]
+	ui.close_sheets()
+	menu.open(true, info)
 	ui.hud.visible = false
 
 
@@ -1260,6 +1320,7 @@ func _load_settings() -> void:
 		sound.sfx_on = cfg.get_value("son", "bruitages", true)
 		grass_3d = cfg.get_value("affichage", "herbe_3d", true)
 		show_fps = cfg.get_value("affichage", "fps", false)
+		_coach = cfg.get_value("jeu", "aide_pas_a_pas", true)
 		_quality = clampi(cfg.get_value("affichage", "nettete", 0), 0, GameUI.QUALITY_NAMES.size() - 1)
 		difficulty = clampi(cfg.get_value("jeu", "niveau", Shot.DEFAULT_LEVEL), 0, Shot.LEVELS.size() - 1)
 
@@ -1271,6 +1332,7 @@ func _save_settings() -> void:
 	cfg.set_value("son", "bruitages", sound.sfx_on)
 	cfg.set_value("affichage", "herbe_3d", grass_3d)
 	cfg.set_value("affichage", "fps", show_fps)
+	cfg.set_value("jeu", "aide_pas_a_pas", ui.coach_enabled)
 	cfg.set_value("affichage", "nettete", ui.render_quality)
 	cfg.set_value("jeu", "niveau", difficulty)
 	cfg.save(SETTINGS_PATH)

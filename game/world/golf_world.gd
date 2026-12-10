@@ -12,6 +12,12 @@ const ADDR_UP := 1.2
 const ADDR_DROP := 5.6
 const FLYOVER_S := 5.5
 const SETTLE_S := 1.4
+## Vue d'élan (coups complets, pas au putting) : pendant la jauge et le tracé, la caméra recule et
+## monte pour montrer le coup en entier (comme les jeux de golf à la télé). Purement visuel.
+const SWING_BACK := 10.0 ## recul derrière la balle (m)
+const SWING_UP := 4.2 ## hauteur au-dessus de la balle (m)
+const SWING_TILT := 6.0 ## la balle est à ce nombre de degrés sous le centre de l'image
+const SWING_S := 0.35 ## durée du passage à la vue d'élan (s)
 const CUP_CAM_DIST := 1.0
 
 var game: Node
@@ -67,6 +73,16 @@ var _was_putting := false
 var _cup_cam := false
 var _cup_dir := Vector2.ZERO
 var _follow_dir := Vector2.RIGHT
+var swing_view := false ## demandé par main.gd pendant l'élan d'un coup complet
+var _swing_k := 0.0 ## 0 = vue d'adresse, 1 = vue d'élan (passage en douceur)
+var _swing_from_pos := Vector3.ZERO
+var _swing_from_look := Vector3.ZERO
+var _swing_from_set := false
+
+
+## Vrai quand la vue d'élan est posée (ou absente) : main.gd peut alors figer la 3D pendant la jauge.
+func swing_settled() -> bool:
+	return _swing_k == (1.0 if swing_view else 0.0)
 var _pin_out := 0.0 ## 0 : drapeau dans le trou ; 1 : retiré (au putting, comme les vrais golfeurs)
 var _hole_p := Vector3.ZERO
 
@@ -613,6 +629,9 @@ func _update_putt_trail(trail: PackedVector2Array, rolling: bool, bx: float, by:
 
 func _update_camera(g: Node, delta: float, putting: bool) -> void:
 	var play: HolePlay = g.play
+	if not g.view3d or putting:
+		_swing_k = 0.0 # pas de vue d'élan au putting ni en vue du dessus
+		_swing_from_set = false
 	if not g.view3d:
 		_top_camera(g, putting)
 		return
@@ -654,6 +673,8 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 	elif not flying and rig.state != CameraRig.Shot.NONE:
 		rig.stop()
 	if flying:
+		_swing_k = 0.0 # la balle est partie : la caméra de vol prend le relais (depuis la vue d'élan)
+		_swing_from_set = false
 		var tgt: Array = rig.target(play.flight, ballp, g.shot_aim, vis_height, delta)
 		pos = tgt[0]
 		look = tgt[1]
@@ -670,6 +691,35 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var hole_y := course.height(course.hole_x, course.hole_y)
 		var look_y := lerpf(ballp.y - ADDR_DROP, lerpf(ballp.y, hole_y, 0.7) - 1.2, near)
 		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
+		_swing_k = move_toward(_swing_k, 1.0 if swing_view else 0.0, delta / SWING_S)
+		if _swing_k > 0.0:
+			# Vue d'élan : plus loin et plus haut, on voit la balle, la visée et la zone d'arrivée.
+			# Le passage se fait sans ressort (position calculée), pour que l'image soit posée quand
+			# la 3D se fige pendant la jauge.
+			var back := lerpf(SWING_BACK, 5.5, near)
+			var sp := ballp - d * back + Vector3(0, lerpf(SWING_UP, 2.4, near), 0)
+			sp.y = maxf(sp.y, vis_height(sp.x, sp.z) + 1.8)
+			sp = rig.clear_address(ballp, sp)
+			# Le regard : un peu au-dessus de la balle, pour qu'elle reste visible juste au-dessus des
+			# commandes du bas, et qu'on voie l'allée loin devant
+			var flat := Vector2(ballp.x - sp.x, ballp.z - sp.z).length()
+			var pitch := atan2(sp.y - ballp.y, maxf(flat, 0.1)) - deg_to_rad(SWING_TILT)
+			var sl := sp + (Vector3(d.x, 0, d.z) * cos(pitch) - Vector3(0, sin(pitch), 0)) * 40.0
+			var e := _swing_k * _swing_k * (3.0 - 2.0 * _swing_k)
+			var from_pos := _swing_from_pos if _swing_from_set else pos
+			var from_look := _swing_from_look if _swing_from_set else look
+			_cam_pos = from_pos.lerp(sp, e)
+			_look = from_look.lerp(sl, e)
+			_cam_vel = Vector3.ZERO
+			_look_vel = Vector3.ZERO
+			camera.position = _cam_pos
+			camera.fov = rig.fov
+			camera.look_at(_look)
+			return
+		# Hors de la vue d'élan : on retient d'où partir la prochaine fois
+		_swing_from_pos = _cam_pos
+		_swing_from_look = _look
+		_swing_from_set = _has_cam
 	if not _has_cam:
 		_cam_pos = pos
 		_look = look
