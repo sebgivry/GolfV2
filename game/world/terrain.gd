@@ -49,6 +49,8 @@ static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
 		while tx < area.end.x:
 			var r := Rect2(tx, ty, TILE, TILE)
 			var step := 1.0 if r.intersects(play.grow(4.0)) else 2.0
+			if step == 1.0 and _has_sand(c, r):
+				step = 0.5 # fosses de sable : la lèvre et la pente sous la lèvre restent bien rondes
 			var n := int(TILE / step)
 			steps[Vector2i(roundi(tx / TILE), roundi(ty / TILE))] = step
 			t._jobs.append([tx, ty, n, n, step, cut, false, []])
@@ -93,6 +95,29 @@ func area() -> Rect2:
 	return _area
 
 
+## Creux ajouté aux bunkers (affichage seulement) : la face descend nettement sous la berge, comme
+## dans les jeux, au lieu des 40 cm du relevé. La balle posée dans le sable suit ce creux (golf_world).
+const SAND_DIP := 0.4
+
+func sand_dip(x: float, y: float) -> float:
+	var s := course.map.sdf(CourseMap.Ch.SAND, x, y)
+	if s > -0.2:
+		return 0.0
+	return SAND_DIP * smoothstep(-0.2, -2.2, s)
+
+
+static func _has_sand(c: Course, r: Rect2) -> bool:
+	var y := r.position.y
+	while y <= r.end.y:
+		var x := r.position.x
+		while x <= r.end.x:
+			if c.map.sdf(CourseMap.Ch.SAND, x, y) < 1.5:
+				return true
+			x += 2.0
+		y += 2.0
+	return false
+
+
 ## Niveau de l'eau d'un étang : juste sous sa berge la plus basse (le plan d'eau, golf_world.gd).
 static func water_level(c: Course, poly: PackedVector2Array) -> float:
 	var lvl := INF
@@ -109,6 +134,7 @@ func _h(x: float, y: float) -> float:
 
 func _shape(x: float, y: float, h: float) -> float:
 	var m := course.map
+	h -= sand_dip(x, y)
 	if not _ponds.is_empty():
 		var ws := m.sdf(CourseMap.Ch.WATER, x, y)
 		if ws < 3.0:

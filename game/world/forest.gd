@@ -13,7 +13,7 @@ const ROW_OAK := 1
 const ROW_ASH := 2
 const ROW_ASPEN := 3
 const TINTS := [Color(0.80, 0.92, 0.86), Color(1.0, 1.0, 1.0), Color(1.04, 1.04, 0.92), Color(0.88, 0.94, 0.86)]
-const BARK := [Color("#4a3b2e"), Color("#5a4a3c"), Color("#6b5f55"), Color("#8c877c")]
+const BARK := [Color("#4a3b2e"), Color("#5a4a3c"), Color("#6b5f55"), Color("#77726a")]
 
 var _clumps := {} ## zone (Vector2i) -> Array de [pos, taille, teinte (Color), décalage vers le centre, case + rotation]
 var _bark := {} ## zone -> SurfaceTool

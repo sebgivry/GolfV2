@@ -476,9 +476,12 @@ func _process(delta: float) -> void:
 		var ground := course.height(play.x, play.y)
 		var bz: float = g.ball_z if (play.flight != null and moving) else ground
 		bs = clampf(dist_cam / 25.0, 1.5, 12.0) if g.view3d else clampf(dist_cam / 25.0, 1.5, 40.0)
-		bp = Vector3(play.x, maxf(bz, ground) + BALL_R * bs, play.y)
+		# Le creux affiché des bunkers : la balle au sol (ou qui y descend) s'y pose
+		var dip: float = self.ground.sand_dip(play.x, play.y) if self.ground != null else 0.0
+		var near_g := 1.0 - clampf((bz - ground) / 1.5, 0.0, 1.0)
+		bp = Vector3(play.x, maxf(bz, ground) - dip * near_g + BALL_R * bs, play.y)
 		ball_shadow.visible = not holed
-		ball_shadow.position = Vector3(play.x + 0.01, ground + 0.004, play.y + 0.008)
+		ball_shadow.position = Vector3(play.x + 0.01, ground - dip + 0.004, play.y + 0.008)
 		if moving and bz <= ground + 0.05:
 			Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
 	ball.scale = Vector3.ONE * bs

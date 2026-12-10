@@ -15,7 +15,7 @@ const vec3 DEEP_ROUGH = vec3(0.196, 0.345, 0.133);
 const vec3 GREEN_LIGHT = vec3(0.557, 0.776, 0.329);
 const vec3 GREEN_DARK = vec3(0.494, 0.722, 0.282);
 const vec3 COLLAR = vec3(0.400, 0.635, 0.235);
-const vec3 SAND = vec3(0.890, 0.839, 0.690);
+const vec3 SAND = vec3(0.850, 0.790, 0.630);
 const vec3 MUD = vec3(0.180, 0.200, 0.130);
 
 vec3 srgb(vec3 c) {

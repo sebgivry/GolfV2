@@ -182,7 +182,9 @@ void fragment() {
 	float lip = (1.0 - smoothstep(0.0, 0.45, sand)) * step(0.0, sand);
 	c *= 1.0 - 0.25 * lip;
 	float in_sand = inside(sand, 0.04);
-	vec3 sand_c = srgb(SAND) * mix(1.0, (dn.b - 0.5) * 1.6 + 1.0, near_f) * (1.0 - 0.1 * (1.0 - smoothstep(0.0, 0.9, -sand)));
+	// Sous la lèvre, le sable est dans l'ombre de la bordure (côté soleil surtout) : la fosse a du creux
+	float under = 1.0 - smoothstep(0.0, 1.4, -sand);
+	vec3 sand_c = srgb(SAND) * mix(1.0, (dn.b - 0.5) * 1.6 + 1.0, near_f) * (1.0 - 0.28 * under * under);
 	c = mix(c, sand_c, in_sand);
 	// Fond de l'eau : vase sombre (l'eau, transparente au bord, est un plan au-dessus)
 	c = mix(c, srgb(MUD), inside(water + 0.3, 0.1));
@@ -195,8 +197,11 @@ void fragment() {
 	}
 	float sunlit = clamp((sh.r - 0.569) / 0.431, 0.0, 1.0); // la carte garde 57 % dans l'ombre : ici, ombre franche
 	vec3 n = normalize(wnrm);
+	// Dans le sable, la pente des faces est accentuée : une face à l'ombre, l'autre au soleil
+	n = normalize(mix(n, vec3(n.x * 2.6, n.y, n.z * 2.6), in_sand));
 	float ndl = max(dot(n, SUN_DIR), 0.0);
 	float ao = sh.g;
-	vec3 light = sky_light(n) * ao + SUN_COL * ndl * mix(SHADOW_FLOOR, 1.0, sunlit);
+	// Un peu moins de ciel, un peu plus de soleil : les bosses et les pentes se lisent mieux
+	vec3 light = sky_light(n) * ao * 0.82 + SUN_COL * ndl * 1.22 * mix(SHADOW_FLOOR, 1.0, sunlit);
 	ALBEDO = c * light;
 }
