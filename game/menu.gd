@@ -29,6 +29,7 @@ var b_grass: Button
 var b_fps: Button
 var b_quality: Button
 var b_coach: Button
+var b_vibe: Button
 var b_restart: Button
 var b_card: Button
 
@@ -229,6 +230,7 @@ func _build_options(holder: Control) -> void:
 	b_coach = _toggle(card, "Aide pas à pas", "Une pastille dit quoi faire à chaque étape du coup.")
 	b_music = _toggle(card, "Musique", "")
 	b_sfx = _toggle(card, "Bruitages", "")
+	b_vibe = _toggle(card, "Vibrations", "Le téléphone vibre à l'impact, dans la coupe et dans l'eau.")
 	b_grass = _toggle(card, "Herbe 3D", "Brins d'herbe dans le rough. Coupe-la si le jeu saccade.")
 	b_quality = _toggle(card, "Qualité 3D", "Équilibrée : fluide partout. Haute : ombres des arbres en temps réel. Économie si le jeu saccade.")
 	b_fps = _toggle(card, "Compteur FPS", "Images par seconde, en haut de l'écran.")
@@ -238,6 +240,10 @@ func _build_options(holder: Control) -> void:
 
 func set_coach_label(on: bool) -> void:
 	_set_toggle(b_coach, "Oui" if on else "Non", on)
+
+
+func set_vibe_label(on: bool) -> void:
+	_set_toggle(b_vibe, "Oui" if on else "Non", on)
 
 
 func set_fps_label(on: bool) -> void:

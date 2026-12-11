@@ -95,6 +95,12 @@ var spin_label: Label
 var spin_presets: Array[Button] = []
 var score_grid: GridContainer
 var score_total: Label
+var score_stats: Label ## allées, greens, putts de la ronde
+var summary_score: Label ## bilan de fin de ronde
+var summary_sub: Label
+var summary_record: Label
+var summary_grid: GridContainer
+var summary_card: Button
 
 # --- Après le coup
 var stage: Control
@@ -696,7 +702,30 @@ func _build_sheets() -> void:
 	s.add_child(score_grid)
 	score_total = _label(s, "", 30, INK)
 	score_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score_stats = _label(s, "", 24, DIM)
+	score_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	score_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sheet_close(s, "Fermer")
+
+	# --- Bilan de la ronde (après le 18e trou)
+	var r := _sheet("bilan", "Ronde terminée", "")
+	summary_score = _label(r, "", 76, ACCENT)
+	summary_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	summary_sub = _label(r, "", 30, INK)
+	summary_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	summary_record = _label(r, "", 28, GOOD)
+	summary_record.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	summary_record.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	summary_grid = GridContainer.new()
+	summary_grid.columns = 2
+	summary_grid.add_theme_constant_override("h_separation", 12)
+	summary_grid.add_theme_constant_override("v_separation", 12)
+	r.add_child(summary_grid)
+	summary_card = _button(r, "Voir la carte de pointage", true)
+	summary_card.theme_type_variation = "ChipButton"
+	summary_card.custom_minimum_size.y = 88
+	summary_card.add_theme_font_size_override("font_size", 28)
+	_sheet_close(r, "Nouvelle ronde")
 
 
 ## Un panneau qui monte du bas : rend la colonne où mettre son contenu.
@@ -756,12 +785,21 @@ func open_sheet(id: String) -> void:
 	sheet_opened.emit(id)
 
 
+signal sheet_closed(id: String)
+
+
 func close_sheets() -> void:
 	if sheet_layer == null:
 		return
+	var was := ""
+	for k in _sheets:
+		if _sheets[k].visible:
+			was = k
 	sheet_layer.visible = false
 	for k in _sheets:
 		_sheets[k].visible = false
+	if was != "":
+		sheet_closed.emit(was)
 
 
 ## Vrai si un panneau est ouvert : la jauge refuse alors de démarrer (meter.start_blocked).
@@ -798,8 +836,9 @@ func set_style_row(i: int, shown: bool, selected: bool, allowed: bool, why: Stri
 	(b.find_child("Detail", true, false) as Label).text = Shot.STYLE_DETAILS[i] if allowed else why
 
 
-## La carte de pointage. rows : [{n, par, strokes (-1 = pas joué)}], current : trou en cours.
-func set_scorecard(rows: Array, current: int) -> void:
+## La carte de pointage. rows : [{n, par, strokes (-1 = pas joué), putts (-1 = pas joué)}],
+## current : trou en cours; stats : ligne des statistiques de la ronde (allées, greens, putts).
+func set_scorecard(rows: Array, current: int, stats := "") -> void:
 	for ch in score_grid.get_children():
 		ch.queue_free()
 	var total := 0
@@ -830,11 +869,57 @@ func set_scorecard(rows: Array, current: int) -> void:
 			elif d >= 2:
 				bgc = Color("#1d3f8a")
 			_score_cell(str(r.strokes), INK, bgc, false)
+		_score_cell("Putts", DIM, Color(0, 0, 0, 0), true)
+		for r in part:
+			var p: int = r.get("putts", -1)
+			_score_cell("·" if p < 0 else str(p), Color(1, 1, 1, 0.3) if p < 0 else DIM, Color(0, 0, 0, 0), false)
+	score_stats.text = stats
+	score_stats.visible = stats != ""
 	if par_played == 0:
 		score_total.text = "Aucun trou terminé"
 	else:
 		var diff := total - par_played
 		score_total.text = "%d coups · %s" % [total, "Pair" if diff == 0 else "%+d" % diff]
+
+
+## Le bilan de la ronde. t : RoundStats.totals(); record : texte du record (vide = rien).
+func set_round_summary(course: String, t: Dictionary, record: String) -> void:
+	var diff: int = int(t.strokes) - int(t.par)
+	summary_score.text = "Pair" if diff == 0 else "%+d" % diff
+	summary_sub.text = "%d coups · %s" % [t.strokes, course]
+	summary_record.text = record
+	summary_record.visible = record != ""
+	for ch in summary_grid.get_children():
+		ch.queue_free()
+	var cells := []
+	if int(t.fairway_holes) > 0:
+		cells.append(["Allées touchées", "%d/%d" % [t.fairways, t.fairway_holes]])
+	cells.append(["Greens en régulation", "%d/%d" % [t.gir, t.holes]])
+	cells.append(["Putts", "%d (%s par trou)" % [t.putts, Fmt.comma("%.1f" % (float(t.putts) / maxf(1.0, float(t.holes))))]])
+	cells.append(["Pénalités", str(t.penalties)])
+	if int(t.eagles) > 0:
+		cells.append(["Aigles ou mieux", str(t.eagles)])
+	cells.append(["Oiselets", str(t.birdies)])
+	cells.append(["Normales", str(t.pars)])
+	cells.append(["Bogueys", str(t.bogeys)])
+	cells.append(["Doubles ou pire", str(t.doubles)])
+	if cells.size() % 2 == 1:
+		cells.append(["", ""])
+	for c in cells:
+		var p := PanelContainer.new()
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var sb := _box(Color(1, 1, 1, 0.06 if c[0] != "" else 0.0), Color(1, 1, 1, 0.0), 18, 0)
+		sb.content_margin_left = 22
+		sb.content_margin_right = 22
+		sb.content_margin_top = 12
+		sb.content_margin_bottom = 12
+		p.add_theme_stylebox_override("panel", sb)
+		summary_grid.add_child(p)
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 0)
+		p.add_child(v)
+		_label(v, c[1], 36, INK)
+		_label(v, c[0], 22, DIM)
 
 
 func _score_cell(text: String, fg: Color, bgc: Color, head: bool) -> void:

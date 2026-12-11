@@ -43,6 +43,8 @@ func _initialize() -> void:
 	print("— Parcours Longchamp")
 	test_longchamp()
 	test_longchamp_greens()
+	print("— Ronde : sauvegarde, statistiques, records")
+	test_round_stats()
 	print("")
 	print("%d vérifications, %d échec(s)" % [_count, _fails])
 	quit(1 if _fails > 0 else 0)
@@ -1090,3 +1092,64 @@ func test_miss_face() -> void:
 	p.down_us = p.down_time_us() + 110_000
 	var mid := rad_to_deg(p.face_error())
 	check(mid > 5.0, "Pro, 110 ms de retard : face déjà bien ouverte (%.1f°, avant 3,2°)" % mid)
+
+
+## Statistiques de la ronde, reprise après fermeture de l'application, records (game/round_stats.gd).
+func test_round_stats() -> void:
+	var r := RoundStats.new()
+	r.round_path = "user://test_ronde.cfg"
+	r.records_path = "user://test_records.cfg"
+	for f in [r.round_path, r.records_path]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	r.reset("longchamp", 1234)
+	# Trou 1, normale 4 : départ dans l'allée, green en 2, 2 putts = normale
+	r.begin_hole(1, 4)
+	r.note_shot(1, 1, Course.Surface.FAIRWAY, false)
+	r.note_shot(2, 2, Course.Surface.GREEN, false)
+	r.note_shot(3, 3, Course.Surface.GREEN, false)
+	r.finish_hole(4, 2)
+	# Trou 2, normale 4 : départ à l'eau (pénalité), green en 4, 1 putt
+	r.begin_hole(2, 4)
+	r.note_shot(1, 2, Course.Surface.ROUGH, true)
+	r.note_shot(2, 3, Course.Surface.ROUGH, false)
+	r.note_shot(3, 4, Course.Surface.GREEN, false)
+	r.finish_hole(5, 1)
+	# Trou 3, normale 3 : trou d'un coup (allée sans objet)
+	r.begin_hole(3, 3)
+	r.note_shot(1, 1, Course.Surface.GREEN, false)
+	r.finish_hole(1, 0)
+	var t := r.totals()
+	check(t.holes == 3 and t.strokes == 10 and t.par == 11, "ronde : 10 coups sur 3 trous (normale 11)")
+	check(t.fairway_holes == 2 and t.fairways == 1, "allées : 1 sur 2 (pas compté sur une normale 3)")
+	check(t.gir == 2, "greens en régulation : 2 sur 3")
+	check(t.putts == 3 and t.penalties == 1, "3 putts, 1 pénalité")
+	check(t.aces == 1 and t.eagles == 1 and t.pars == 1 and t.bogeys == 1, "trou d'un coup, normale, boguey")
+	# Reprise : la ronde relue reprend au trou 4
+	r.begin_hole(4, 5)
+	r.save_round()
+	var r2 := RoundStats.new()
+	r2.round_path = r.round_path
+	check(r2.load_round() and r2.course_id == "longchamp" and r2.pin_seed == 1234, "ronde relue (parcours, drapeaux)")
+	check(r2.next_hole() == 4 and r2.totals().strokes == 10, "reprise au trou 4 avec les 3 trous joués")
+	r.hole_no = 3
+	check(r.next_hole() == 4, "trou terminé : on reprend au suivant")
+	r.clear_round()
+	check(not RoundStats.new().load_round() or not FileAccess.file_exists(r.round_path), "ronde effacée")
+	# Records
+	r.hole_no = 1
+	check(not r.record_hole(), "premier score sur un trou : pas encore un record battu")
+	r.holes[1].strokes = 3
+	check(r.record_hole() and r.best_on_hole(1) == 3, "meilleur score du trou battu")
+	var a := r.record_round("2026-12-11")
+	check(a.first and a.best_total == 9, "première ronde enregistrée")
+	r.holes[2].strokes = 4
+	var b := r.record_round("2026-12-12")
+	check(b.new_best and b.best_total == 8 and b.rounds == 2, "nouveau record de ronde")
+	r.holes[2].strokes = 9
+	var c := r.record_round("2026-12-13")
+	check(not c.new_best and c.best_total == 8, "ronde moins bonne : le record reste")
+	check(RoundStats.stats_line(r.totals()).begins_with("Allées 1/2 · Greens 2/3"), "ligne de statistiques")
+	for f in [r.round_path, r.records_path]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
