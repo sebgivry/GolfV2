@@ -9,6 +9,8 @@ extends Node3D
 const BALL_R := 0.0214
 const ADDR_BACK := 3.0
 const ADDR_UP := 1.2
+const ADDR_BACK_GOLFER := 4.4 ## recul de la caméra quand le golfeur est là (m)
+const ADDR_UP_GOLFER := 1.65
 const ADDR_DROP := 5.6
 const FLYOVER_S := 5.5
 const SETTLE_S := 1.4
@@ -59,6 +61,7 @@ var marker := MeshInstance3D.new()
 
 # Caméra
 var rig := CameraRig.new()
+var golfer := GolferBody.new() ## le golfeur animé (visuel seulement)
 var flyover_t := -1.0
 var _fly_path := PackedVector2Array()
 var _fly_len := PackedFloat32Array()
@@ -105,6 +108,8 @@ func _ready() -> void:
 	_water_mat.set_shader_parameter("detail", _detail)
 	_trail_mat.shader = preload("res://game/world/trail.gdshader")
 	_make_props()
+	add_child(golfer)
+	golfer.visible = false
 	camera.fov = 52.0
 	camera.near = 0.03
 	camera.far = 3000.0
@@ -502,6 +507,7 @@ func _process(delta: float) -> void:
 	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
 	pin.visible = _pin_out < 0.98 and not (holed and putting)
+	_update_golfer(g, play, putting, moving, holed)
 	# ---- aides : cible, flèche, drapeau lointain
 	var bx: float = play.x
 	var by: float = play.y
@@ -541,6 +547,20 @@ func _process(delta: float) -> void:
 			if la.length() > 5.0:
 				vis_aim = la.angle()
 		_update_arrow(bx, by, vis_aim, g.aim_carry())
+
+
+## Le golfeur : en vue 3D, à côté de la balle pour les coups hors du green. Il reste à sa place
+## (fin d'élan tenue) pendant le vol, puis revient à l'adresse à côté de la balle arrêtée.
+func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed: bool) -> void:
+	var show: bool = g.view3d and not putting and not holed and flyover_t < 0.0 and play.putt == null
+	if not show:
+		golfer.visible = false
+		return
+	if not moving and not golfer.is_swinging():
+		golfer.set_club(g.club)
+		golfer.place(Vector3(play.x, course.height(play.x, play.y), play.y), g.aim)
+		golfer.address()
+	golfer.visible = true
 
 
 func _update_arrow(bx: float, by: float, aim: float, carry: float) -> void:
@@ -672,7 +692,11 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var to_hole := Course.dist(play.x, play.y, course.hole_x, course.hole_y)
 		var near := 1.0 - smoothstep(25.0, 60.0, to_hole)
 		var ahead := lerpf(22.0, clampf(to_hole * 0.8, 6.0, 22.0), near)
-		pos = ballp - d * lerpf(ADDR_BACK, 3.6, near) + Vector3(0, lerpf(ADDR_UP, 1.9, near), 0)
+		# Avec le golfeur à côté de la balle, la caméra recule et monte un peu pour le voir en entier
+		var gk := 1.0 if golfer.visible else 0.0
+		var addr_back := lerpf(lerpf(ADDR_BACK, ADDR_BACK_GOLFER, gk), 3.6 + gk, near)
+		var addr_up := lerpf(lerpf(ADDR_UP, ADDR_UP_GOLFER, gk), 1.9, near)
+		pos = ballp - d * addr_back + Vector3(0, addr_up, 0)
 		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
 		pos = rig.clear_address(ballp, pos)
 		var hole_y := course.height(course.hole_x, course.hole_y)

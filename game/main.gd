@@ -466,7 +466,7 @@ func _launch(up_us: int, down_us: int, line: PackedInt32Array, trace: PackedInt3
 		ui.pow_label.text = "Force : %s · %s (%s°)" % [Fmt.feet(shot.power_m()), timing,
 			Fmt.comma("%.1f" % rad_to_deg(shot.face_error()))]
 	# En vue 3D, la balle part quand le bâton la frappe (après la montée et la descente)
-	_hold = 0.0
+	_hold = world.golfer.swing() if world.golfer.visible and full else 0.0
 	if _hold <= 0.0:
 		sound.play("hit", 0.0 if full else -8.0)
 		_buzz(35 if full else 15, 0.6 if full else 0.3)
