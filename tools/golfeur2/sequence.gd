@@ -43,6 +43,7 @@ func _process(_delta: float) -> bool:
 		g._anim.play("Elan")
 		g._anim.seek(times[ti], true)
 		g._anim.pause()
+		g._club_root.basis = Basis(Vector3(1, 0, 0), g._alpha_at(times[ti] if ti > 0 else -1.0))
 	wait += 1
 	if wait < 4:
 		return false

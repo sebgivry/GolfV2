@@ -7,8 +7,9 @@ args = sys.argv[sys.argv.index('--') + 1:]
 CHAR, BVH, OUT = args[0], args[1], args[2]
 F0, F1 = int(args[3]), int(args[4])
 CLUB_L = 0.93
-TILT, HIP_BACK, HIP_DOWN = 16.0, 0.06, 0.04
-HAND_OUT, HAND_DOWN = 0.07, 0.05  # longueur du bâton (fer 7), de la poignée à la semelle
+TILT, HIP_BACK, HIP_DOWN = 30.0, 0.09, 0.08
+HAND_OUT, HAND_DOWN = 0.07, 0.05
+GRIP_DX, GRIP_DZ = 0.0, -0.03
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
@@ -28,6 +29,8 @@ for a in list(bpy.data.actions):
 # ---- style « dessin animé » : maillage adouci (sommets soudés, normales lisses, subdivision), tête et mains agrandies
 import bmesh
 DECIM = 0.4
+IMPACT_SQUAT = float(args[7]) if len(args) > 7 else 0.07
+ARM_S = float(args[6]) if len(args) > 6 else 1.12
 HEAD_S, HAND_S, SUBDIV = float(args[5]) if len(args) > 5 else 1.3, 1.15, 1
 MESHES = [o for o in bpy.data.objects if o.type == 'MESH']
 for o in MESHES:
@@ -52,7 +55,11 @@ for o in MESHES:
 for pb in T.pose.bones:
     pb.matrix_basis = Matrix()
 T.pose.bones['Head'].scale = (HEAD_S,) * 3
-for sd in 'LR': T.pose.bones['Wrist.' + sd].scale = (HAND_S,) * 3
+for sd in 'LR':
+    # bras plus longs (style « arcade », et pour tenir le bâton bas comme un vrai golfeur)
+    T.pose.bones['UpperArm.' + sd].scale = (1, ARM_S, 1)
+    T.pose.bones['LowerArm.' + sd].scale = (1, ARM_S, 1)
+    T.pose.bones['Wrist.' + sd].scale = (HAND_S, HAND_S / ARM_S ** 2, HAND_S)
 bpy.context.view_layer.update()
 for o in MESHES:
     arm = [m for m in o.modifiers if m.type == 'ARMATURE'][0]
@@ -168,6 +175,9 @@ for sd in 'LR':
     b = (T.data.bones['Wrist.' + sd].head_local - T.data.bones['LowerArm.' + sd].head_local).length
     ARM[sd] = (a, b)
 ANKLE_Z = T.data.bones['Foot.L'].head_local.z
+FOOT_Z = ANKLE_Z
+TOE_EXTRA = 0.08
+FOOT_LEN = {sd: T.data.bones['Foot.' + sd].length for sd in 'LR'}
 
 
 def two_bone(upper, lower, end, target, lens):
@@ -223,11 +233,13 @@ for fr in FR:
     fk(fr)
     C = shoulders()
     wl = C + (spos('LeftHand') - src_shoulders()) * karm + Vector((HAND_OUT, 0, -HAND_DOWN))
-    data.append({'C': C, 'wl': wl, 'feet': {sd: spos(('Left' if sd == 'L' else 'Right') + 'Foot') * ratio for sd in 'LR'}})
+    nm = {'L': 'Left', 'R': 'Right'}
+    data.append({'C': C, 'wl': wl, 'feet': {sd: spos(nm[sd] + 'Foot') * ratio for sd in 'LR'},
+                 'toes': {sd: spos(nm[sd] + 'ToeBase') * ratio for sd in 'LR'}})
 
 # plan d'élan : ligne de cible (+Y) et le bâton à l'adresse
 C0, W0 = data[0]['C'], data[0]['wl']
-G0 = W0 + Vector((0.03, 0, -0.06))
+G0 = W0 + Vector((GRIP_DX, 0, GRIP_DZ))
 d0 = math.sqrt(max(CLUB_L ** 2 - (G0.z - 0.0) ** 2, 0.05))
 shaft0 = Vector((d0, 0, -G0.z)).normalized()
 e1 = Vector((0, 1, 0))
@@ -282,7 +294,7 @@ head0 = G0 + shaft0 * CLUB_L
 
 
 def grip_of(i, dz):
-    return data[i]['wl'] + Vector((0.03, 0, -0.06 + dz))
+    return data[i]["wl"] + Vector((GRIP_DX, 0, GRIP_DZ + dz))
 
 
 imp_head = grip_of(i_imp, 0) + club_dir(i_imp) * CLUB_L
@@ -315,18 +327,66 @@ T.animation_data.action = act
 FINGERS = [f + str(k) + '.' + sd for sd in 'LR' for f in ('Index', 'Middle', 'Ring', 'Pinky') for k in (1, 2, 3)]
 THUMB = ['Thumb' + str(k) + '.' + sd for sd in 'LR' for k in (1, 2, 3)]
 club_heads = {}
+reach_err = {}
 for k, i in OUT_FRAMES:
     fr = FR[i]
     fk(fr)
     w = math.exp(-((i - i_imp) ** 2) / (2 * sig * sig))
-    dz = dz_imp * w
+    dz = -IMPACT_SQUAT * w
+    # le golfeur fléchit un peu les genoux autour de l'impact (les mains descendent avec lui)
+    bm = tw('Body'); set_rot('Body', bm.to_3x3(), bm.translation + Vector((0, 0, dz)))
     # pieds plantés (IK des jambes)
+    # Pieds à plat au sol : seul le pied droit décolle le talon à la fin (pivot sur les orteils).
+    feet_heads = {}
     for sd in 'LR':
-        f = data[i]['feet'][sd].copy()
-        f.z = max(f.z, ANKLE_Z)
-        two_bone('UpperLeg.' + sd, 'LowerLeg.' + sd, 'Foot.' + sd, f, LEG[sd])
+        f, t = data[i]['feet'][sd], data[i]['toes'][sd]
+        fwd = Vector((t.x - f.x, t.y - f.y, 0)).normalized()
+        lift = 0.0
+        if sd == 'R':
+            f0, t0 = data[I_START]['feet'][sd], data[I_START]['toes'][sd]
+            a0 = math.atan2(t0.z - f0.z, Vector((t0.x - f0.x, t0.y - f0.y)).length)
+            a = math.atan2(t.z - f.z, Vector((t.x - f.x, t.y - f.y)).length)
+            lift = min(max(a0 - a, 0.0), math.radians(45))  # talon levé = orteils plus bas que la cheville
+            lift *= smooth((i - i_imp) / (0.15 * FPS))  # jamais avant l'impact
+        flen = FOOT_LEN[sd] + TOE_EXTRA  # pivot au bout de la chaussure
+        toe = Vector((f.x, f.y, 0)) + fwd * flen
+        toe.z = FOOT_Z
+        d = (fwd * math.cos(lift) - Vector((0, 0, 1)) * math.sin(lift)).normalized()  # du talon vers les orteils
+        head = toe - d * flen
+        feet_heads[sd] = (head, d)
+    # si une jambe n'atteint pas son pied, on descend le bassin (genoux un peu fléchis)
+    drop = 0.0
+    for sd in 'LR':
+        hp = tpos('UpperLeg.' + sd); head = feet_heads[sd][0]
+        L = sum(LEG[sd]) * 0.985
+        dxy = Vector((head.x - hp.x, head.y - hp.y)).length
+        need = (hp.z - head.z) - math.sqrt(max(L * L - dxy * dxy, 0.0))
+        drop = max(drop, need)
+    if drop > 0:
+        bm = tw('Body'); set_rot('Body', bm.to_3x3(), bm.translation - Vector((0, 0, drop)))
+    for sd in 'LR':
+        head, d = feet_heads[sd]
+        two_bone('UpperLeg.' + sd, 'LowerLeg.' + sd, 'Foot.' + sd, head, LEG[sd])
+        rest = T.data.bones['Foot.' + sd].matrix_local.to_3x3()
+        rdir = (rest @ Vector((0, 1, 0))).normalized()
+        set_rot('Foot.' + sd, (rdir.rotation_difference(d).to_matrix() @ rest), None)
     sh = club_dir(i)
+    x0 = n.cross(sh).normalized()
     g = grip_of(i, dz)  # haut du bâton
+    # Les bras du personnage sont plus courts que ceux du golfeur capté : si une main n'atteint pas
+    # la poignée, on rapproche le bâton des épaules (le jeu repose ensuite la semelle au sol).
+    for it in range(6):
+        worst = None
+        for sd, along in (('L', 0.06), ('R', 0.15)):
+            pn_ = (-x0 if sd == 'L' else x0)
+            wt = g + sh * along - sh * 0.085 - pn_ * 0.035
+            sp = tpos('UpperArm.' + sd)
+            short = (wt - sp).length - sum(ARM[sd]) * 0.985
+            if short > 0 and (worst is None or short > worst[0]):
+                worst = (short, (sp - wt).normalized())
+        if worst is None:
+            break
+        g = g + worst[1] * (worst[0] + 0.002)
     # repère du bâton : Y le long du manche vers la tête, X = face (vers la cible à l'adresse)
     x = e1 - sh * e1.dot(sh)
     if x.length < 1e-3:
@@ -355,6 +415,9 @@ for k, i in OUT_FRAMES:
             wrist = p - yl * 0.085 - pn * 0.035
             two_bone('UpperArm.' + sd, 'LowerArm.' + sd, 'Wrist.' + sd, wrist, ARM[sd])
             fa = ydir('LowerArm.' + sd)
+        e_ = (tpos('Wrist.' + sd) - wrist).length
+        if e_ > reach_err.get(sd, (0, 0))[0]: reach_err[sd] = (round(e_, 3), k)
+        if k in (0, k_imp): print('poignet', sd, k, round(e_, 3))
         b1 = Matrix((yl, pn, yl.cross(pn).normalized())).transposed()
         set_rot('Wrist.' + sd, b1 @ a1.inverted())
     # doigts refermés sur la poignée
@@ -377,5 +440,6 @@ info = {'fps': OUT_FPS, 'frames': len(OUT_FRAMES), 'top': warp(i_top), 'impact':
         'ball': [hd.x, hd.y, hd.z], 'head_address': list(club_heads[OUT_FRAMES[0][1]]),
         'grip_impact': list(GRIP_IMP), 'shaft_impact': list(SHAFT_IMP), 'club_len': CLUB_L}
 print('INFO', json.dumps(info))
+print('écart max poignet/cible', reach_err)
 json.dump(info, open(OUT.replace('.blend', '.json'), 'w'), indent=1)
 bpy.ops.wm.save_as_mainfile(filepath=OUT)

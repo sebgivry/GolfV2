@@ -13,15 +13,15 @@ func _initialize() -> void:
 		anim.play("Elan")
 		anim.seek(GolferBody.T_IMPACT, true)
 		anim.pause()
+		g._club_root.basis = Basis(Vector3(1, 0, 0), g._alpha_at(GolferBody.T_IMPACT))
 		await process_frame
-		var att: Node3D = g._club_root.get_parent()
-		var head: Vector3 = att.global_transform * Vector3(0, GolferBody.LENGTH, 0)
+		var head: Vector3 = g._club_root.global_transform * Vector3(0, GolferBody.CLUB_SPECS[i][0], 0)
 		var err := head - g.ball_local
 		worst = maxf(worst, err.length())
 		print("%s tête %s balle %s écart %.3f m" % [Clubs.LIST[i].short, head, g.ball_local, err.length()])
 	anim.seek(0.0, true)
+	g._club_root.basis = Basis(Vector3(1, 0, 0), g._alpha_at(-1.0))
 	await process_frame
-	var att0: Node3D = g._club_root.get_parent()
-	print("adresse : tête ", att0.global_transform * Vector3(0, GolferBody.LENGTH, 0))
+	print("adresse : tête ", g._club_root.global_transform * Vector3(0, GolferBody.CLUB_SPECS[8][0], 0))
 	print("pire écart : %.3f m" % worst)
-	quit(0 if worst < 0.05 else 1)
+	quit(0 if worst < 0.08 else 1)

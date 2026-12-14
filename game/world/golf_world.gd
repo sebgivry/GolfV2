@@ -558,7 +558,7 @@ func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed:
 		return
 	if not moving and not golfer.is_swinging():
 		golfer.set_club(g.club)
-		golfer.place(Vector3(play.x, course.height(play.x, play.y), play.y), g.aim)
+		golfer.place(Vector3(play.x, vis_height(play.x, play.y), play.y), g.aim)
 		golfer.address()
 	golfer.visible = true
 
@@ -702,6 +702,14 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var hole_y := course.height(course.hole_x, course.hole_y)
 		var look_y := lerpf(ballp.y - ADDR_DROP, lerpf(ballp.y, hole_y, 0.7) - 1.2, near)
 		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
+		if golfer.visible:
+			# On se décale un peu vers le golfeur (il se tient plus loin de la balle avec le bois 1)
+			var feet := golfer.position + golfer.basis * Vector3(-0.3, 0.0, 0.0)
+			var lat := feet - ballp
+			lat -= d * lat.dot(d)
+			lat.y = 0.0
+			pos += lat * 0.45
+			look += lat * 0.45
 		_swing_k = move_toward(_swing_k, 1.0 if swing_view else 0.0, delta / SWING_S)
 		if _swing_k > 0.0:
 			# Vue d'élan : plus loin et plus haut, on voit la balle, la visée et la zone d'arrivée.
