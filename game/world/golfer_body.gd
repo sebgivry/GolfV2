@@ -25,6 +25,7 @@ static func _to_godot(v: Array) -> Vector3:
 ## cocheurs viendront comme types d'élan).
 
 var club_index := -1
+var hair_color := Color("#5a3a22")
 var _anim: AnimationPlayer
 var _skel: Skeleton3D
 var _club_root := Node3D.new()
@@ -62,9 +63,12 @@ func _style(mi: MeshInstance3D) -> void:
 		if src == null:
 			continue
 		var m := src.duplicate() as BaseMaterial3D
+		if src.resource_name.contains("Hair"):
+			m.albedo_color = hair_color # cheveux et sourcils : texture en gris, teintée
 		m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 		m.specular_mode = BaseMaterial3D.SPECULAR_TOON
-		m.roughness = 0.75
+		if m.roughness_texture == null:
+			m.roughness = 0.75
 		m.metallic = 0.0
 		m.rim_enabled = true
 		m.rim = 0.35

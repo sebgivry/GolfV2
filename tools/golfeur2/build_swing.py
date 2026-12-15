@@ -27,15 +27,19 @@ for a in list(bpy.data.actions):
     bpy.data.actions.remove(a)
 
 # ---- style « dessin animé » : maillage adouci (sommets soudés, normales lisses, subdivision), tête et mains agrandies
-import bmesh
+import bmesh, os
 DECIM = 0.4
 IMPACT_SQUAT = float(args[7]) if len(args) > 7 else 0.07
 ARM_S = float(args[6]) if len(args) > 6 else 1.12
-HEAD_S, HAND_S, SUBDIV = float(args[5]) if len(args) > 5 else 1.3, 1.15, 1
+HEAD_S, HAND_S, SUBDIV = float(args[5]) if len(args) > 5 else 1.3, float(os.environ.get('GOLFEUR_HAND', '1.15')), 1
 MESHES = [o for o in bpy.data.objects if o.type == 'MESH']
+import os
+RAW = os.environ.get('GOLFEUR_RAW') == '1'  # personnage déjà lisse (Universal Base Characters) : pas de retouche
 for o in MESHES:
     for m in list(o.modifiers):
         if m.type == 'ARMATURE': m.object = T
+    if RAW:
+        continue
     bm = bmesh.new(); bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)
     bm.to_mesh(o.data); bm.free()
@@ -78,7 +82,7 @@ bpy.ops.object.mode_set(mode='EDIT')
 eb = T.data.edit_bones
 for sd in 'LR':
     eb['Foot.' + sd].parent = eb['LowerLeg.' + sd]
-    eb.remove(eb['PT.' + sd])
+    if 'PT.' + sd in eb: eb.remove(eb['PT.' + sd])
 cb = eb.new('Club')
 cb.head = (0, 0, 0); cb.tail = (0, CLUB_L, 0); cb.parent = eb['Root']
 bpy.ops.object.mode_set(mode='OBJECT')
@@ -177,7 +181,13 @@ for sd in 'LR':
 ANKLE_Z = T.data.bones['Foot.L'].head_local.z
 FOOT_Z = ANKLE_Z
 TOE_EXTRA = 0.08
-FOOT_LEN = {sd: T.data.bones['Foot.' + sd].length for sd in 'LR'}
+def _foot_len(sd):
+    b = T.data.bones['Foot.' + sd]
+    if 'Toe.' + sd in T.data.bones:  # cheville -> base des orteils, à plat
+        d = T.data.bones['Toe.' + sd].head_local - b.head_local
+        return Vector((d.x, d.y, 0)).length
+    return b.length
+FOOT_LEN = {sd: _foot_len(sd) for sd in 'LR'}
 
 
 def two_bone(upper, lower, end, target, lens):
@@ -326,6 +336,24 @@ T.animation_data_create()
 T.animation_data.action = act
 FINGERS = [f + str(k) + '.' + sd for sd in 'LR' for f in ('Index', 'Middle', 'Ring', 'Pinky') for k in (1, 2, 3)]
 THUMB = ['Thumb' + str(k) + '.' + sd for sd in 'LR' for k in (1, 2, 3)]
+# sens de flexion des doigts, trouvé au repos (T-pose, paumes vers le bas) : l'axe et le signe qui
+# font descendre le bout du doigt (les rouleaux des os changent d'un personnage à l'autre)
+CURL = {}
+for pb in T.pose.bones:
+    pb.matrix_basis = Matrix()
+upd()
+for nme in FINGERS + THUMB:
+    pb = T.pose.bones[nme]
+    tip = T.pose.bones[nme[:-3] + '3' + nme[-2:]]
+    best = None
+    for ax in ((1, 0, 0), (0, 0, 1)):
+        for sg in (1, -1):
+            pb.rotation_quaternion = Quaternion(ax, sg * 0.6); upd()
+            dz = (T.matrix_world @ tip.tail).z
+            if best is None or dz < best[0]: best = (dz, ax, sg)
+            pb.rotation_quaternion = (1, 0, 0, 0)
+    upd()
+    CURL[nme] = (best[1], best[2])
 club_heads = {}
 reach_err = {}
 for k, i in OUT_FRAMES:
@@ -368,7 +396,8 @@ for k, i in OUT_FRAMES:
         head, d = feet_heads[sd]
         two_bone('UpperLeg.' + sd, 'LowerLeg.' + sd, 'Foot.' + sd, head, LEG[sd])
         rest = T.data.bones['Foot.' + sd].matrix_local.to_3x3()
-        rdir = (rest @ Vector((0, 1, 0))).normalized()
+        rdir = rest @ Vector((0, 1, 0))
+        rdir = Vector((rdir.x, rdir.y, 0)).normalized()  # on garde la pente du pied au repos
         set_rot('Foot.' + sd, (rdir.rotation_difference(d).to_matrix() @ rest), None)
     sh = club_dir(i)
     x0 = n.cross(sh).normalized()
@@ -422,9 +451,11 @@ for k, i in OUT_FRAMES:
         set_rot('Wrist.' + sd, b1 @ a1.inverted())
     # doigts refermés sur la poignée
     for nme in FINGERS:
-        T.pose.bones[nme].rotation_quaternion = Quaternion((1, 0, 0), math.radians({'1': -50, '2': -60, '3': -40}[nme[-3]]))
+        ax, sg = CURL[nme]
+        T.pose.bones[nme].rotation_quaternion = Quaternion(ax, sg * math.radians({'1': 50, '2': 60, '3': 40}[nme[-3]]))
     for nme in THUMB:
-        T.pose.bones[nme].rotation_quaternion = Quaternion((1, 0, 0), math.radians(-25))
+        ax, sg = CURL[nme]
+        T.pose.bones[nme].rotation_quaternion = Quaternion(ax, sg * math.radians(25))
     upd()
     for pb in T.pose.bones:
         pb.keyframe_insert('rotation_quaternion', frame=k)
