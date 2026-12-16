@@ -35,7 +35,10 @@ var _swing_t := -1.0 ## temps dans l'élan (-1 = à l'adresse, -2 = fin d'élan 
 var _at_address := false
 var _alpha_addr := 0.0
 var _alpha_imp := 0.0
+var _addr_basis := Basis() ## bâton dans la main à l'adresse : la tête posée derrière la balle
 var ball_local := Vector3.ZERO ## où est la balle dans le repère du golfeur (selon le bâton)
+var _addr_shift := Vector3.ZERO ## décalage du golfeur à l'adresse (repère du golfeur)
+var _ball_pos := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -51,6 +54,7 @@ func _ready() -> void:
 	_anim.play("Elan")
 	_anim.seek(0.0, true)
 	_anim.pause()
+	_update_position()
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		_style(mi as MeshInstance3D)
 	_make_shadow()
@@ -131,19 +135,21 @@ func swing() -> float:
 func address() -> void:
 	if _swing_t == -1.0 and _at_address:
 		return
-	_club_root.basis = Basis(Vector3(1, 0, 0), _alpha_addr)
+	_club_root.basis = _addr_basis
 	_at_address = true
 	_swing_t = -1.0
 	_anim.play("Elan")
 	_anim.seek(0.0, true)
 	_anim.pause()
+	_update_position()
 
 
 func _process(delta: float) -> void:
 	if _swing_t < 0.0:
 		return
 	_swing_t += delta
-	_club_root.basis = Basis(Vector3(1, 0, 0), _alpha_at(_swing_t))
+	_club_root.basis = _club_basis_at(_swing_t)
+	_update_position()
 	if _swing_t >= T_END:
 		_anim.pause() # la fin d'élan reste tenue jusqu'au coup suivant
 		_swing_t = -2.0
@@ -153,7 +159,13 @@ func _process(delta: float) -> void:
 func place(ball: Vector3, aim: float) -> void:
 	var d := Vector3(cos(aim), 0.0, sin(aim))
 	basis = Basis.looking_at(d, Vector3.UP)
-	position = ball - basis * ball_local
+	_ball_pos = ball
+	_update_position()
+
+
+func _update_position() -> void:
+	var w := 1.0 - smoothstep(0.1, T_IMPACT * 0.7, _swing_t) if _swing_t >= 0.0 else (1.0 if _swing_t == -1.0 else 0.0)
+	position = _ball_pos - basis * (ball_local - _addr_shift * w)
 
 
 ## Bâtons du sac (dans l'ordre de Clubs.LIST) : longueur réelle (m), loft (°) et forme de la tête.
@@ -191,7 +203,24 @@ func set_club(i: int) -> void:
 	var face_c := club_t * _build_club(spec, length, club_t)
 	ball_local = face_c + Vector3(0, 0, -0.024)
 	ball_local.y = 0.0
-	_club_root.basis = Basis(Vector3(1, 0, 0), _alpha_addr)
+	# À l'adresse, le bâton n'est pas tout à fait au même endroit qu'à l'impact (mains plus en arrière) :
+	# le golfeur se tient alors un peu décalé pour que la face soit derrière la balle, puis rejoint
+	# sa place d'impact pendant la descente (quelques centimètres, invisibles dans la vitesse).
+	# À l'adresse, on oriente le bâton des mains vers la balle (semelle au sol), au lieu de
+	# seulement l'incliner dans le plan d'élan : sinon la tête se pose 20 à 40 cm à côté.
+	var face_local := club_t.affine_inverse() * face_c
+	var addr := _club_at(0.0)
+	var g := addr.origin
+	var rh := sqrt(maxf(length * length - (g.y + 0.003) * (g.y + 0.003), 0.01))
+	var to_ball := Vector3(ball_local.x - g.x, 0.0, ball_local.z + 0.024 - g.z)
+	var tip := Vector3(g.x, -0.003, g.z) + to_ball.normalized() * rh
+	var d0 := addr.basis.y.normalized()
+	var q := Quaternion(d0, (tip - g).normalized())
+	_addr_basis = (addr.basis.inverse() * Basis(q) * addr.basis).orthonormalized()
+	_club_root.basis = _addr_basis
+	var addr_face := (addr * _club_root.transform) * face_local
+	_addr_shift = ball_local - (addr_face + Vector3(0, 0, -0.024))
+	_addr_shift.y = 0.0
 	if _swing_t == -1.0:
 		_at_address = false
 		address()
@@ -210,10 +239,12 @@ func _solve_alpha(tr: Transform3D, length: float) -> float:
 
 
 ## Inclinaison du bâton dans la main pendant l'élan : posé au sol à l'adresse, au sol à l'impact.
-func _alpha_at(t: float) -> float:
+func _club_basis_at(t: float) -> Basis:
 	if t < 0.0:
-		return _alpha_addr
-	return lerpf(_alpha_addr, _alpha_imp, 1.0 - smoothstep(0.0, 0.45, absf(t - T_IMPACT)))
+		return _addr_basis
+	var w := 1.0 - smoothstep(0.0, 0.45, absf(t - T_IMPACT))
+	var imp := Quaternion(Basis(Vector3(1, 0, 0), _alpha_imp))
+	return Basis(Quaternion(_addr_basis).slerp(imp, w))
 
 
 ## Transform du haut de la poignée (os du bâton) dans le repère du golfeur, au temps t de l'élan.

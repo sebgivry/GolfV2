@@ -19,7 +19,8 @@ les dossiers de `sources/makehuman/` dans `~/.config/blender/<version>/extension
 
 ```
 python3 -I build_mpfb.py -- /tmp/humain.blend          # personnage MakeHuman : morphologie, peau, yeux, cheveux, vêtements, squelette
-python3 -I prep_mpfb.py -- /tmp/humain.blend /tmp/mpfb_golfeur.glb
+python3 polo_tex.py sources/makehuman/clothes/male_casualsuit04/male_casualsuit04_diffuse.png /tmp/mp/polo.png
+python3 -I prep_mpfb.py -- /tmp/humain.blend /tmp/mpfb_golfeur.glb   # lit /tmp/mp/polo.png (ou GOLFEUR_POLO_TEX)
 GOLFEUR_RAW=1 GOLFEUR_HAND=1.0 python3 -I build_swing.py -- /tmp/mpfb_golfeur.glb sources/cmu_64_05_elan.bvh /tmp/elan.blend 60 360 1.0 1.0 0.09
 python3 -I export.py -- /tmp/elan.blend ../../assets/golfeur/golfeur.glb
 cp /tmp/elan.json ../../assets/golfeur/golfeur_elan.json
@@ -27,7 +28,8 @@ cp /tmp/elan.json ../../assets/golfeur/golfeur_elan.json
 
 `build_mpfb.py` règle la morphologie (curseurs MakeHuman : sexe, âge, muscle, poids, taille, proportions) et habille
 le personnage. `prep_mpfb.py` fige ces formes, retire la peau cachée sous les vêtements, renomme les os et rend
-le chandail et le pantalon unis : leurs couleurs (`shirt_color`, `pants_color` dans `golfer_body.gd`) se
+le pantalon uni et le chandail en polo (col rabattu ouvert devant, patte à deux boutons, bords côtelés,
+maille piquée : texture en gris faite par `polo_tex.py`) : leurs couleurs (`shirt_color`, `pants_color` dans `golfer_body.gd`) se
 choisissent dans le jeu. Les souliers de cuir sont pâlis en blanc, sans marque.
 
 `build_swing.py` fait tout, une fois pour toutes (rien n'est calculé dans le jeu) :

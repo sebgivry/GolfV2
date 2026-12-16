@@ -57,12 +57,47 @@ suit = bpy.data.objects['Chandail']
 nimg = None
 for n in suit.material_slots[0].material.node_tree.nodes:
     if n.type == 'TEX_IMAGE' and 'normal' in n.image.name: nimg = n.image
-mp = plain('Polo', (0.75, 0.12, 0.12, 1), nimg); mt = plain('Pantalon', (0.06, 0.08, 0.16, 1), nimg)
+mp = plain('Polo', (0.75, 0.12, 0.12, 1), nimg)
+POLO_TEX = os.environ.get('GOLFEUR_POLO_TEX', '/tmp/mp/polo.png')  # fait par polo_tex.py
+pt = mp.node_tree.nodes.new('ShaderNodeTexImage'); pt.image = bpy.data.images.load(POLO_TEX)
+mp.node_tree.links.new(pt.outputs[0], mp.node_tree.nodes['Principled BSDF'].inputs['Base Color']); mt = plain('Pantalon', (0.06, 0.08, 0.16, 1), nimg)
 suit.data.materials.clear(); suit.data.materials.append(mp); suit.data.materials.append(mt)
 uv = suit.data.uv_layers.active.data
 for p in suit.data.polygons:
     v = sum(uv[i].uv.y for i in p.loop_indices) / p.loop_total
-    p.material_index = 0 if v > 0.5 else 1
+    p.material_index = 0 if v > 0.6 else 1
+# col de polo : l'encolure est montée en col droit puis rabattue vers l'extérieur
+import bmesh
+mw = suit.matrix_world; mwi = mw.inverted()
+bm = bmesh.new(); bm.from_mesh(suit.data)
+uvl = bm.loops.layers.uv.active
+z_neck = (A.matrix_world @ A.data.bones['Neck'].head_local).z
+nc = A.matrix_world @ A.data.bones['Neck'].head_local
+def front(v):  # 1 au milieu du devant, 0 sur les côtés et derrière
+    w = mw @ v.co; d = Vector((w.x - nc.x, w.y - nc.y, 0))
+    return max(0.0, -d.normalized().y) if d.length > 1e-6 else 0.0
+ring = [e for e in bm.edges if e.is_boundary and all((mw @ v.co).z > z_neck - 0.13 and abs((mw @ v.co).x) < 0.13 for v in e.verts)
+        and not all(front(v) > 0.93 for v in e.verts)]  # col ouvert devant
+print('COL', len(ring))
+def radial(v):
+    w = mw @ v.co; d = Vector((w.x - nc.x, w.y - nc.y, 0)); return d.normalized() if d.length > 1e-6 else Vector((0, 0, 0))
+r1 = bmesh.ops.extrude_edge_only(bm, edges=ring)
+v1 = [e for e in r1['geom'] if isinstance(e, bmesh.types.BMVert)]
+for v in v1:
+    w = mw @ v.co; w += Vector((0, 0, 0.018)) - radial(v) * 0.003; v.co = mwi @ w
+e1 = [e for e in r1['geom'] if isinstance(e, bmesh.types.BMEdge) and all(x in v1 for x in e.verts)]
+r2 = bmesh.ops.extrude_edge_only(bm, edges=e1)
+v2 = [e for e in r2['geom'] if isinstance(e, bmesh.types.BMVert)]
+for v in v2:
+    w = mw @ v.co; f = front(v) ** 3; w += Vector((0, 0, -0.04 - 0.035 * f)) + radial(v) * (0.036 + 0.012 * f); v.co = mwi @ w
+newf = set()
+for r in (r1, r2):
+    newf |= {f for f in r['geom'] if isinstance(f, bmesh.types.BMFace)}
+for f in newf:
+    f.material_index = 0; f.smooth = True
+    for l in f.loops: l[uvl].uv = (0.20, 0.75)
+bm.normal_update(); bm.to_mesh(suit.data); bm.free()
+suit.data.update()
 # souliers de cuir blanc (le cuir brun d'origine pâli, sans marque)
 sh = bpy.data.objects['Souliers'].material_slots[0].material
 for n in sh.node_tree.nodes:

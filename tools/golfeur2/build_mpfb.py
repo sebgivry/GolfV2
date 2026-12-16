@@ -10,6 +10,12 @@ macro={"gender":1.0,"age":0.45,"muscle":0.62,"weight":0.5,"proportions":0.75,"he
        "cupsize":0.5,"firmness":0.5,"race":{"asian":0.0,"caucasian":1.0,"african":0.0}}
 bm=HS.create_human(macro_detail_dict=macro, scale=0.1)
 HS.set_character_skin(U+"skins/young_caucasian_male/young_caucasian_male.mhmat", bm, skin_type="GAMEENGINE")
+TS=importlib.import_module(P+"targetservice").TargetService
+T=os.path.dirname(importlib.import_module("bl_ext.user_default.mpfb").__file__)+"/data/targets/"
+# bras athlétiques : épaules, biceps et avant-bras plus marqués
+for sd in "lr":
+    for t,w in (("upperarm-muscle-incr",0.7),("upperarm-shoulder-muscle-incr",0.55),("lowerarm-muscle-incr",0.75),("upperarm-fat-decr",0.3)):
+        TS.load_target(bm,T+f"arms/{sd}-{t}.target.gz",weight=w)
 rig=HS.add_builtin_rig(bm,"game_engine")
 def add(p,t,mt="GAMEENGINE"):
     try:

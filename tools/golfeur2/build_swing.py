@@ -364,6 +364,8 @@ for k, i in OUT_FRAMES:
     fr = FR[i]
     fk(fr)
     w = math.exp(-((i - i_imp) ** 2) / (2 * sig * sig))
+    # même posture à l'adresse qu'à l'impact (genoux fléchis, mains basses), relâchée pendant la montée
+    w = max(w, 1.0 - smooth((i - I_START) / (0.45 * FPS)))
     dz = -IMPACT_SQUAT * w
     # le golfeur fléchit un peu les genoux autour de l'impact (les mains descendent avec lui)
     bm = tw('Body'); set_rot('Body', bm.to_3x3(), bm.translation + Vector((0, 0, dz)))
