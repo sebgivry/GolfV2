@@ -1,0 +1,6 @@
+Assets MakeHuman (peau young_caucasian_male, yeux, sourcils, cils, coiffure short02,
+vêtements male_casualsuit04, souliers shoes01). Licence : CC0 1.0 (domaine public),
+indiquée en tête de chaque fichier. Équipe MakeHuman : http://www.makehumancommunity.org
+Copie tirée de github.com/vidya-hub/makehuman-core (dossier data/).
+Utilisés avec MPFB 2 (MakeHuman Plugin For Blender, code GPL-3.0 non inclus ici) :
+github.com/makehumancommunity/mpfb2

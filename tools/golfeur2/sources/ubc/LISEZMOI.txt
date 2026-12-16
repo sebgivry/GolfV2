@@ -1,5 +1,0 @@
-Quaternius - Universal Base Characters (Regular_Male_FullBody) et
-Universal Base Characters Hairstyles (Hair_SimpleParted).
-Licence : CC0 1.0 (domaine public) - https://quaternius.com
-Copies tirées des miroirs GitHub slopwarefactory/terra et
-kirbycope/godot-3d-player-controller-v2.

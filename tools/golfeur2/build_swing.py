@@ -66,7 +66,11 @@ for sd in 'LR':
     T.pose.bones['Wrist.' + sd].scale = (HAND_S, HAND_S / ARM_S ** 2, HAND_S)
 bpy.context.view_layer.update()
 for o in MESHES:
-    arm = [m for m in o.modifiers if m.type == 'ARMATURE'][0]
+    arms = [m for m in o.modifiers if m.type == 'ARMATURE']
+    if not arms:
+        print('SANS ARMATURE', o.name, o.parent_type, o.parent_bone)
+        continue
+    arm = arms[0]
     with bpy.context.temp_override(object=o):
         bpy.ops.object.modifier_copy(modifier=arm.name)
         bpy.ops.object.modifier_apply(modifier=arm.name)
