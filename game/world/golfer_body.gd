@@ -71,6 +71,13 @@ func _style(mi: MeshInstance3D) -> void:
 		var m := src.duplicate() as BaseMaterial3D
 		var n := src.resource_name
 		m.metallic = 0.0
+		# Blender exporte tout en « mélange alpha » : le corps se dessinerait dans le désordre et on
+		# verrait au travers. Tout est opaque, sauf les mèches (découpées plus bas) et la cornée des yeux.
+		m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+		m.cull_mode = BaseMaterial3D.CULL_BACK
+		if n.contains("high-poly"):
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			m.alpha_scissor_threshold = 0.5
 		if n == "Polo":
 			m.albedo_color = shirt_color
 		elif n == "Pantalon":
