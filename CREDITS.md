@@ -1,0 +1,73 @@
+# Crédits et licences des ressources
+
+Le code du jeu est original. Les ressources ci-dessous viennent de tiers, sous des licences qui permettent un usage commercial.
+
+## Golfeur
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `assets/golfeur/` (corps, peau, yeux, cheveux, vêtements) | MakeHuman (<http://www.makehumancommunity.org>), généré avec MPFB 2 | CC0 1.0 (domaine public) |
+| `assets/golfeur/golfeur.glb` (élan actuel) | Animation « Golf Drive » de Mixamo (Adobe), reciblée sur le golfeur ; les FBX bruts ne sont pas dans le dépôt (pas de redistribution) | Gratuite, sans redevance, dans le jeu |
+| `assets/golfeur/golfeur.glb` (ancien élan) | Base de capture de mouvement de Carnegie Mellon University (<http://mocap.cs.cmu.edu>), sujet 64, conversion BVH de Bruce Hahne | Utilisation libre |
+
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+Le golfeur est fabriqué par `tools/golfeur2/build_swing.py` (voir le `README.md` de ce dossier).
+
+## Feuillage des arbres
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `tools/sources/leaves_*.png` (rameaux photographiés, rendus en bouquets dans `assets/arbres/` par `tools/make_clumps.py`) | ez-tree, Daniel Greenheck (<https://github.com/dgreenheck/ez-tree>, paquet npm `@dgreenheck/ez-tree`) | MIT, voir ci-dessous |
+
+Licence MIT d'ez-tree :
+
+```
+MIT License
+
+Copyright (c) 2024 Daniel Greenheck
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Sons et musique
+
+Synthétisés par le jeu lui-même (`tools/make_audio.py`) : aucune ressource externe.
+
+## Parcours Longchamp (Sherbrooke)
+
+- **Greens, drapeaux, fosses de sable, étangs, ruisseaux, arbres, boisés et limites du club** :
+  © contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright), licence
+  [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Le jeu doit afficher « © contributeurs
+  OpenStreetMap » là où le parcours est présenté. Les données dérivées (`data/longchamp/`) restent sous ODbL.
+- **Couloirs des trous, arbres, relief du club et pentes des greens** : LiDAR du Québec, ministère des Ressources
+  naturelles et des Forêts, licence [CC-BY 4.0](https://www.donneesquebec.ca/recherche/dataset/produits-derives-de-base-du-lidar)
+  (hauteur de canopée, service WMS geoegl.msp.gouv.qc.ca; modèle numérique de terrain à 1 m, feuillet 21E05NO,
+  diffusion.mffp.gouv.qc.ca; modèle de hauteur de canopée à 1 m du même feuillet pour les arbres, un par un).
+  Le contour des greens d'OpenStreetMap est recalé sur le plateau du green que montre
+  le modèle de terrain.
+- **Horizon (montagnes autour de Sherbrooke)** : SRTM 90 m (NASA/USGS, domaine public), obtenu par
+  [OpenTopoData](https://www.opentopodata.org/).
+- **Normales et distances** : carte de pointage publique du club.
+- **Départs et allées** : absents d'OpenStreetMap. Les départs sont placés sur les vrais tertres que montre le
+  modèle de terrain du LiDAR (petits plateaux plats et surélevés); les allées suivent les couloirs sans arbres
+  du LiDAR (`tools/longchamp/build_longchamp.py`, doglegs compris). Les fosses de sable d'OSM sont recalées sur
+  leur creux dans le LiDAR quand les deux concordent.
+- Aucune image satellite (Google Maps ou autre) n'a été utilisée.
+- Avant de publier le jeu avec le nom du club, il faut l'accord du Golf et Académie Longchamp.
