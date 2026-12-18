@@ -4,7 +4,7 @@ shader_type sky;
 // Sous l'horizon : la couleur de la brume (cachée par le sol et la lisière).
 
 uniform sampler2D sky_tex : source_color, filter_linear_mipmap, repeat_enable;
-uniform vec3 sun_dir = vec3(-0.6659, 0.4994, -0.5549);
+uniform vec3 sun_dir = vec3(-0.7018, 0.4067, -0.5848);
 uniform float sun_u = 0.597; // colonne du soleil dans le panorama
 uniform vec3 haze = vec3(0.62, 0.70, 0.78); // brume de l'horizon (linéaire)
 uniform float exposure = 1.0;

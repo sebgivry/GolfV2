@@ -170,7 +170,7 @@ func _make_environment() -> void:
 	sun.shadow_blur = 1.4
 	sun.shadow_opacity = 1.0
 	add_child(sun)
-	sun.look_at_from_position(Vector3(-0.6659, 0.4994, -0.5549), Vector3.ZERO)
+	sun.look_at_from_position(Vector3(-0.7018, 0.4067, -0.5848), Vector3.ZERO)
 
 
 func _make_props() -> void:
@@ -281,6 +281,7 @@ func set_course(c: Course) -> void:
 		tp.call("shade_tex", ImageTexture.create_from_image(_with_mips(shade)))
 		tp.call("shade_origin", Vector2(sd.x0, sd.y0))
 		tp.call("shade_size", Vector2(sd.nx, sd.ny) * float(sd.res))
+		grass.set_shade(_terrain_mat.get_shader_parameter("shade_tex"), Vector2(sd.x0, sd.y0), Vector2(sd.nx, sd.ny) * float(sd.res))
 	tp.call("tee", Vector2(c.tee_x, c.tee_y))
 	tp.call("green_c", Vector2(c.green_cx, c.green_cy))
 	tp.call("hole_pos", Vector2(c.hole_x, c.hole_y))
@@ -573,7 +574,7 @@ func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed:
 	var show: bool = g.view3d and not putting and not holed and flyover_t < 0.0 and play.putt == null
 	grass.visible = false
 	if show and not moving and course != null:
-		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height)
+		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height, course.surface_at)
 	if not show:
 		golfer.visible = false
 		return

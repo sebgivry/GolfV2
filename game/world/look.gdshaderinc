@@ -1,18 +1,18 @@
 // L'allure du jeu, partagée par le sol, les arbres et l'eau : palette (en sRGB, comme on la choisit
 // à l'écran) et lumière (soleil de l'après-midi, ciel). Un seul réglage pour que tout s'accorde.
-// Le soleil vient de derrière le départ, à gauche, 30° au-dessus de l'horizon : c'est la direction
-// avec laquelle la carte « ombre » du parcours a été calculée (tools/longchamp/build_longchamp.py, SUN).
+// Le soleil vient de derrière le départ, à gauche, 24° au-dessus de l'horizon (ombres longues d'après-midi) : c'est la direction
+// avec laquelle la carte « ombre » du parcours a été calculée (tools/longchamp/make_shade.py, SUN).
 
-const vec3 SUN_DIR = vec3(-0.6659, 0.4994, -0.5549); // vers le soleil
-const vec3 SUN_COL = vec3(1.10, 1.02, 0.88);
+const vec3 SUN_DIR = vec3(-0.7018, 0.4067, -0.5848); // vers le soleil
+const vec3 SUN_COL = vec3(1.13, 1.02, 0.84); // soleil chaud d'après-midi (les ombres, éclairées par le ciel, restent bleutées)
 const float SHADOW_FLOOR = 0.04; // part du soleil qui passe encore sous les arbres
 
 // Verts naturels (gazon réel au soleil), pas fluo : moins saturés, un peu plus bleutés.
 const vec3 FAIRWAY_LIGHT = vec3(0.360, 0.515, 0.229);
 const vec3 FAIRWAY_DARK = vec3(0.306, 0.450, 0.197);
 const vec3 FIRST_CUT = vec3(0.270, 0.397, 0.184);
-const vec3 ROUGH = vec3(0.250, 0.373, 0.175);
-const vec3 DEEP_ROUGH = vec3(0.215, 0.325, 0.160);
+const vec3 ROUGH = vec3(0.275, 0.405, 0.190);
+const vec3 DEEP_ROUGH = vec3(0.255, 0.375, 0.178);
 const vec3 GREEN_LIGHT = vec3(0.401, 0.563, 0.256);
 const vec3 GREEN_DARK = vec3(0.360, 0.519, 0.233);
 const vec3 COLLAR = vec3(0.315, 0.471, 0.206);

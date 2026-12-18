@@ -215,7 +215,12 @@ void fragment() {
 	if (suv2.x > 0.0 && suv2.y > 0.0 && suv2.x < 1.0 && suv2.y < 1.0) {
 		sh = texture(shade_tex, suv2).rg; // déjà flou : le bilinéaire suffit
 	}
-	float sunlit = clamp((sh.r - 0.569) / 0.431, 0.0, 1.0); // la carte garde 57 % dans l'ombre : ici, ombre franche
+	float sunlit = clamp((sh.r - 0.46) / 0.54, 0.0, 1.0); // la carte garde 46 % dans l'ombre (make_shade.py) : ici, ombre franche
+	// Ombre des arbres découpée par le feuillage : la carte (floue, 1 pixel = plusieurs dizaines de cm)
+	// donne la part de soleil ; un motif de feuillage (taches de 0,5 à 2 m) la tranche en taches nettes,
+	// avec des trouées de soleil sous les couronnes. Bord franc, comme une vraie ombre d'arbre au soleil.
+	float leaf = texture(detail, p / 3.1 + 0.53).a * 0.6 + texture(detail, p / 1.3 + 0.17).a * 0.4;
+	sunlit = smoothstep(0.42, 0.58, sunlit + (leaf - 0.5) * 0.9 * (1.0 - abs(sunlit * 2.0 - 1.0) * 0.6));
 	vec3 n = normalize(wnrm);
 	// Dans le sable, la pente des faces est accentuée : une face à l'ombre, l'autre au soleil
 	n = normalize(mix(n, vec3(n.x * 2.6, n.y, n.z * 2.6), in_sand));
@@ -232,8 +237,8 @@ void fragment() {
 	// Un peu moins de ciel, un peu plus de soleil : les bosses et les pentes se lisent mieux
 	// Ciel plus faible, soleil plus fort : ombres franches (arbres, golfeur) et relief lisible
 	// Ombres d'un jour de soleil : le ciel éclaire encore bien l'ombre (environ 1/3 du plein soleil)
-	vec3 base = sky_light(n) * ao * 0.74 + SUN_COL * ndl * 1.22 * SHADOW_FLOOR;
-	sun_part = SUN_COL * ndl * 1.22 * (1.0 - SHADOW_FLOOR) * sunlit;
+	vec3 base = sky_light(n) * mix(0.8, 1.0, ao) * 0.92 + SUN_COL * ndl * 1.4 * SHADOW_FLOOR;
+	sun_part = SUN_COL * ndl * 1.4 * (1.0 - SHADOW_FLOOR) * sunlit;
 	ALBEDO = c;
 	EMISSION = c * base;
 	ROUGHNESS = 1.0;
