@@ -121,7 +121,7 @@ func _make_shadow() -> void:
 	sh.mesh = q
 	sh.material_override = m
 	sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	sh.position = Vector3(-0.3, 0.012, 0.0) # entre les pieds
+	sh.position = Vector3(0.0, 0.012, 0.0) # entre les pieds
 	add_child(sh)
 
 

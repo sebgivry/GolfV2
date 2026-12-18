@@ -1,7 +1,7 @@
 # Prépare le golfeur MPFB (MakeHuman, CC0) pour build_swing.py :
 # formes figées, aides et peau cachée retirées, os renommés comme Quaternius, export GLB.
 # python3 -I prep_mpfb.py -- humain.blend sortie.glb
-import bpy, sys
+import bpy, sys, os
 from mathutils import Vector
 a = sys.argv[sys.argv.index('--') + 1:]
 bpy.ops.wm.open_mainfile(filepath=a[0])
@@ -17,22 +17,25 @@ for o in [o for o in bpy.data.objects if o.type == 'MESH']:
             bpy.ops.object.modifier_apply(modifier=m.name)
     for g in list(o.vertex_groups):
         if g.name not in bones: o.vertex_groups.remove(g)
-REN = {'pelvis': 'Body', 'spine_01': 'Abdomen', 'spine_02': 'Torso', 'spine_03': 'Chest', 'neck_01': 'Neck', 'head': 'Head'}
-for s, S in (('l', 'L'), ('r', 'R')):
-    REN.update({f'clavicle_{s}': f'Shoulder.{S}', f'upperarm_{s}': f'UpperArm.{S}', f'lowerarm_{s}': f'LowerArm.{S}',
-                f'hand_{s}': f'Wrist.{S}', f'thigh_{s}': f'UpperLeg.{S}', f'calf_{s}': f'LowerLeg.{S}',
-                f'foot_{s}': f'Foot.{S}', f'ball_{s}': f'Toe.{S}'})
-    for f, F in (('index', 'Index'), ('middle', 'Middle'), ('ring', 'Ring'), ('pinky', 'Pinky'), ('thumb', 'Thumb')):
-        for k in (1, 2, 3): REN[f'{f}_0{k}_{s}'] = f'{F}{k}.{S}'
-for b in A.data.bones:
-    if b.name in REN: b.name = REN[b.name]
-bpy.context.view_layer.objects.active = A
-bpy.ops.object.mode_set(mode='EDIT')
-eb = A.data.edit_bones
-h = eb.new('Hips'); h.head = eb['Body'].head.copy(); h.tail = eb['Abdomen'].head.copy(); h.roll = eb['Body'].roll
-if (h.tail - h.head).length < 0.02: h.tail = h.head + Vector((0, 0, 0.08))
-h.parent = eb['Body']; eb['Abdomen'].parent = h; eb['Abdomen'].use_connect = False
-bpy.ops.object.mode_set(mode='OBJECT')
+MIXAMO = os.environ.get('GOLFEUR_RIG') == 'mixamo'  # squelette Mixamo : noms gardés tels quels
+NECK = 'mixamorig:Neck' if MIXAMO else 'Neck'
+if not MIXAMO:
+    REN = {'pelvis': 'Body', 'spine_01': 'Abdomen', 'spine_02': 'Torso', 'spine_03': 'Chest', 'neck_01': 'Neck', 'head': 'Head'}
+    for s, S in (('l', 'L'), ('r', 'R')):
+        REN.update({f'clavicle_{s}': f'Shoulder.{S}', f'upperarm_{s}': f'UpperArm.{S}', f'lowerarm_{s}': f'LowerArm.{S}',
+                    f'hand_{s}': f'Wrist.{S}', f'thigh_{s}': f'UpperLeg.{S}', f'calf_{s}': f'LowerLeg.{S}',
+                    f'foot_{s}': f'Foot.{S}', f'ball_{s}': f'Toe.{S}'})
+        for f, F in (('index', 'Index'), ('middle', 'Middle'), ('ring', 'Ring'), ('pinky', 'Pinky'), ('thumb', 'Thumb')):
+            for k in (1, 2, 3): REN[f'{f}_0{k}_{s}'] = f'{F}{k}.{S}'
+    for b in A.data.bones:
+        if b.name in REN: b.name = REN[b.name]
+    bpy.context.view_layer.objects.active = A
+    bpy.ops.object.mode_set(mode='EDIT')
+    eb = A.data.edit_bones
+    h = eb.new('Hips'); h.head = eb['Body'].head.copy(); h.tail = eb['Abdomen'].head.copy(); h.roll = eb['Body'].roll
+    if (h.tail - h.head).length < 0.02: h.tail = h.head + Vector((0, 0, 0.08))
+    h.parent = eb['Body']; eb['Abdomen'].parent = h; eb['Abdomen'].use_connect = False
+    bpy.ops.object.mode_set(mode='OBJECT')
 names = {'Human': 'Golfeur_Corps', 'Human.high-poly': 'Yeux', 'Human.eyebrow001': 'Sourcils',
          'Human.eyelashes01': 'Cils', 'Human.short02': 'Cheveux', 'Human.male_casualsuit04': 'Chandail',
          'Human.shoes01': 'Souliers'}
@@ -71,8 +74,8 @@ import bmesh
 mw = suit.matrix_world; mwi = mw.inverted()
 bm = bmesh.new(); bm.from_mesh(suit.data)
 uvl = bm.loops.layers.uv.active
-z_neck = (A.matrix_world @ A.data.bones['Neck'].head_local).z
-nc = A.matrix_world @ A.data.bones['Neck'].head_local
+z_neck = (A.matrix_world @ A.data.bones[NECK].head_local).z
+nc = A.matrix_world @ A.data.bones[NECK].head_local
 def front(v):  # 1 au milieu du devant, 0 sur les côtés et derrière
     w = mw @ v.co; d = Vector((w.x - nc.x, w.y - nc.y, 0))
     return max(0.0, -d.normalized().y) if d.length > 1e-6 else 0.0
@@ -109,3 +112,4 @@ for n in sh.node_tree.nodes:
         n.image = bpy.data.images.load(out); break
 for b in A.data.bones: print('BONE', b.name, tuple(round(x, 3) for x in b.head_local), b.parent and b.parent.name)
 bpy.ops.export_scene.gltf(filepath=a[1], export_format='GLB', export_yup=True)
+bpy.ops.wm.save_as_mainfile(filepath=a[1][:-4] + '.blend')

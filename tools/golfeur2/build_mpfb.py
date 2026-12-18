@@ -16,7 +16,7 @@ T=os.path.dirname(importlib.import_module("bl_ext.user_default.mpfb").__file__)+
 for sd in "lr":
     for t,w in (("upperarm-muscle-incr",0.7),("upperarm-shoulder-muscle-incr",0.55),("lowerarm-muscle-incr",0.75),("upperarm-fat-decr",0.3)):
         TS.load_target(bm,T+f"arms/{sd}-{t}.target.gz",weight=w)
-rig=HS.add_builtin_rig(bm,"game_engine")
+rig=HS.add_builtin_rig(bm,os.environ.get("GOLFEUR_RIG","game_engine"))
 def add(p,t,mt="GAMEENGINE"):
     try:
         o=HS.add_mhclo_asset(U+p,bm,asset_type=t,subdiv_levels=0,material_type=mt)

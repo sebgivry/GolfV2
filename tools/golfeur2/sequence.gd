@@ -6,7 +6,7 @@ var main: Node
 var frames := 0
 var out := "/tmp/sequence.png"
 var hole := 1
-var times := [0.0, 0.45, 0.86, 1.05, 1.167, 1.35, 1.98]
+var times := [0.0, 0.45, 0.83, 1.05, 1.2167, 1.4, 2.6]
 var shots: Array[Image] = []
 var ti := -1
 var wait := 0

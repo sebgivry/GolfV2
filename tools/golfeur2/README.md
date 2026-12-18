@@ -9,9 +9,27 @@ Le golfeur est **purement visuel** : la physique et les talents ne dépendent ja
 | Corps, peau, yeux, cheveux, vêtements, squelette | MakeHuman, généré avec MPFB 2 (`sources/makehuman/`) | CC0 1.0 (domaine public) |
 | 2e version (gardée dans l'historique Git) | « Universal Base Characters » de Quaternius | CC0 1.0 |
 | Ancienne base (1re version, gardée pour mémoire) | « Ultimate Modular Men/Women » de Quaternius (`sources/quaternius_*.glb`) | CC0 1.0 |
-| Élan | Base de capture de mouvement de Carnegie Mellon (CMU), sujet 64 (golf), essai 5, conversion BVH de B. Hahne (`sources/cmu_64_05_elan.bvh`) | Utilisation libre (voir `sources/LISEZMOI-CMU-BVH.txt`) |
+| Élan (depuis la version 144) | Animation « Golf Drive » de Mixamo (Adobe), téléchargée par Sébastien ; les FBX ne sont pas dans le dépôt (licence : utilisation libre dans le jeu, pas de redistribution des fichiers bruts). Ils sont dans les fichiers du projet. | Gratuite, sans redevance |
+| Ancien élan | Base de capture de mouvement de Carnegie Mellon (CMU), sujet 64 (golf), essai 5, conversion BVH de B. Hahne (`sources/cmu_64_05_elan.bvh`) | Utilisation libre (voir `sources/LISEZMOI-CMU-BVH.txt`) |
 
-## Fabrication (Blender en module Python : `pip install bpy`)
+## Fabrication avec Mixamo (actuelle)
+
+```
+GOLFEUR_RIG=mixamo python3 -I build_mpfb.py -- /tmp/hm.blend
+python3 polo_tex.py sources/makehuman/clothes/male_casualsuit04/male_casualsuit04_diffuse.png /tmp/mp/polo.png
+GOLFEUR_RIG=mixamo python3 -I prep_mpfb.py -- /tmp/hm.blend /tmp/golfeur_mx.glb      # écrit aussi /tmp/golfeur_mx.blend
+python3 -I retarget_mixamo.py -- /tmp/golfeur_mx.blend "Golf Drive (3).fbx" /tmp/elan.blend /tmp/elan.json
+python3 -I export.py -- /tmp/elan.blend ../../assets/golfeur/golfeur.glb
+cp /tmp/elan.json ../../assets/golfeur/golfeur_elan.json
+```
+
+`retarget_mixamo.py` met d'abord le golfeur dans la pose de repos de Mixamo (bras en T), puis copie l'orientation
+de chaque os image par image : le corps, les bras, les poignets et les doigts viennent tels quels de l'animation.
+Le bâton est tenu rigidement dans les poings (sa direction est fixée dans le repère des mains à l'adresse) ;
+les poings sont joints sur la poignée par une petite IK des bras, car les proportions du golfeur écartent un peu
+les mains. Départ, sommet et impact (tête du bâton au plus bas) sont trouvés automatiquement.
+
+## Fabrication (ancienne, élan CMU) (Blender en module Python : `pip install bpy`)
 
 Installer MPFB 2 dans Blender-module (`pip install bpy`) : copier `src/mpfb` de
 github.com/makehumancommunity/mpfb2 dans `~/.config/blender/<version>/extensions/user_default/`, puis copier
