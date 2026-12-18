@@ -24,6 +24,7 @@ Le golfeur est fabriqué par `tools/golfeur2/build_swing.py` (voir le `README.md
 
 | Fichiers | Source | Licence |
 |---|---|---|
+| `assets/ciel/ciel.jpg` (moitié haute du panorama, `tools/ciel/make_sky.py`) | Poly Haven : kloofendal_48d_partly_cloudy_puresky (Greg Zaal, Jarod Guest) | CC0 1.0 (domaine public) |
 | `assets/sol/photo_sol.png`, `assets/sol/photo_normales.png` (grain et relief seulement, fabriqués par `tools/sol/make_photo_ground.py`) | Poly Haven (<https://polyhaven.com>) : leafy_grass (Charlotte Baglioni), sparse_grass (Amal Kumar), sand_01 (Rob Tuytel) | CC0 1.0 (domaine public) |
 
 ## Feuillage des arbustes

@@ -151,7 +151,7 @@ void fragment() {
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
 	float st = stripes(across + 0.0, 9.0);
 	// Bandes de tonte un peu moins marquées (lumière rasante sur l'herbe couchée, pas deux peintures)
-	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * 0.36 + 0.5);
+	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * 0.26 + 0.5);
 	fair_c *= 1.0 + ph.r * 1.15 * near_f;
 	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
 	c = mix(c, fair_c, fair);
@@ -184,7 +184,7 @@ void fragment() {
 	c = mix(c, green_col, on_green);
 	// Variations douces de la couleur de l'herbe (loin : grandes taches)
 	float grass = 1.0 - inside(sand, 0.05);
-	c *= mix(1.0, 1.0 + (big - 0.5) * 0.4 + (big2 - 0.5) * 0.2, grass * (1.0 - on_green * 0.7));
+	c *= mix(1.0, 1.0 + (big - 0.5) * 0.65 + (big2 - 0.5) * 0.3, grass * (1.0 - on_green * 0.7));
 	float blades = ph2.r * 1.3 + ph2.g * 0.6;
 	c *= 1.0 + blades * close_f * grass * (1.0 - on_green * 0.6);
 	// Pointes plus jaunes, creux plus bleutés : l'herbe n'est jamais d'un seul vert
@@ -231,8 +231,9 @@ void fragment() {
 	float ao = sh.g;
 	// Un peu moins de ciel, un peu plus de soleil : les bosses et les pentes se lisent mieux
 	// Ciel plus faible, soleil plus fort : ombres franches (arbres, golfeur) et relief lisible
-	vec3 base = sky_light(n) * ao * 0.62 + SUN_COL * ndl * 1.5 * SHADOW_FLOOR;
-	sun_part = SUN_COL * ndl * 1.5 * (1.0 - SHADOW_FLOOR) * sunlit;
+	// Ombres d'un jour de soleil : le ciel éclaire encore bien l'ombre (environ 1/3 du plein soleil)
+	vec3 base = sky_light(n) * ao * 0.74 + SUN_COL * ndl * 1.22 * SHADOW_FLOOR;
+	sun_part = SUN_COL * ndl * 1.22 * (1.0 - SHADOW_FLOOR) * sunlit;
 	ALBEDO = c;
 	EMISSION = c * base;
 	ROUGHNESS = 1.0;

@@ -119,7 +119,7 @@ func _ready() -> void:
 func _make_environment() -> void:
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = preload("res://game/world/sky.gdshader")
-	sky_mat.set_shader_parameter("clouds", _detail)
+	sky_mat.set_shader_parameter("sky_tex", preload("res://assets/ciel/ciel.jpg"))
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
@@ -136,15 +136,18 @@ func _make_environment() -> void:
 	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	_env.tonemap_exposure = 1.0
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.1
-	_env.adjustment_saturation = 1.0
+	# Étalonnage « photo » : couleurs moins saturées (le vert fluo faisait jeu vidéo), un peu plus de
+	# contraste pour garder du relief
+	_env.adjustment_contrast = 1.14
+	_env.adjustment_saturation = 0.88
+	_env.adjustment_brightness = 1.0
 	# Perspective aérienne : le loin se fond dans le bleu pâle de l'horizon
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
-	_env.fog_light_color = Color("#c4dbee")
+	_env.fog_light_color = Color("#cfdbe6")
 	_env.fog_light_energy = 1.0
-	_env.fog_depth_begin = 90.0
-	_env.fog_depth_end = 1400.0
+	_env.fog_depth_begin = 45.0
+	_env.fog_depth_end = 900.0
 	_env.fog_depth_curve = 1.6
 	_env.fog_density = 0.75
 	_env.fog_sky_affect = 0.0
