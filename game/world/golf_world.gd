@@ -39,6 +39,8 @@ var _ponds: Array = [] ## polygones des étangs
 var ground: Terrain
 var _slope: Dictionary = {}
 var _detail: Texture2D = preload("res://assets/sol/detail.png")
+var _photo: Texture2D = preload("res://assets/sol/photo_sol.png")
+var _photo_n: Texture2D = preload("res://assets/sol/photo_normales.png")
 
 var ball: MeshInstance3D
 var ball_shadow: MeshInstance3D
@@ -95,6 +97,8 @@ func _ready() -> void:
 	add_child(_hole)
 	_terrain_mat.shader = preload("res://game/world/terrain.gdshader")
 	_terrain_mat.set_shader_parameter("detail", _detail)
+	_terrain_mat.set_shader_parameter("photo", _photo)
+	_terrain_mat.set_shader_parameter("photo_n", _photo_n)
 	_leaf_mat.shader = preload("res://game/world/foliage.gdshader")
 	_leaf_mat.set_shader_parameter("atlas", preload("res://assets/arbres/feuillage.png"))
 	_leaf_mat.set_shader_parameter("atlas_n", preload("res://assets/arbres/feuillage_n.png"))
