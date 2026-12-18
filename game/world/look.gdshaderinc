@@ -1,0 +1,49 @@
+// L'allure du jeu, partagée par le sol, les arbres et l'eau : palette (en sRGB, comme on la choisit
+// à l'écran) et lumière (soleil de l'après-midi, ciel). Un seul réglage pour que tout s'accorde.
+// Le soleil vient de derrière le départ, à gauche, 30° au-dessus de l'horizon : c'est la direction
+// avec laquelle la carte « ombre » du parcours a été calculée (tools/longchamp/build_longchamp.py, SUN).
+
+const vec3 SUN_DIR = vec3(-0.6659, 0.4994, -0.5549); // vers le soleil
+const vec3 SUN_COL = vec3(1.10, 1.02, 0.88);
+const float SHADOW_FLOOR = 0.04; // part du soleil qui passe encore sous les arbres
+
+const vec3 FAIRWAY_LIGHT = vec3(0.455, 0.690, 0.235);
+const vec3 FAIRWAY_DARK = vec3(0.318, 0.537, 0.157);
+const vec3 FIRST_CUT = vec3(0.290, 0.478, 0.149);
+const vec3 ROUGH = vec3(0.216, 0.384, 0.125);
+const vec3 DEEP_ROUGH = vec3(0.157, 0.290, 0.094);
+const vec3 GREEN_LIGHT = vec3(0.533, 0.776, 0.275);
+const vec3 GREEN_DARK = vec3(0.447, 0.698, 0.224);
+const vec3 COLLAR = vec3(0.373, 0.620, 0.192);
+const vec3 SAND = vec3(0.850, 0.790, 0.630);
+const vec3 MUD = vec3(0.180, 0.200, 0.130);
+
+vec3 srgb(vec3 c) {
+	return c * (c * (c * 0.305306011 + 0.682171111) + 0.012522878);
+}
+
+// Lumière du ciel selon l'orientation : bleutée d'en haut, verdâtre (herbe) d'en bas.
+vec3 sky_light(vec3 n) {
+	return mix(vec3(0.26, 0.29, 0.22), vec3(0.50, 0.56, 0.66), n.y * 0.5 + 0.5);
+}
+
+// B-spline cubique en 4 lectures bilinéaires : lisse (pas de cassure aux pixels de la carte).
+// Toujours dans l'image pleine résolution (textureLod 0) : une image réduite (mipmap) donnerait, en
+// regardant le sol en rasant, des bords en dents de scie. Le fondu d'un pixel (fwidth) suffit au loin.
+vec4 bspline(sampler2D t, vec2 uv, vec2 size) {
+	vec2 p = uv * size - 0.5;
+	vec2 i = floor(p);
+	vec2 f = p - i;
+	vec2 f2 = f * f;
+	vec2 f3 = f2 * f;
+	vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+	vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+	vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+	vec2 w3 = f3 / 6.0;
+	vec2 g0 = w0 + w1;
+	vec2 g1 = w2 + w3;
+	vec2 h0 = (i - 0.5 + w1 / g0) / size;
+	vec2 h1 = (i + 1.5 + w3 / g1) / size;
+	return g0.y * (g0.x * textureLod(t, h0, 0.0) + g1.x * textureLod(t, vec2(h1.x, h0.y), 0.0))
+		+ g1.y * (g0.x * textureLod(t, vec2(h0.x, h1.y), 0.0) + g1.x * textureLod(t, h1, 0.0));
+}

@@ -1,0 +1,253 @@
+class_name CourseMap
+extends RefCounted
+## Un vrai trou, lu dans data/<parcours>/ (fabriqué par tools/longchamp/build_longchamp.py).
+##
+## Repère du trou, comme Course : départ en (0, 0), y vers le centre du green, x de côté.
+## Les surfaces sont des distances signées (en m, négatives dedans) rangées dans une image :
+##   R = allée, V = sable, B = eau, A = autres greens. On les lit en bilinéaire : le shader
+##   (game/course.gdshader) lit LA MÊME image avec le même filtre, donc mêmes bords.
+## Comme Course, ce fichier n'affiche rien : il pourra tourner sur un serveur.
+
+enum Ch { FAIRWAY, SAND, WATER, OTHER_GREEN }
+
+const ROOT := "res://data/"
+
+static var _courses := {} ## nom -> données du fichier course.json
+
+var course_name := ""
+var hole := 1
+var par := 4
+var length := 300.0
+var yards := 0
+var data := {}
+## Carte des surfaces
+var map: Image
+var map_bytes := PackedByteArray()
+var mx0 := 0.0
+var my0 := 0.0
+var mres := 0.5
+var mnx := 0
+var mny := 0
+var mscale := 8.0
+## Relief (m), grille régulière
+var hx0 := 0.0
+var hy0 := 0.0
+var hstep := 10.0
+var hnx := 0
+var hny := 0
+var hs := PackedFloat64Array()
+## Limites du club (hors limites au-delà)
+var bounds := PackedVector2Array()
+var ponds: Array[PackedVector2Array] = []
+## Green : rectangle, contour et drapeau (coordonnées du green)
+var green_cx := 0.0
+var green_cy := 0.0
+var green_w := 20.0
+var green_h := 26.0
+var green_img: Image
+var green_res := 0.125
+var green_scale := 16.0
+var pin := Vector2.ZERO
+## Vraie altitude du green (LiDAR), relative à green_ref, grille de gres m sur le rectangle du green.
+## Vide : le relief du green est généré.
+var gs := PackedFloat64Array()
+var gres := 0.5
+var gnx := 0
+var gny := 0
+var green_ref := 0.0
+
+
+static func has_course(p_name: String) -> bool:
+	return FileAccess.file_exists(ROOT + p_name + "/course.json")
+
+
+static func course_data(p_name: String) -> Dictionary:
+	if not _courses.has(p_name):
+		var txt := FileAccess.get_file_as_string(ROOT + p_name + "/course.json")
+		var d = JSON.parse_string(txt)
+		_courses[p_name] = d if d is Dictionary else {}
+	return _courses[p_name]
+
+
+static func hole_count(p_name: String) -> int:
+	var d := course_data(p_name)
+	return d.get("trous", []).size()
+
+
+static func load_hole(p_name: String, n: int) -> CourseMap:
+	var d := course_data(p_name)
+	var holes: Array = d.get("trous", [])
+	if holes.is_empty():
+		return null
+	var m := CourseMap.new()
+	m.course_name = p_name
+	m._load(holes[posmod(n - 1, holes.size())])
+	return m
+
+
+static func image(path: String) -> Image:
+	var img := Image.new()
+	var err := img.load_png_from_buffer(FileAccess.get_file_as_bytes(path))
+	return img if err == OK else null
+
+
+func _load(h: Dictionary) -> void:
+	data = h
+	var dir := ROOT + course_name + "/"
+	hole = int(h.trou)
+	par = int(h.normale)
+	length = float(h.longueur)
+	yards = int(h.verges_blanc)
+	var c: Dictionary = h.carte
+	map = image(dir + c.image)
+	map_bytes = map.get_data()
+	mx0 = c.x0
+	my0 = c.y0
+	mres = c.res
+	mnx = int(c.nx)
+	mny = int(c.ny)
+	mscale = c.echelle
+	var r: Dictionary = h.relief
+	hx0 = r.x0
+	hy0 = r.y0
+	hstep = r.pas
+	hnx = int(r.nx)
+	hny = int(r.ny)
+	if r.has("image"):
+		# relief au cm : R = octet fort, V = octet faible, au-dessus de r.min
+		var b := image(dir + r.image).get_data()
+		var st := b.size() / (hnx * hny)
+		var lo: float = r.min
+		hs.resize(hnx * hny)
+		for i in hs.size():
+			hs[i] = lo + (b[i * st] * 256 + b[i * st + 1]) * 0.01
+	else:
+		hs = PackedFloat64Array(r.h)
+	for p in h.limites:
+		bounds.append(Vector2(p[0], p[1]))
+	for pond in h.eau:
+		var pv := PackedVector2Array()
+		for p in pond:
+			pv.append(Vector2(p[0], p[1]))
+		ponds.append(pv)
+	var g: Dictionary = h.green
+	green_cx = g.cx
+	green_cy = g.cy
+	green_w = g.w
+	green_h = g.h
+	green_res = g.res
+	green_scale = g.echelle
+	green_img = image(dir + g.image)
+	pin = Vector2(g.drapeau[0], g.drapeau[1])
+	if g.has("pente"):
+		var p: Dictionary = g.pente
+		gres = p.res
+		gnx = int(p.nx)
+		gny = int(p.ny)
+		green_ref = p.ref
+		var b := image(dir + p.image).get_data()
+		var st := b.size() / (gnx * gny)
+		gs.resize(gnx * gny)
+		for i in gs.size():
+			gs[i] = (b[i * st] * 256 + b[i * st + 1] - 32768) * 0.001
+
+
+## Distance signée (m) à la surface ch, lue en bilinéaire (comme le shader).
+func sdf(ch: int, x: float, y: float) -> float:
+	var u := (x - mx0) / mres - 0.5
+	var v := (y - my0) / mres - 0.5
+	if u < 0.0 or v < 0.0 or u > mnx - 1.0 or v > mny - 1.0:
+		return 16.0 if ch != Ch.WATER else 16.0
+	var i := int(u)
+	var j := int(v)
+	var fu := u - i
+	var fv := v - j
+	var i1 := mini(i + 1, mnx - 1)
+	var j1 := mini(j + 1, mny - 1)
+	var a := map_bytes[(j * mnx + i) * 4 + ch]
+	var b := map_bytes[(j * mnx + i1) * 4 + ch]
+	var c := map_bytes[(j1 * mnx + i) * 4 + ch]
+	var d := map_bytes[(j1 * mnx + i1) * 4 + ch]
+	var val := (a * (1.0 - fu) + b * fu) * (1.0 - fv) + (c * (1.0 - fu) + d * fu) * fv
+	return (val - 128.0) / mscale
+
+
+## Relief naturel (m), interpolé en douceur (Catmull-Rom) : pentes continues.
+func base_height(x: float, y: float) -> float:
+	var u := clampf((x - hx0) / hstep, 0.0, hnx - 1.001)
+	var v := clampf((y - hy0) / hstep, 0.0, hny - 1.001)
+	var i := int(u)
+	var j := int(v)
+	var fu := u - i
+	var fv := v - j
+	var rows := PackedFloat64Array()
+	rows.resize(4)
+	for k in 4:
+		var jj := clampi(j - 1 + k, 0, hny - 1)
+		var p := PackedFloat64Array()
+		p.resize(4)
+		for l in 4:
+			p[l] = hs[jj * hnx + clampi(i - 1 + l, 0, hnx - 1)]
+		rows[k] = _cr(p[0], p[1], p[2], p[3], fu)
+	return _cr(rows[0], rows[1], rows[2], rows[3], fv)
+
+
+## Vraie altitude du green (m, relative à green_ref) en coordonnées du green, et sa pente.
+## Catmull-Rom : pentes continues, donc la balle roule sans à-coups. Renvoie [h, dh/dx, dh/dy].
+func green_relief(gx: float, gy: float) -> PackedFloat64Array:
+	var u := clampf(gx / gres, 0.0, gnx - 1.001)
+	var v := clampf(gy / gres, 0.0, gny - 1.001)
+	var i := int(u)
+	var j := int(v)
+	var fu := u - i
+	var fv := v - j
+	var r := PackedFloat64Array()
+	r.resize(4)
+	var rd := PackedFloat64Array()
+	rd.resize(4)
+	for k in 4:
+		var o := clampi(j - 1 + k, 0, gny - 1) * gnx
+		var p0 := gs[o + clampi(i - 1, 0, gnx - 1)]
+		var p1 := gs[o + i]
+		var p2 := gs[o + mini(i + 1, gnx - 1)]
+		var p3 := gs[o + mini(i + 2, gnx - 1)]
+		r[k] = _cr(p0, p1, p2, p3, fu)
+		rd[k] = _crd(p0, p1, p2, p3, fu)
+	return PackedFloat64Array([_cr(r[0], r[1], r[2], r[3], fv),
+		_cr(rd[0], rd[1], rd[2], rd[3], fv) / gres, _crd(r[0], r[1], r[2], r[3], fv) / gres])
+
+
+## Dérivée de _cr selon t.
+static func _crd(p0: float, p1: float, p2: float, p3: float, t: float) -> float:
+	return 0.5 * (p2 - p0 + t * (2.0 * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) + 3.0 * t * (3.0 * (p1 - p2) + p3 - p0)))
+
+
+static func _cr(p0: float, p1: float, p2: float, p3: float, t: float) -> float:
+	return p1 + 0.5 * t * (p2 - p0 + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + t * (3.0 * (p1 - p2) + p3 - p0)))
+
+
+func in_bounds(x: float, y: float) -> bool:
+	return Geometry2D.is_point_in_polygon(Vector2(x, y), bounds)
+
+
+## Distance signée (m) au bord du green, en coordonnées du green (0..w, 0..h), en bilinéaire.
+func green_sdf(gx: float, gy: float) -> float:
+	var nx := green_img.get_width()
+	var ny := green_img.get_height()
+	var u := clampf(gx / green_res - 0.5, 0.0, nx - 1.001)
+	var v := clampf(gy / green_res - 0.5, 0.0, ny - 1.001)
+	var i := int(u)
+	var j := int(v)
+	var fu := u - i
+	var fv := v - j
+	var a := green_img.get_pixel(i, j).r8
+	var b := green_img.get_pixel(i + 1, j).r8
+	var c := green_img.get_pixel(i, j + 1).r8
+	var d := green_img.get_pixel(i + 1, j + 1).r8
+	var val := (a * (1.0 - fu) + b * fu) * (1.0 - fv) + (c * (1.0 - fu) + d * fu) * fv
+	return (val - 128.0) / green_scale
+
+
+## Arbres : [x, y, espèce 0..3, taille 0,75..1,25]
+func trees() -> Array:
+	return data.get("arbres", [])
