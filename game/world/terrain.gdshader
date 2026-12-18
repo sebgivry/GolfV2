@@ -24,7 +24,12 @@ uniform float collar_m = 1.08;
 uniform sampler2D shade_tex : filter_linear_mipmap, repeat_disable; // R soleil, V occlusion
 uniform vec2 shade_origin;
 uniform vec2 shade_size;
-uniform sampler2D detail : filter_linear_mipmap_anisotropic, repeat_enable; // R herbe fine, V rough, B sable, A taches
+uniform sampler2D detail : filter_linear_mipmap_anisotropic, repeat_enable; // A : grandes taches (variation de couleur)
+// Grain photo (scans Poly Haven, tools/sol/make_photo_ground.py), codé autour de 0,5 (= teinte de la palette) :
+// R gazon ras, V rough (brins), B sable, A touffes du rough. Normales : RG gazon ras, BA rough.
+uniform sampler2D photo : filter_linear_mipmap, repeat_enable;
+uniform sampler2D photo_n : filter_linear_mipmap, repeat_enable;
+uniform float photo_m = 2.0; // côté d'un scan au sol (m)
 uniform vec2 tee;
 uniform vec2 green_c;
 uniform vec2 hole_pos;
@@ -104,15 +109,17 @@ void fragment() {
 	if (guv.x > 0.0 && guv.y > 0.0 && guv.x < 1.0 && guv.y < 1.0) {
 		gd = (bspline(green_tex, guv, vec2(textureSize(green_tex, 0))).r * 255.0 - 128.0) / green_scale;
 	}
-	// Détails : herbe tondue, touffes, sable (près), taches (loin)
-	vec4 dn = texture(detail, p / 1.6);
+	// Grain photo : gazon, brins et touffes du rough, sable (rapport à la teinte de la palette, 0 = neutre).
+	// Au loin, les mipmaps ramènent le grain à 0 : seules les grandes taches restent.
+	vec4 ph = texture(photo, p / photo_m) * 2.0 - 1.0;
 	float big = texture(detail, p / 41.0).a;
 	float big2 = texture(detail, p / 7.3 + 0.37).a;
-	float near_f = 1.0 - smoothstep(25.0, 90.0, dist);
-	// Tout près (sous le golfeur, autour de la balle) : brins d'herbe fins, en deux échelles croisées
+	float near_f = 1.0 - smoothstep(35.0, 120.0, dist);
+	// Tout près (sous le golfeur, autour de la balle) : le même scan, tourné et plus fin, par-dessus
 	float close_f = 1.0 - smoothstep(3.0, 20.0, dist);
-	vec4 dn2 = texture(detail, p / 0.41 + 0.13);
-	vec4 dn3 = texture(detail, vec2(p.y, -p.x) / 0.23 + 0.71);
+	vec4 ph2 = texture(photo, vec2(p.y, -p.x) / (photo_m * 0.37) + 0.31) * 2.0 - 1.0;
+	// Relief du scan (normale), au soleil : brins, creux, mottes
+	vec4 pn = texture(photo_n, p / photo_m) * 2.0 - 1.0;
 
 	// ---- les surfaces, de la plus large à la plus fine
 	vec3 c = srgb(DEEP_ROUGH);
@@ -122,14 +129,19 @@ void fragment() {
 	vec2 dt = abs(p - tee);
 	float tee_box = max(dt.x - 16.0, max(-8.0 - p.y, p.y - 58.0));
 	float rd = min(min(fw - 13.0, dg - 30.0), tee_box);
-	float near_play = inside(rd, 0.1);
+	// Limite rough / gros rough : pas une copie parallèle du bord de l'allée. Elle ondule un peu (±0,5 m :
+	// la limite du jeu, core/course.gd, reste dessous en moyenne)
+	// et se défait en touffes sur quelques décimètres (fondu par la hauteur des touffes du scan).
+	rd += (big2 - 0.5) * 1.6 - ph.a * 0.9 - ph.g * 0.5;
+	float near_play = inside(rd, 0.22);
 	c = mix(c, srgb(ROUGH), near_play);
 	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.8, -rd)) * near_play;
-	float rough_tex = mix(1.0, (dn.g - 0.5) * 0.9 + 1.0, near_f * 0.9);
+	float rough_tex = 1.0 + (ph.g * 1.1 + ph.a * 0.8) * near_f;
 	c *= rough_tex;
 	// 1re coupe : bande un peu plus claire autour de l'allée
-	float cut1 = inside(fw - 1.7, 0.08);
-	vec3 cut_c = srgb(FIRST_CUT) * mix(1.0, (dn.r - 0.5) * 1.4 + 1.0, near_f);
+	// Lignes de tonte nettes (vraie tondeuse), mais pas tirées au cordeau : quelques brins dépassent
+	float cut1 = inside(fw - 1.7 + ph2.g * 0.05 * close_f, 0.08);
+	vec3 cut_c = srgb(FIRST_CUT) * (1.0 + (ph.r * 1.1 + ph.g * 0.5) * near_f);
 	// Bord de tonte : l'herbe plus haute juste à l'extérieur fait une ombre (limite bien lisible)
 	c *= 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.7, fw - 1.7)) * step(1.7, fw);
 	c = mix(c, cut_c, cut1);
@@ -138,21 +150,22 @@ void fragment() {
 	vec2 ax = normalize(axis_dir);
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
 	float st = stripes(across + 0.0, 9.0);
-	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * 0.5 + 0.5);
-	fair_c *= mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
+	// Bandes de tonte un peu moins marquées (lumière rasante sur l'herbe couchée, pas deux peintures)
+	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * 0.26 + 0.5);
+	fair_c *= 1.0 + ph.r * 1.15 * near_f;
 	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
 	c = mix(c, fair_c, fair);
 	// Départ : rectangle tondu ras, coins arrondis
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
 	float tee_in = inside(tee_d, 0.05);
-	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(across, 1.5) * 0.5 + 0.5) * mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
+	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(across, 1.5) * 0.4 + 0.5) * (1.0 + ph.r * 1.1 * near_f);
 	c = mix(c, tee_c, tee_in);
 	// Autres greens (autres trous) : comme un collet
-	c = mix(c, srgb(COLLAR) * mix(1.0, (dn.r - 0.5) + 1.0, near_f), inside(other, 0.05));
+	c = mix(c, srgb(COLLAR) * (1.0 + ph.r * near_f), inside(other, 0.05));
 	// Le green et son collet
 	float collar = inside(gd - collar_m, 0.04);
 	float on_green = inside(gd, 0.03);
-	vec3 col_c = srgb(COLLAR) * mix(1.0, (dn.r - 0.5) * 1.2 + 1.0, near_f);
+	vec3 col_c = srgb(COLLAR) * (1.0 + ph.r * 1.2 * near_f);
 	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.5, gd - collar_m)) * step(collar_m, gd);
 	c = mix(c, col_c, collar * (1.0 - on_green));
 	// Collet : tondu en couronne autour du green (fines bandes qui le suivent)
@@ -160,7 +173,7 @@ void fragment() {
 	c = mix(c, c * (1.0 + 0.05 * ring_s), collar * (1.0 - on_green));
 	float gs = stripes(dot(p - hole_pos, ax), 1.6);
 	vec3 green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), gs * 0.5 + 0.5);
-	green_col *= mix(1.0, (dn.r - 0.5) * 0.7 + 1.0, near_f);
+	green_col *= 1.0 + ph.r * 0.6 * near_f;
 	if (green_mode == 1) {
 		vec2 suv = (p - green_origin) / green_size;
 		float h = texture(slope_h, suv).r;
@@ -171,18 +184,23 @@ void fragment() {
 	c = mix(c, green_col, on_green);
 	// Variations douces de la couleur de l'herbe (loin : grandes taches)
 	float grass = 1.0 - inside(sand, 0.05);
-	c *= mix(1.0, 1.0 + (big - 0.5) * 0.4 + (big2 - 0.5) * 0.2, grass * (1.0 - on_green * 0.7));
-	float blades = (dn2.r - 0.5) * 1.5 + (dn3.g - 0.5) * 0.5;
+	c *= mix(1.0, 1.0 + (big - 0.5) * 0.65 + (big2 - 0.5) * 0.3, grass * (1.0 - on_green * 0.7));
+	float blades = ph2.r * 1.3 + ph2.g * 0.6;
 	c *= 1.0 + blades * close_f * grass * (1.0 - on_green * 0.6);
 	// Pointes plus jaunes, creux plus bleutés : l'herbe n'est jamais d'un seul vert
 	c *= mix(vec3(1.0), vec3(1.0 + blades * 0.25, 1.0, 1.0 - blades * 0.35), close_f * grass);
-	// Sable : la lèvre (herbe plus sombre au bord), puis le sable ratissé
+	// Sable : bord de la fosse irrégulier (l'herbe déborde en touffes de quelques cm), du sable
+	// projeté sur l'herbe juste autour, la lèvre (herbe plus sombre au bord), puis le sable ratissé
+	sand += ph.a * 0.35 + ph.g * 0.25;
+	// (en grains épars sur 30 cm, là où le scan montre de la terre entre les brins)
+	float splash = (1.0 - smoothstep(0.0, 0.3, sand)) * step(0.0, sand) * clamp(-ph.g * 6.0 - ph2.g * 3.0, 0.0, 1.0);
+	c = mix(c, srgb(SAND) * 0.85, splash * 0.5 * near_f);
 	float lip = (1.0 - smoothstep(0.0, 0.45, sand)) * step(0.0, sand);
 	c *= 1.0 - 0.25 * lip;
 	float in_sand = inside(sand, 0.04);
 	// Sous la lèvre, le sable est dans l'ombre de la bordure (côté soleil surtout) : la fosse a du creux
 	float under = 1.0 - smoothstep(0.0, 1.4, -sand);
-	vec3 sand_c = srgb(SAND) * mix(1.0, (dn.b - 0.5) * 1.6 + 1.0, near_f) * (1.0 - 0.28 * under * under);
+	vec3 sand_c = srgb(SAND) * (1.0 + ph.b * 1.0 * near_f) * (1.0 - 0.28 * under * under);
 	c = mix(c, sand_c, in_sand);
 	// Fond de l'eau : vase sombre (l'eau, transparente au bord, est un plan au-dessus)
 	// Berge : une lisière nette d'herbe sombre et mouillée le long de l'eau (on voit exactement où
@@ -197,16 +215,30 @@ void fragment() {
 	if (suv2.x > 0.0 && suv2.y > 0.0 && suv2.x < 1.0 && suv2.y < 1.0) {
 		sh = texture(shade_tex, suv2).rg; // déjà flou : le bilinéaire suffit
 	}
-	float sunlit = clamp((sh.r - 0.569) / 0.431, 0.0, 1.0); // la carte garde 57 % dans l'ombre : ici, ombre franche
+	float sunlit = clamp((sh.r - 0.46) / 0.54, 0.0, 1.0); // la carte garde 46 % dans l'ombre (make_shade.py) : ici, ombre franche
+	// Ombre des arbres découpée par le feuillage : la carte (floue, 1 pixel = plusieurs dizaines de cm)
+	// donne la part de soleil ; un motif de feuillage (taches de 0,5 à 2 m) la tranche en taches nettes,
+	// avec des trouées de soleil sous les couronnes. Bord franc, comme une vraie ombre d'arbre au soleil.
+	float leaf = texture(detail, p / 3.1 + 0.53).a * 0.6 + texture(detail, p / 1.3 + 0.17).a * 0.4;
+	sunlit = smoothstep(0.42, 0.58, sunlit + (leaf - 0.5) * 0.9 * (1.0 - abs(sunlit * 2.0 - 1.0) * 0.6));
 	vec3 n = normalize(wnrm);
 	// Dans le sable, la pente des faces est accentuée : une face à l'ombre, l'autre au soleil
 	n = normalize(mix(n, vec3(n.x * 2.6, n.y, n.z * 2.6), in_sand));
-	float ndl = max(dot(n, SUN_DIR), 0.0);
+	// Relief photo de l'herbe (gazon ras ou rough), de près seulement : les brins et les mottes
+	// accrochent le soleil. Plus doux sur le green, pour ne pas brouiller la lecture des pentes.
+	float rough_w = near_play * (1.0 - clamp(cut1 + collar + tee_in + inside(other, 0.05), 0.0, 1.0));
+	vec2 gxy = mix(pn.rg, pn.ba, rough_w);
+	float nk = (1.0 - smoothstep(12.0, 45.0, dist)) * grass * (1.0 - in_sand) * mix(1.0, 0.35, on_green);
+	vec3 nu = n + vec3(gxy.x, 0.0, -gxy.y) * 1.2 * nk;
+	n = normalize(nu);
+	// Soleil avec la normale non normalisée : en moyenne, le relief n'assombrit pas l'herbe
+	float ndl = max(dot(nu, SUN_DIR), 0.0);
 	float ao = sh.g;
 	// Un peu moins de ciel, un peu plus de soleil : les bosses et les pentes se lisent mieux
 	// Ciel plus faible, soleil plus fort : ombres franches (arbres, golfeur) et relief lisible
-	vec3 base = sky_light(n) * ao * 0.62 + SUN_COL * ndl * 1.5 * SHADOW_FLOOR;
-	sun_part = SUN_COL * ndl * 1.5 * (1.0 - SHADOW_FLOOR) * sunlit;
+	// Ombres d'un jour de soleil : le ciel éclaire encore bien l'ombre (environ 1/3 du plein soleil)
+	vec3 base = sky_light(n) * mix(0.8, 1.0, ao) * 0.92 + SUN_COL * ndl * 1.4 * SHADOW_FLOOR;
+	sun_part = SUN_COL * ndl * 1.4 * (1.0 - SHADOW_FLOOR) * sunlit;
 	ALBEDO = c;
 	EMISSION = c * base;
 	ROUGHNESS = 1.0;

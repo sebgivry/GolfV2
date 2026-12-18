@@ -39,6 +39,8 @@ var _ponds: Array = [] ## polygones des étangs
 var ground: Terrain
 var _slope: Dictionary = {}
 var _detail: Texture2D = preload("res://assets/sol/detail.png")
+var _photo: Texture2D = preload("res://assets/sol/photo_sol.png")
+var _photo_n: Texture2D = preload("res://assets/sol/photo_normales.png")
 
 var ball: MeshInstance3D
 var ball_shadow: MeshInstance3D
@@ -95,6 +97,8 @@ func _ready() -> void:
 	add_child(_hole)
 	_terrain_mat.shader = preload("res://game/world/terrain.gdshader")
 	_terrain_mat.set_shader_parameter("detail", _detail)
+	_terrain_mat.set_shader_parameter("photo", _photo)
+	_terrain_mat.set_shader_parameter("photo_n", _photo_n)
 	_leaf_mat.shader = preload("res://game/world/foliage.gdshader")
 	_leaf_mat.set_shader_parameter("atlas", preload("res://assets/arbres/feuillage.png"))
 	_leaf_mat.set_shader_parameter("atlas_n", preload("res://assets/arbres/feuillage_n.png"))
@@ -115,7 +119,7 @@ func _ready() -> void:
 func _make_environment() -> void:
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = preload("res://game/world/sky.gdshader")
-	sky_mat.set_shader_parameter("clouds", _detail)
+	sky_mat.set_shader_parameter("sky_tex", preload("res://assets/ciel/ciel.jpg"))
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
@@ -132,15 +136,18 @@ func _make_environment() -> void:
 	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	_env.tonemap_exposure = 1.0
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.1
-	_env.adjustment_saturation = 1.0
+	# Étalonnage « photo » : couleurs moins saturées (le vert fluo faisait jeu vidéo), un peu plus de
+	# contraste pour garder du relief
+	_env.adjustment_contrast = 1.14
+	_env.adjustment_saturation = 0.88
+	_env.adjustment_brightness = 1.0
 	# Perspective aérienne : le loin se fond dans le bleu pâle de l'horizon
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
-	_env.fog_light_color = Color("#c4dbee")
+	_env.fog_light_color = Color("#cfdbe6")
 	_env.fog_light_energy = 1.0
-	_env.fog_depth_begin = 90.0
-	_env.fog_depth_end = 1400.0
+	_env.fog_depth_begin = 45.0
+	_env.fog_depth_end = 900.0
 	_env.fog_depth_curve = 1.6
 	_env.fog_density = 0.75
 	_env.fog_sky_affect = 0.0
@@ -163,7 +170,7 @@ func _make_environment() -> void:
 	sun.shadow_blur = 1.4
 	sun.shadow_opacity = 1.0
 	add_child(sun)
-	sun.look_at_from_position(Vector3(-0.6659, 0.4994, -0.5549), Vector3.ZERO)
+	sun.look_at_from_position(Vector3(-0.7018, 0.4067, -0.5848), Vector3.ZERO)
 
 
 func _make_props() -> void:
@@ -274,6 +281,7 @@ func set_course(c: Course) -> void:
 		tp.call("shade_tex", ImageTexture.create_from_image(_with_mips(shade)))
 		tp.call("shade_origin", Vector2(sd.x0, sd.y0))
 		tp.call("shade_size", Vector2(sd.nx, sd.ny) * float(sd.res))
+		grass.set_shade(_terrain_mat.get_shader_parameter("shade_tex"), Vector2(sd.x0, sd.y0), Vector2(sd.nx, sd.ny) * float(sd.res))
 	tp.call("tee", Vector2(c.tee_x, c.tee_y))
 	tp.call("green_c", Vector2(c.green_cx, c.green_cy))
 	tp.call("hole_pos", Vector2(c.hole_x, c.hole_y))
@@ -566,7 +574,7 @@ func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed:
 	var show: bool = g.view3d and not putting and not holed and flyover_t < 0.0 and play.putt == null
 	grass.visible = false
 	if show and not moving and course != null:
-		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height)
+		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height, course.surface_at)
 	if not show:
 		golfer.visible = false
 		return
