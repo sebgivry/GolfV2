@@ -46,6 +46,15 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## Police des menus
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `assets/police/Barlow*.ttf` (Barlow et Barlow Condensed) | The Barlow Project Authors (<https://github.com/jpt/barlow>), via Google Fonts | SIL Open Font License 1.1 (`assets/police/OFL.txt`) |
+
+Les plans illustrés des trous (`assets/menu/trou_NN.jpg`) sont dessinés par `tools/menu/plans_trous.py` à partir
+des données du parcours (`data/longchamp/`, voir plus bas) : mêmes licences que ces données.
+
 ## Sons et musique
 
 Synthétisés par le jeu lui-même (`tools/make_audio.py`) : aucune ressource externe.

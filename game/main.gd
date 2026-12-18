@@ -214,7 +214,7 @@ func new_hole(s: int) -> void:
 	var id := _loading_id
 	var title: String = round_course.get("name", "Parcours")
 	var n := s - int(round_course.get("first_seed", s)) + 1
-	ui.show_loading(title, "Trou %d · chargement du terrain…" % n)
+	ui.show_loading(title, "Trou %d · chargement du terrain…" % n, _hole_facts(n))
 	await get_tree().process_frame
 	await get_tree().process_frame
 	if id != _loading_id:
@@ -763,7 +763,8 @@ func _notification(what: int) -> void:
 	# Bouton « retour » du téléphone : ouvre le menu (ou revient à l'accueil du menu)
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and menu != null:
 		if menu.visible:
-			menu.show_page("accueil")
+			if not menu.go_back() and menu.b_resume.visible:
+				_close_menu()
 		else:
 			open_menu()
 
@@ -1194,6 +1195,7 @@ func _update_hud() -> void:
 
 func _make_menu() -> void:
 	menu = MainMenu.new()
+	menu.records_source = rstats.load_records
 	add_child(menu)
 	menu.set_audio_labels(sound.music_on, sound.sfx_on)
 	menu.set_grass_label(grass_3d)
@@ -1228,9 +1230,9 @@ func _make_menu() -> void:
 		menu.set_fps_label(show_fps)
 		_save_settings())
 	menu.set_quality_label(ui.render_quality)
-	menu.b_quality.pressed.connect(func():
+	menu.quality_chosen.connect(func(q: int):
 		sound.play("click")
-		ui.render_quality = (ui.render_quality + 1) % GameUI.QUALITY_NAMES.size()
+		ui.render_quality = q
 		ui.apply_render_scale()
 		course_view.realtime_shadows = ui.render_quality == 1
 		course_view.apply_shadows()
@@ -1305,7 +1307,7 @@ func open_scorecard() -> void:
 	for i in pars.size():
 		var h: Dictionary = rstats.holes.get(i + 1, {})
 		rows.append({"n": i + 1, "par": pars[i], "strokes": int(scores.get(i + 1, -1)), "putts": int(h.get("putts", -1))})
-	ui.set_scorecard(rows, hole_no, RoundStats.stats_line(rstats.totals()))
+	ui.set_scorecard(rows, hole_no, RoundStats.stats_line(rstats.totals()), str(round_course.get("name", "")))
 	ui.open_sheet("pointage")
 
 
@@ -1318,7 +1320,8 @@ func open_menu() -> void:
 	if is_rolling():
 		return
 	ui.close_sheets()
-	menu.open(true, _menu_info())
+	menu.set_hole(_pause_info())
+	menu.open(true, _menu_info(), true)
 	ui.hud.visible = false
 
 
@@ -1404,6 +1407,26 @@ func _menu_info() -> String:
 	var diff := stat_strokes - stat_par
 	return "%s · trou %d · %s" % [round_course.get("name", ""), hole_no,
 		("score " + ("pair" if diff == 0 else "%+d" % diff)) if stat_holes > 0 else "coup %d" % ((play.strokes if play != null else 0) + 1)]
+
+
+## Numéro, normale et longueur (départs blancs) d'un trou du vrai parcours ({} pour un trou généré).
+func _hole_facts(n: int) -> Dictionary:
+	if round_course.get("kind", "") != "donnees":
+		return {}
+	var holes: Array = CourseMap.course_data(round_course.get("layout", "longchamp")).get("trous", [])
+	if n < 1 or n > holes.size():
+		return {}
+	return {"n": n, "par": int(holes[n - 1].get("normale", 4)), "yards": int(holes[n - 1].get("verges_blanc", 0))}
+
+
+## Le trou en cours, pour la pause du menu.
+func _pause_info() -> Dictionary:
+	var f := _hole_facts(hole_no)
+	var diff := stat_strokes - stat_par
+	return {"n": hole_no, "par": f.get("par", play.course.par if play != null and play.course != null else 4),
+		"yards": f.get("yards", 0), "course": round_course.get("name", ""),
+		"score": MenuStyle.diff_text(diff) if stat_holes > 0 else "—",
+		"stroke": (play.strokes if play != null else 0) + 1}
 
 
 ## Petite vibration (réglage « Vibrations »). ms : durée; amp : force de 0 à 1.

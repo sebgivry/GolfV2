@@ -94,11 +94,15 @@ var spin_ball: SpinBall
 var spin_label: Label
 var spin_presets: Array[Button] = []
 var score_grid: GridContainer
-var score_total: Label
+var score_head: Label ## parcours et score, sous le titre de la carte de pointage
+var score_totals: HBoxContainer ## tuiles : coups, score, putts
 var score_stats: Label ## allées, greens, putts de la ronde
 var summary_score: Label ## bilan de fin de ronde
 var summary_sub: Label
 var summary_record: Label
+var summary_strokes: Label
+var summary_bar: HBoxContainer ## répartition des scores (aigles, oiselets, normales, bogueys, doubles)
+var summary_legend: HFlowContainer
 var summary_grid: GridContainer
 var summary_card: Button
 
@@ -693,29 +697,60 @@ func _build_sheets() -> void:
 	help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sheet_close(e, "OK")
 
-	# --- Carte de pointage
+	# --- Carte de pointage : aller et retour, symboles de score, totaux
 	var s := _sheet("pointage", "Carte de pointage", "")
+	score_head = MenuStyle.label(s, "", 24, DIM, "demi")
+	score_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	score_grid = GridContainer.new()
-	score_grid.columns = 10
-	score_grid.add_theme_constant_override("h_separation", 4)
-	score_grid.add_theme_constant_override("v_separation", 4)
+	score_grid.columns = 11
+	score_grid.add_theme_constant_override("h_separation", 3)
+	score_grid.add_theme_constant_override("v_separation", 3)
 	s.add_child(score_grid)
-	score_total = _label(s, "", 30, INK)
-	score_total.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	score_stats = _label(s, "", 24, DIM)
+	score_totals = HBoxContainer.new()
+	score_totals.add_theme_constant_override("separation", 12)
+	s.add_child(score_totals)
+	score_stats = MenuStyle.label(s, "", 24, DIM, "demi")
 	score_stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	score_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_score_legend(s)
 	_sheet_close(s, "Fermer")
 
 	# --- Bilan de la ronde (après le 18e trou)
 	var r := _sheet("bilan", "Ronde terminée", "")
-	summary_score = _label(r, "", 76, ACCENT)
-	summary_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	summary_sub = _label(r, "", 30, INK)
+	summary_sub = MenuStyle.label(r, "", 26, DIM, "demi")
 	summary_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	summary_record = _label(r, "", 28, GOOD)
-	summary_record.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	summary_record.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var hero := HBoxContainer.new()
+	hero.alignment = BoxContainer.ALIGNMENT_CENTER
+	hero.add_theme_constant_override("separation", 30)
+	r.add_child(hero)
+	var ring := PanelContainer.new()
+	ring.custom_minimum_size = Vector2(210, 210)
+	ring.add_theme_stylebox_override("panel", MenuStyle.box(Color(0.03, 0.07, 0.17, 1), 105, ACCENT, 8, 0))
+	hero.add_child(ring)
+	var rv := VBoxContainer.new()
+	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	rv.add_theme_constant_override("separation", -14)
+	ring.add_child(rv)
+	summary_score = MenuStyle.title(rv, "", 96, ACCENT)
+	summary_score.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	summary_strokes = MenuStyle.label(rv, "", 24, INK, "gras")
+	summary_strokes.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var hv := VBoxContainer.new()
+	hv.alignment = BoxContainer.ALIGNMENT_CENTER
+	hv.add_theme_constant_override("separation", 10)
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero.add_child(hv)
+	summary_record = MenuStyle.chip(hv, "", ACCENT, BG)
+	summary_record.add_theme_font_size_override("font_size", 26)
+	summary_record.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	summary_bar = HBoxContainer.new()
+	summary_bar.add_theme_constant_override("separation", 3)
+	summary_bar.custom_minimum_size = Vector2(0, 30)
+	hv.add_child(summary_bar)
+	summary_legend = HFlowContainer.new()
+	summary_legend.add_theme_constant_override("h_separation", 16)
+	summary_legend.add_theme_constant_override("v_separation", 4)
+	hv.add_child(summary_legend)
 	summary_grid = GridContainer.new()
 	summary_grid.columns = 2
 	summary_grid.add_theme_constant_override("h_separation", 12)
@@ -723,8 +758,9 @@ func _build_sheets() -> void:
 	r.add_child(summary_grid)
 	summary_card = _button(r, "Voir la carte de pointage", true)
 	summary_card.theme_type_variation = "ChipButton"
-	summary_card.custom_minimum_size.y = 88
-	summary_card.add_theme_font_size_override("font_size", 28)
+	summary_card.custom_minimum_size.y = 92
+	summary_card.add_theme_font_override("font", MenuStyle.font("demi"))
+	summary_card.add_theme_font_size_override("font_size", 30)
 	_sheet_close(r, "Nouvelle ronde")
 
 
@@ -745,7 +781,7 @@ func _sheet(id: String, title: String, sub: String) -> VBoxContainer:
 	grip.custom_minimum_size = Vector2(90, 8)
 	grip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(grip)
-	var tl := _label(v, title, 40, INK)
+	var tl := MenuStyle.title(v, title.to_upper(), 58)
 	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if sub != "":
 		var sl := _label(v, sub, 23, DIM)
@@ -838,103 +874,212 @@ func set_style_row(i: int, shown: bool, selected: bool, allowed: bool, why: Stri
 
 ## La carte de pointage. rows : [{n, par, strokes (-1 = pas joué), putts (-1 = pas joué)}],
 ## current : trou en cours; stats : ligne des statistiques de la ronde (allées, greens, putts).
-func set_scorecard(rows: Array, current: int, stats := "") -> void:
+## course : nom du parcours (en tête de la carte).
+func set_scorecard(rows: Array, current: int, stats := "", course := "") -> void:
 	for ch in score_grid.get_children():
 		ch.queue_free()
 	var total := 0
 	var par_played := 0
+	var putts := 0
 	for half in 2:
 		var part := rows.slice(half * 9, half * 9 + 9)
 		if part.is_empty():
 			break
-		_score_cell("Trou", DIM, Color(0, 0, 0, 0), true)
+		var side := "ALLER" if half == 0 else "RETOUR"
+		var s_par := 0
+		var s_str := 0
+		var s_putt := 0
+		var played := 0
 		for r in part:
-			_score_cell(str(r.n), ACCENT if r.n == current else INK, Color(1, 1, 1, 0.08 if r.n != current else 0.2), false)
-		_score_cell("Norm.", DIM, Color(0, 0, 0, 0), true)
+			s_par += int(r.par)
+			if int(r.strokes) >= 0:
+				s_str += int(r.strokes)
+				played += 1
+			if int(r.get("putts", -1)) >= 0:
+				s_putt += int(r.putts)
+		# Rangée des numéros : bande foncée, trou en cours en doré
+		_score_cell("TROU", DIM, Color(0.02, 0.05, 0.13, 1), true)
+		for r in part:
+			var cur: bool = r.n == current
+			_score_cell(str(r.n), BG if cur else INK, ACCENT if cur else Color(0.02, 0.05, 0.13, 1), false, "gras")
+		_score_cell(side, DIM, Color(0.02, 0.05, 0.13, 1), true)
+		_score_cell("NORM.", DIM, Color(0, 0, 0, 0), true)
 		for r in part:
 			_score_cell(str(r.par), DIM, Color(0, 0, 0, 0), false)
-		_score_cell("Coups", DIM, Color(0, 0, 0, 0), true)
+		_score_cell(str(s_par), DIM, Color(1, 1, 1, 0.05), false, "gras")
+		_score_cell("SCORE", DIM, Color(0, 0, 0, 0), true)
 		for r in part:
-			if r.strokes < 0:
-				_score_cell("·", Color(1, 1, 1, 0.3), Color(0, 0, 0, 0), false)
-				continue
-			total += r.strokes
-			par_played += r.par
-			var d: int = r.strokes - r.par
-			var bgc := Color(0, 0, 0, 0)
-			if d <= -1:
-				bgc = Color("#e4483b")
-			elif d == 1:
-				bgc = Color("#2d7ff9")
-			elif d >= 2:
-				bgc = Color("#1d3f8a")
-			_score_cell(str(r.strokes), INK, bgc, false)
-		_score_cell("Putts", DIM, Color(0, 0, 0, 0), true)
+			var sc := ScoreMark.new()
+			sc.strokes = int(r.strokes)
+			sc.par = int(r.par)
+			sc.custom_minimum_size = Vector2(80, 74)
+			score_grid.add_child(sc)
+			if int(r.strokes) >= 0:
+				total += int(r.strokes)
+				par_played += int(r.par)
+		_score_cell(str(s_str) if played > 0 else "·", INK if played > 0 else Color(1, 1, 1, 0.3), Color(1, 1, 1, 0.05), false, "titre", 36)
+		_score_cell("PUTTS", DIM, Color(0, 0, 0, 0), true)
 		for r in part:
 			var p: int = r.get("putts", -1)
 			_score_cell("·" if p < 0 else str(p), Color(1, 1, 1, 0.3) if p < 0 else DIM, Color(0, 0, 0, 0), false)
+		_score_cell(str(s_putt) if s_putt > 0 else "·", DIM, Color(1, 1, 1, 0.05), false, "gras")
+		putts += s_putt
+		if half == 0:
+			for i in 11: # petit espace entre l'aller et le retour
+				var gap := Control.new()
+				gap.custom_minimum_size = Vector2(0, 8)
+				score_grid.add_child(gap)
 	score_stats.text = stats
 	score_stats.visible = stats != ""
-	if par_played == 0:
-		score_total.text = "Aucun trou terminé"
-	else:
-		var diff := total - par_played
-		score_total.text = "%d coups · %s" % [total, "Pair" if diff == 0 else "%+d" % diff]
+	score_head.text = course
+	score_head.visible = course != ""
+	for ch in score_totals.get_children():
+		ch.queue_free()
+	var diff := total - par_played
+	_total_tile("COUPS", str(total) if par_played > 0 else "—", INK)
+	_total_tile("SCORE", MenuStyle.diff_text(diff) if par_played > 0 else "—", MenuStyle.diff_color(diff) if diff != 0 else ACCENT)
+	_total_tile("PUTTS", str(putts) if putts > 0 else "—", INK)
+
+
+func _total_tile(caption: String, value: String, color: Color) -> void:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", MenuStyle.box(Color(1, 1, 1, 0.06), 22, Color(0, 0, 0, 0), 0, 10))
+	score_totals.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", -8)
+	p.add_child(v)
+	var l := MenuStyle.title(v, value, 60, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var c := MenuStyle.label(v, caption, 20, DIM, "gras")
+	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+## Légende des symboles de score, sous la carte.
+func _score_legend(parent: Control) -> void:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 22)
+	parent.add_child(row)
+	for e in [[-2, "Aigle"], [-1, "Oiselet"], [1, "Boguey"], [2, "Double+"]]:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 6)
+		row.add_child(h)
+		var m := ScoreMark.new()
+		m.par = 4
+		m.strokes = 4 + int(e[0])
+		m.blank = true
+		m.custom_minimum_size = Vector2(38, 38)
+		m.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(m)
+		MenuStyle.label(h, e[1], 22, DIM, "demi").vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 
 ## Le bilan de la ronde. t : RoundStats.totals(); record : texte du record (vide = rien).
 func set_round_summary(course: String, t: Dictionary, record: String) -> void:
 	var diff: int = int(t.strokes) - int(t.par)
-	summary_score.text = "Pair" if diff == 0 else "%+d" % diff
-	summary_sub.text = "%d coups · %s" % [t.strokes, course]
+	summary_score.text = MenuStyle.diff_text(diff)
+	summary_strokes.text = "%d COUPS" % int(t.strokes)
+	summary_sub.text = "%s · %d trous · normale %d" % [course, int(t.holes), int(t.par)]
 	summary_record.text = record
 	summary_record.visible = record != ""
+	# Répartition des scores : une barre de couleurs et sa légende
+	for ch in summary_bar.get_children():
+		ch.queue_free()
+	for ch in summary_legend.get_children():
+		ch.queue_free()
+	var parts := [["Aigles", int(t.eagles), MenuStyle.SCORE_COLORS[0]], ["Oiselets", int(t.birdies), MenuStyle.SCORE_COLORS[1]],
+		["Normales", int(t.pars), Color(1, 1, 1, 0.75)], ["Bogueys", int(t.bogeys), MenuStyle.SCORE_COLORS[3]],
+		["Doubles+", int(t.doubles), Color("#6f8fd8")]]
+	for e in parts:
+		if e[1] <= 0:
+			continue
+		var c := Panel.new()
+		c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		c.size_flags_stretch_ratio = float(e[1])
+		c.add_theme_stylebox_override("panel", MenuStyle.box(e[2], 8, Color(0, 0, 0, 0), 0, 0))
+		summary_bar.add_child(c)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 6)
+		summary_legend.add_child(h)
+		var dot := Panel.new()
+		dot.custom_minimum_size = Vector2(18, 18)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dot.add_theme_stylebox_override("panel", MenuStyle.box(e[2], 9, Color(0, 0, 0, 0), 0, 0))
+		h.add_child(dot)
+		MenuStyle.label(h, "%d %s" % [e[1], e[0].to_lower()], 22, INK, "demi")
 	for ch in summary_grid.get_children():
 		ch.queue_free()
 	var cells := []
 	if int(t.fairway_holes) > 0:
-		cells.append(["Allées touchées", "%d/%d" % [t.fairways, t.fairway_holes]])
-	cells.append(["Greens en régulation", "%d/%d" % [t.gir, t.holes]])
-	cells.append(["Putts", "%d (%s par trou)" % [t.putts, Fmt.comma("%.1f" % (float(t.putts) / maxf(1.0, float(t.holes))))]])
-	cells.append(["Pénalités", str(t.penalties)])
-	if int(t.eagles) > 0:
-		cells.append(["Aigles ou mieux", str(t.eagles)])
-	cells.append(["Oiselets", str(t.birdies)])
-	cells.append(["Normales", str(t.pars)])
-	cells.append(["Bogueys", str(t.bogeys)])
-	cells.append(["Doubles ou pire", str(t.doubles)])
-	if cells.size() % 2 == 1:
-		cells.append(["", ""])
+		cells.append(["ALLÉES TOUCHÉES", "%d/%d" % [t.fairways, t.fairway_holes], "%d %%" % roundi(100.0 * t.fairways / maxf(1.0, t.fairway_holes))])
+	cells.append(["GREENS EN RÉGULATION", "%d/%d" % [t.gir, t.holes], "%d %%" % roundi(100.0 * t.gir / maxf(1.0, t.holes))])
+	cells.append(["PUTTS", str(t.putts), "%s par trou" % Fmt.comma("%.1f" % (float(t.putts) / maxf(1.0, float(t.holes))))])
+	cells.append(["PÉNALITÉS", str(t.penalties), ""])
 	for c in cells:
 		var p := PanelContainer.new()
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var sb := _box(Color(1, 1, 1, 0.06 if c[0] != "" else 0.0), Color(1, 1, 1, 0.0), 18, 0)
-		sb.content_margin_left = 22
-		sb.content_margin_right = 22
-		sb.content_margin_top = 12
-		sb.content_margin_bottom = 12
-		p.add_theme_stylebox_override("panel", sb)
+		p.add_theme_stylebox_override("panel", MenuStyle.box(Color(1, 1, 1, 0.06), 22, Color(0, 0, 0, 0), 0, 18))
 		summary_grid.add_child(p)
 		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 0)
+		v.add_theme_constant_override("separation", -4)
 		p.add_child(v)
-		_label(v, c[1], 36, INK)
-		_label(v, c[0], 22, DIM)
+		MenuStyle.label(v, c[0], 20, DIM, "gras")
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		v.add_child(h)
+		MenuStyle.title(h, c[1], 58)
+		if c[2] != "":
+			var d := MenuStyle.label(h, c[2], 22, DIM, "demi")
+			d.size_flags_vertical = Control.SIZE_SHRINK_END
+			d.custom_minimum_size.y = 52
 
 
-func _score_cell(text: String, fg: Color, bgc: Color, head: bool) -> void:
-	var l := Label.new()
-	l.text = text
+func _score_cell(text: String, fg: Color, bgc: Color, head: bool, kind := "demi", size_px := 0) -> void:
+	var l := MenuStyle.label(score_grid, text, size_px if size_px > 0 else (19 if head else 28), fg, "gras" if head else kind)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	l.custom_minimum_size = Vector2(108 if head else 82, 62)
-	l.add_theme_font_size_override("font_size", 22 if head else 27)
-	l.add_theme_color_override("font_color", fg)
+	l.custom_minimum_size = Vector2(104 if head else 80, 58)
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = bgc
-	sb.set_corner_radius_all(31 if not head and bgc.a > 0.5 else 10)
+	sb.set_corner_radius_all(10)
 	l.add_theme_stylebox_override("normal", sb)
-	score_grid.add_child(l)
+
+
+## Case de score : le nombre de coups dans le symbole des cartes de pointage (aigle : double cercle,
+## oiselet : cercle, boguey : carré, double boguey ou pire : double carré). blank : symbole seul.
+class ScoreMark extends Control:
+	var strokes := -1
+	var par := 4
+	var blank := false
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := minf(size.x, size.y) * 0.4
+		if strokes < 0:
+			_text("·", Color(1, 1, 1, 0.3))
+			return
+		var d := strokes - par
+		var w := maxf(2.0, r * 0.12)
+		if strokes == 1 or d <= -2:
+			draw_circle(c, r, MenuStyle.SCORE_COLORS[0])
+			draw_arc(c, r * 0.78, 0, TAU, 32, Color(0.04, 0.08, 0.2, 0.9), w)
+		elif d == -1:
+			draw_circle(c, r, MenuStyle.SCORE_COLORS[1])
+		elif d == 1:
+			draw_rect(Rect2(c - Vector2(r, r) * 0.92, Vector2(r, r) * 1.84), MenuStyle.SCORE_COLORS[3])
+		elif d >= 2:
+			draw_rect(Rect2(c - Vector2(r, r) * 0.95, Vector2(r, r) * 1.9), MenuStyle.SCORE_COLORS[4])
+			draw_rect(Rect2(c - Vector2(r, r) * 0.7, Vector2(r, r) * 1.4), Color(1, 1, 1, 0.85), false, w)
+		if not blank:
+			_text(str(strokes), Color.WHITE)
+
+	func _text(t: String, col: Color) -> void:
+		var f := MenuStyle.font("titre")
+		var fs := int(minf(size.x, size.y) * 0.5)
+		var ts := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+		draw_string(f, Vector2((size.x - ts.x) * 0.5, (size.y + f.get_ascent(fs) - f.get_descent(fs)) * 0.5), t,
+			HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 # ---------------------------------------------------------------- chaque image
@@ -1035,43 +1180,79 @@ func set_lie(surface: int, ratio: float, slope: String, touchy: bool) -> void:
 var _loading: Control
 var _loading_title: Label
 var _loading_sub: Label
+var _loading_img: Panel
+var _loading_hole: Label
+var _loading_bar: Panel
+var _loading_tw: Tween
 
 
-func show_loading(title: String, sub: String) -> void:
+## Écran de chargement d'un trou : le logo, le plan illustré du trou, son numéro, sa normale et sa
+## longueur, et une barre qui défile. hole : {n, par, yards} (vide : sans plan du trou).
+func show_loading(title: String, sub: String, hole := {}) -> void:
 	if _loading == null:
 		_loading = PanelContainer.new()
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = BG
+		sb.bg_color = MenuStyle.NIGHT
 		_loading.add_theme_stylebox_override("panel", sb)
 		_loading.mouse_filter = Control.MOUSE_FILTER_STOP
 		_loading.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		_loading.z_index = 100
 		add_child(_loading)
-		var c := CenterContainer.new()
-		_loading.add_child(c)
+		var m := MarginContainer.new()
+		for side in ["left", "right"]:
+			m.add_theme_constant_override("margin_" + side, 60)
+		m.add_theme_constant_override("margin_top", 120)
+		m.add_theme_constant_override("margin_bottom", 140)
+		_loading.add_child(m)
 		var v := VBoxContainer.new()
 		v.add_theme_constant_override("separation", 18)
-		c.add_child(v)
-		var flag := Label.new()
-		flag.text = "⛳"
-		flag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		flag.add_theme_font_size_override("font_size", 96)
-		v.add_child(flag)
-		_loading_title = Label.new()
+		m.add_child(v)
+		var logo := HBoxContainer.new()
+		logo.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_child(logo)
+		MenuStyle.title(logo, "GOLF", 110)
+		MenuStyle.title(logo, "PRO", 110, ACCENT)
+		var sp := Control.new()
+		sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		v.add_child(sp)
+		_loading_img = MenuStyle.rounded_image(null, null, Vector2(420, 700), 34)
+		_loading_img.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(_loading_img)
+		_loading_hole = MenuStyle.title(v, "", 110)
+		_loading_hole.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_loading_title = MenuStyle.label(v, "", 34, ACCENT, "gras")
 		_loading_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_loading_title.add_theme_font_size_override("font_size", 46)
-		_loading_title.add_theme_color_override("font_color", ACCENT)
-		v.add_child(_loading_title)
-		_loading_sub = Label.new()
+		var sp2 := Control.new()
+		sp2.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		v.add_child(sp2)
+		# Barre qui défile (la durée du chargement n'est pas connue)
+		var track := Panel.new()
+		track.custom_minimum_size = Vector2(520, 12)
+		track.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		track.clip_children = CanvasItem.CLIP_CHILDREN_AND_DRAW
+		track.add_theme_stylebox_override("panel", MenuStyle.box(Color(1, 1, 1, 0.12), 6))
+		v.add_child(track)
+		_loading_bar = Panel.new()
+		_loading_bar.size = Vector2(170, 12)
+		_loading_bar.add_theme_stylebox_override("panel", MenuStyle.box(ACCENT, 6))
+		track.add_child(_loading_bar)
+		_loading_sub = MenuStyle.label(v, "", 28, DIM, "demi")
 		_loading_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_loading_sub.add_theme_font_size_override("font_size", 28)
-		_loading_sub.add_theme_color_override("font_color", DIM)
-		v.add_child(_loading_sub)
-	_loading_title.text = title
-	_loading_sub.text = sub
+	var n := int(hole.get("n", 0))
+	var tex := MenuStyle.hole_plan(n) if n > 0 else null
+	(_loading_img.get_node("Image") as TextureRect).texture = tex
+	_loading_img.visible = tex != null
+	_loading_hole.text = "TROU %d" % n if n > 0 else ""
+	_loading_hole.visible = n > 0
+	_loading_title.text = title.to_upper() if n <= 0 else "%s · NORMALE %d · %d V" % [title.to_upper(), int(hole.get("par", 4)), int(hole.get("yards", 0))]
+	_loading_sub.text = sub if n <= 0 else "Chargement du terrain…"
 	_loading.modulate.a = 1.0
 	_loading.visible = true
 	move_child(_loading, get_child_count() - 1)
+	if _loading_tw != null:
+		_loading_tw.kill()
+	_loading_tw = create_tween().set_loops()
+	_loading_tw.tween_property(_loading_bar, "position:x", 520.0, 0.9).from(-170.0)
 
 
 func hide_loading() -> void:
@@ -1079,7 +1260,10 @@ func hide_loading() -> void:
 		return
 	var tw := create_tween()
 	tw.tween_property(_loading, "modulate:a", 0.0, 0.35)
-	tw.tween_callback(func(): _loading.visible = false)
+	tw.tween_callback(func():
+		_loading.visible = false
+		if _loading_tw != null:
+			_loading_tw.kill())
 
 
 ## Résultat du coup pour la carte (vide = rien).
