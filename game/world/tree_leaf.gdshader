@@ -46,7 +46,10 @@ void fragment() {
 		discard;
 	}
 	vec4 col = texture(atlas, UV);
-	float lod = textureQueryLod(atlas, UV * vec2(textureSize(atlas, 0))).y;
+	// Comme textureQueryLod(atlas, UV * taille).y, mais aussi permis par le rendu Compatibilité (OpenGL)
+	// des téléphones sans Vulkan.
+	vec2 lod_t = UV * vec2(textureSize(atlas, 0)) * vec2(textureSize(atlas, 0));
+	float lod = 0.5 * log2(max(dot(dFdx(lod_t), dFdx(lod_t)), dot(dFdy(lod_t), dFdy(lod_t))));
 	col.a = clamp(col.a * (1.0 + max(lod - 1.0, 0.0) * 0.3), 0.0, 1.0);
 	vec3 nt = texture(atlas_n, UV).xyz * 2.0 - 1.0;
 	vec3 n0 = normalize(w_n);

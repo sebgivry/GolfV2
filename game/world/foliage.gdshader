@@ -63,7 +63,10 @@ void fragment() {
 	}
 	vec4 col = texture(atlas, UV);
 	// Au loin, les petites images (mipmaps) perdent leur bord : on le redonne
-	float lod = textureQueryLod(atlas, UV * vec2(textureSize(atlas, 0))).y;
+	// Comme textureQueryLod(atlas, UV * taille).y, mais aussi permis par le rendu Compatibilité (OpenGL)
+	// des téléphones sans Vulkan.
+	vec2 lod_t = UV * vec2(textureSize(atlas, 0)) * vec2(textureSize(atlas, 0));
+	float lod = 0.5 * log2(max(dot(dFdx(lod_t), dFdx(lod_t)), dot(dFdy(lod_t), dFdy(lod_t))));
 	col.a = clamp(col.a * (1.0 + max(lod - 1.0, 0.0) * 0.35), 0.0, 1.0);
 	vec3 nt = texture(atlas_n, UV).xyz * 2.0 - 1.0;
 	nt.xy = vec2(nt.x * rot_cs.x - nt.y * rot_cs.y, nt.x * rot_cs.y + nt.y * rot_cs.x);
