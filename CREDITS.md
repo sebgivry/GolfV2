@@ -80,3 +80,10 @@ Synthétisés par le jeu lui-même (`tools/make_audio.py`) : aucune ressource ex
   leur creux dans le LiDAR quand les deux concordent.
 - Aucune image satellite (Google Maps ou autre) n'a été utilisée.
 - Avant de publier le jeu avec le nom du club, il faut l'accord du Golf et Académie Longchamp.
+
+## Sol des trous finis dans Blender
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `assets/parcours/trou_NN/sol.png` (grain et nuances du sol, cuits par `tools/blender/cuire_trou.py`) | Textures Poly Haven (<https://polyhaven.com>) : leafy_grass, sparse_grass, forest_leaves_02, coast_sand_01, forrest_ground_01 | CC0 1.0 (domaine public) |
+| `assets/sol/gazon.png` (gazon de près) | Original : brins modelés et rendus dans Blender par `tools/blender/gazon.py` | |

@@ -9,3 +9,4 @@ export_credentials.cfg
 !signature/debug.keystore
 *.blend1
 __pycache__/
+tools/blender/textures/

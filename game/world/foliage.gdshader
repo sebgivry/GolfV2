@@ -33,7 +33,10 @@ void vertex() {
 	// À mi-distance, une couronne garde moins de bouquets, un peu plus grands (la silhouette reste,
 	// le téléphone dessine nettement moins de feuillage)
 	float thin = smoothstep(100.0, 175.0, length(cc)) * 0.4;
-	bool dropped = fract(INSTANCE_CUSTOM.w * 13.37 + 0.31) < thin;
+	// Chaque bouquet a sa distance de retrait, et s'efface en pointillé sur ~15 m autour d'elle (avant,
+	// il disparaissait d'un coup : des bouquets « sautaient » sans arrêt quand la caméra avançait)
+	float drop_r = fract(INSTANCE_CUSTOM.w * 13.37 + 0.31);
+	float drop_f = clamp((thin - drop_r) / 0.06, 0.0, 1.0);
 	vec2 q = VERTEX.xy;
 	q = vec2(q.x * rot_cs.x - q.y * rot_cs.y, q.x * rot_cs.y + q.y * rot_cs.x) * s * (1.0 + thin * 0.45);
 	float cr = max(length(INSTANCE_CUSTOM.xyz), s * 0.5);
@@ -44,10 +47,11 @@ void vertex() {
 	float shrub = step(15.5, tile);
 	tile -= 16.0 * shrub;
 	lod_f = smoothstep(lod0, lod1, length(cc) + shrub * 20.0);
+	lod_f = max(lod_f, drop_f * (1.0 - shrub));
 	// Bouquet caché derrière le volume plein de la couronne : on ne le dessine pas
 	vec3 off_v = c - cc;
 	bool behind = shrub < 0.5 && dot(off_v, -cc) < -0.45 * length(off_v) * length(cc);
-	if (lod_f >= 1.0 || behind || (dropped && shrub < 0.5)) {
+	if (lod_f >= 1.0 || behind) {
 		VERTEX = vec3(0.0, 0.0, 1.0e6); // hors de la vue : rien à dessiner
 	}
 	vec2 cell = vec2(mod(tile, tiles), floor(tile / tiles));

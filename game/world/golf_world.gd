@@ -98,6 +98,7 @@ func _ready() -> void:
 	add_child(_hole)
 	_terrain_mat.shader = preload("res://game/world/terrain.gdshader")
 	_terrain_mat.set_shader_parameter("detail", _detail)
+	_terrain_mat.set_shader_parameter("gazon", preload("res://assets/sol/gazon.png"))
 	_leaf_mat.shader = preload("res://game/world/foliage.gdshader")
 	_leaf_mat.set_shader_parameter("atlas", preload("res://assets/arbres/feuillage.png"))
 	_leaf_mat.set_shader_parameter("atlas_n", preload("res://assets/arbres/feuillage_n.png"))
@@ -283,6 +284,7 @@ func set_course(c: Course) -> void:
 		tp.call("shade_tex", ImageTexture.create_from_image(_with_mips(shade)))
 		tp.call("shade_origin", Vector2(sd.x0, sd.y0))
 		tp.call("shade_size", Vector2(sd.nx, sd.ny) * float(sd.res))
+	_set_baked(c, tp)
 	tp.call("tee", Vector2(c.tee_x, c.tee_y))
 	tp.call("green_c", Vector2(c.green_cx, c.green_cy))
 	tp.call("hole_pos", Vector2(c.hole_x, c.hole_y))
@@ -312,6 +314,29 @@ func set_course(c: Course) -> void:
 	_cup_cam = false
 	flyover_t = 0.0
 	_arrow_key = Vector4(INF, 0, 0, 0)
+
+
+## Finition Blender du trou (assets/parcours/trou_NN/, faite par tools/blender/cuire_trou.py) : sol
+## en textures photo et lumière précalculée. Sans elle, le sol est entièrement peint par le shader.
+func _set_baked(c: Course, tp: Callable) -> void:
+	var dir := "res://assets/parcours/trou_%02d/" % c.hole_number # Longchamp, seul parcours réel
+	var meta_path := dir + "cuisson.json"
+	if c.map == null or not FileAccess.file_exists(meta_path) or not ResourceLoader.exists(dir + "sol.png"):
+		tp.call("use_baked", false)
+		for k in ["bande_k", "saturation", "gazon_echelle"]:
+			tp.call(k, 1.0)
+		tp.call("gazon_force", 0.85)
+		return
+	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
+	tp.call("baked_tint", load(dir + "sol.png"))
+	tp.call("baked_light", load(dir + "lumiere.png"))
+	tp.call("baked_origin", Vector2(meta.x0, meta.y0))
+	tp.call("baked_size", Vector2(meta.w, meta.h))
+	tp.call("use_baked", true)
+	var look: Dictionary = meta.get("rendu", {})
+	for k in ["bande_k", "saturation", "gazon_force", "gazon_echelle"]:
+		if look.has(k):
+			tp.call(k, float(look[k]))
 
 
 ## Cartes de distance en demi-flottants : le filtre bilinéaire d'une image 8 bits rend souvent un

@@ -36,6 +36,23 @@ uniform sampler2D slope_h : filter_linear, repeat_disable;
 uniform sampler2D slope_shade : filter_linear, repeat_disable;
 uniform float n0 = 0.0;
 uniform float nb = 1.0;
+// Finition Blender du trou (tools/blender/cuire_trou.py), si le trou en a une :
+//  - baked_tint (25 cm) : ce que les textures photo ajoutent aux couleurs peintes ici (grain, taches,
+//    sous-bois, usure), en rapport x 0,5. Les bords et les bandes de tonte restent peints ici : nets de près;
+//  - baked_light (25 cm), précalculé par Cycles : R part du soleil, V part du ciel.
+// Gazon de près, modelé brin par brin et rendu dans Blender (tools/blender/gazon.py) : R allée et
+// départs (tuile de 0,6 m), V rough (1,2 m), B green (0,4 m), A gros rough (2 m). 0,5 = neutre.
+uniform sampler2D gazon : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float gazon_force = 0.85;
+uniform float gazon_echelle = 1.0; // > 1 : touffes plus grosses, lisibles de plus loin
+// Rendu du trou fini dans Blender (réglé par trou dans assets/parcours/trou_NN/cuisson.json)
+uniform float bande_k = 1.0; // force des bandes de tonte (allée, départ)
+uniform float saturation = 1.0;
+uniform bool use_baked = false;
+uniform sampler2D baked_tint : filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2D baked_light : filter_linear_mipmap, repeat_disable;
+uniform vec2 baked_origin;
+uniform vec2 baked_size = vec2(1.0);
 
 varying vec3 wpos;
 varying vec3 wnrm;
@@ -137,7 +154,7 @@ void fragment() {
 	float fair = inside(fw, 0.06);
 	vec2 ax = normalize(axis_dir);
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
-	float st = stripes(across + 0.0, 9.0);
+	float st = stripes(across + 0.0, 9.0) * bande_k;
 	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * 0.5 + 0.5);
 	fair_c *= mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
 	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
@@ -145,7 +162,7 @@ void fragment() {
 	// Départ : rectangle tondu ras, coins arrondis
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
 	float tee_in = inside(tee_d, 0.05);
-	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(across, 1.5) * 0.5 + 0.5) * mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
+	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(across, 1.5) * bande_k * 0.5 + 0.5) * mix(1.0, (dn.r - 0.5) * 1.1 + 1.0, near_f);
 	c = mix(c, tee_c, tee_in);
 	// Autres greens (autres trous) : comme un collet
 	c = mix(c, srgb(COLLAR) * mix(1.0, (dn.r - 0.5) + 1.0, near_f), inside(other, 0.05));
@@ -191,6 +208,27 @@ void fragment() {
 	c = mix(c, c * vec3(0.55, 0.58, 0.48), bank);
 	c = mix(c, srgb(MUD), inside(water, 0.03));
 
+	// Le grain du gazon de près (s'efface au loin : les mipmaps le ramènent à 0,5)
+	float gz_near = (1.0 - smoothstep(10.0, 60.0, dist)) * gazon_force;
+	if (gz_near > 0.0) {
+		vec2 gp = p / gazon_echelle;
+		float gd_r = texture(gazon, gp / 2.0).a;
+		gd_r = mix(gd_r, texture(gazon, gp / 1.2).g, near_play);
+		float mown = max(max(cut1, tee_in), collar * (1.0 - on_green));
+		gd_r = mix(gd_r, texture(gazon, gp / 0.6).r, mown);
+		gd_r = mix(gd_r, texture(gazon, gp / 0.4).b, on_green);
+		c *= mix(1.0, gd_r * 2.0, gz_near * grass);
+	}
+	// Finition Blender : fondu sur 2 m au bord de la carte cuite (pas de couture)
+	vec2 buv = (p - baked_origin) / baked_size;
+	float bk_edge = min(min(buv.x, 1.0 - buv.x) * baked_size.x, min(buv.y, 1.0 - buv.y) * baked_size.y);
+	float bk = use_baked ? smoothstep(0.0, 2.0, bk_edge) : 0.0;
+	if (bk > 0.0) {
+		c *= mix(vec3(1.0), texture(baked_tint, buv).rgb * 2.0, bk * (1.0 - on_green));
+	}
+
+	c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, saturation);
+
 	// ---- la lumière
 	vec2 suv2 = (p - shade_origin) / shade_size;
 	vec2 sh = vec2(1.0);
@@ -198,6 +236,12 @@ void fragment() {
 		sh = texture(shade_tex, suv2).rg; // déjà flou : le bilinéaire suffit
 	}
 	float sunlit = clamp((sh.r - 0.569) / 0.431, 0.0, 1.0); // la carte garde 57 % dans l'ombre : ici, ombre franche
+	if (bk > 0.0) {
+		vec2 lb = texture(baked_light, buv).rg;
+		sunlit = mix(sunlit, lb.r, bk);
+		// + 30 % : la lumière renvoyée par le sol et les feuilles (la cuisson ne compte que le direct)
+		sh.g = mix(sh.g, 0.3 + 0.7 * lb.g, bk);
+	}
 	vec3 n = normalize(wnrm);
 	// Dans le sable, la pente des faces est accentuée : une face à l'ombre, l'autre au soleil
 	n = normalize(mix(n, vec3(n.x * 2.6, n.y, n.z * 2.6), in_sand));
