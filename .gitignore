@@ -1,0 +1,11 @@
+.godot/
+/build/
+*.apk
+*.aab
+*.ipa
+export_credentials.cfg
+*.keystore
+# Sauf la clé de debug des APK d'essai (publique, voir signature/LISEZMOI.md)
+!signature/debug.keystore
+*.blend1
+__pycache__/
