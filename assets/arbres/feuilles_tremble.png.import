@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bc5qt2wdmta4q"
-path="res://.godot/imported/lointains.png-1cba1b03fbc53df3b2bf61403b3ebe57.ctex"
+uid="uid://eqkf2jwjh7ry"
+path="res://.godot/imported/feuilles_tremble.png-49514b482aa4300341a3a74f4562bb9c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/arbres/lointains.png"
-dest_files=["res://.godot/imported/lointains.png-1cba1b03fbc53df3b2bf61403b3ebe57.ctex"]
+source_file="res://assets/arbres/feuilles_tremble.png"
+dest_files=["res://.godot/imported/feuilles_tremble.png-49514b482aa4300341a3a74f4562bb9c.ctex"]
 
 [params]
 
