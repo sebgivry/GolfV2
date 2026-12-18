@@ -204,8 +204,9 @@ void fragment() {
 	float ndl = max(dot(n, SUN_DIR), 0.0);
 	float ao = sh.g;
 	// Un peu moins de ciel, un peu plus de soleil : les bosses et les pentes se lisent mieux
-	vec3 base = sky_light(n) * ao * 0.82 + SUN_COL * ndl * 1.22 * SHADOW_FLOOR;
-	sun_part = SUN_COL * ndl * 1.22 * (1.0 - SHADOW_FLOOR) * sunlit;
+	// Ciel plus faible, soleil plus fort : ombres franches (arbres, golfeur) et relief lisible
+	vec3 base = sky_light(n) * ao * 0.62 + SUN_COL * ndl * 1.5 * SHADOW_FLOOR;
+	sun_part = SUN_COL * ndl * 1.5 * (1.0 - SHADOW_FLOOR) * sunlit;
 	ALBEDO = c;
 	EMISSION = c * base;
 	ROUGHNESS = 1.0;

@@ -9,9 +9,9 @@ extends Node3D
 const BALL_R := 0.0214
 const ADDR_BACK := 3.0
 const ADDR_UP := 1.2
-const ADDR_BACK_GOLFER := 4.4 ## recul de la caméra quand le golfeur est là (m)
-const ADDR_UP_GOLFER := 1.65
-const ADDR_DROP := 5.6
+const ADDR_BACK_GOLFER := 5.6 ## recul de la caméra quand le golfeur est là (m)
+const ADDR_UP_GOLFER := 1.85
+const ADDR_DROP := 3.8
 const FLYOVER_S := 5.5
 const SETTLE_S := 1.4
 ## Vue d'élan (coups complets, pas au putting) : pendant la jauge et le tracé, la caméra recule et
@@ -141,14 +141,14 @@ func _make_environment() -> void:
 	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	_env.tonemap_exposure = 1.0
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.07
+	_env.adjustment_contrast = 1.1
 	_env.adjustment_saturation = 1.0
 	# Perspective aérienne : le loin se fond dans le bleu pâle de l'horizon
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
 	_env.fog_light_color = Color("#c4dbee")
 	_env.fog_light_energy = 1.0
-	_env.fog_depth_begin = 140.0
+	_env.fog_depth_begin = 90.0
 	_env.fog_depth_end = 1400.0
 	_env.fog_depth_curve = 1.6
 	_env.fog_density = 0.75
@@ -731,8 +731,8 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 			var lat := feet - ballp
 			lat -= d * lat.dot(d)
 			lat.y = 0.0
-			pos += lat * 0.45
-			look += lat * 0.45
+			pos += lat * 0.2
+			look += lat * 0.2
 		_swing_k = move_toward(_swing_k, 1.0 if swing_view else 0.0, delta / SWING_S)
 		if _swing_k > 0.0:
 			# Vue d'élan : plus loin et plus haut, on voit la balle, la visée et la zone d'arrivée.
