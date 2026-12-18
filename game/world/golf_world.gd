@@ -33,11 +33,8 @@ var style := "shade"
 var _env: Environment
 var _hole := Node3D.new() ## terrain, arbres, eau du trou (refaits à chaque trou)
 var _terrain_mat := ShaderMaterial.new()
-var _leaf_mat := ShaderMaterial.new()
-var _bark_mat := ShaderMaterial.new()
+var _leaf_mat := ShaderMaterial.new() ## bouquets des arbustes
 var _water_mat := ShaderMaterial.new()
-var _far_mat := ShaderMaterial.new()
-var _core_mat := ShaderMaterial.new()
 var _ponds: Array = [] ## polygones des étangs
 var ground: Terrain
 var _slope: Dictionary = {}
@@ -101,12 +98,6 @@ func _ready() -> void:
 	_leaf_mat.shader = preload("res://game/world/foliage.gdshader")
 	_leaf_mat.set_shader_parameter("atlas", preload("res://assets/arbres/feuillage.png"))
 	_leaf_mat.set_shader_parameter("atlas_n", preload("res://assets/arbres/feuillage_n.png"))
-	_far_mat.shader = preload("res://game/world/tree_far.gdshader")
-	_far_mat.set_shader_parameter("atlas", preload("res://assets/arbres/lointains.png"))
-	_core_mat.shader = preload("res://game/world/crown.gdshader")
-	_core_mat.set_shader_parameter("detail", _detail)
-	_bark_mat.shader = preload("res://game/world/bark.gdshader")
-	_bark_mat.set_shader_parameter("detail", _detail)
 	_water_mat.shader = preload("res://game/world/water.gdshader")
 	_water_mat.set_shader_parameter("detail", _detail)
 	_trail_mat.shader = preload("res://game/world/trail.gdshader")
@@ -293,7 +284,7 @@ func set_course(c: Course) -> void:
 	tp.call("n0", _slope.n0)
 	tp.call("nb", _slope.nb)
 	ground = Terrain.build(c, _hole, _terrain_mat)
-	Forest.build(c, ground, _hole, _leaf_mat, _bark_mat, _far_mat, _core_mat)
+	Forest.build(c, ground, _hole, _leaf_mat)
 	_make_water()
 	Horizon.build(c, _hole)
 	_add_tee_markers()

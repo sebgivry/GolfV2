@@ -14,11 +14,17 @@ The data used in this project was obtained from mocap.cs.cmu.edu. The database w
 
 Le golfeur est fabriqué par `tools/golfeur2/build_swing.py` (voir le `README.md` de ce dossier).
 
-## Feuillage des arbres
+## Arbres
 
 | Fichiers | Source | Licence |
 |---|---|---|
-| `tools/sources/leaves_*.png` (rameaux photographiés, rendus en bouquets dans `assets/arbres/` par `tools/make_clumps.py`) | ez-tree, Daniel Greenheck (<https://github.com/dgreenheck/ez-tree>, paquet npm `@dgreenheck/ez-tree`) | MIT, voir ci-dessous |
+| `assets/arbres/` (modèles allégés, écorces, cartes de feuillage, images lointaines; voir `assets/arbres/SOURCES.md`) | Poly Haven (<https://polyhaven.com>) : jacaranda_tree, tree_small_02, fir_tree_01 | CC0 1.0 (domaine public) |
+
+## Feuillage des arbustes
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `tools/sources/leaves_*.png` (rameaux photographiés, rendus en bouquets dans `assets/arbres/feuillage.png` par `tools/make_clumps.py`) | ez-tree, Daniel Greenheck (<https://github.com/dgreenheck/ez-tree>, paquet npm `@dgreenheck/ez-tree`) | MIT, voir ci-dessous |
 
 Licence MIT d'ez-tree :
 
