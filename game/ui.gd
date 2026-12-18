@@ -13,7 +13,7 @@ extends Control
 ## Ce fichier construit les boutons et les textes; la logique est dans main.gd.
 
 const BG := Color("#0b1a3a")
-const PANEL := Color(0.03, 0.07, 0.16, 0.74)
+const PANEL := Color(0.03, 0.07, 0.16, 0.64)
 const INK := Color("#ffffff")
 const DIM := Color("#b9d2ff")
 const ACCENT := Color("#ffc935") ## choix actif : jaune doré
@@ -344,7 +344,7 @@ func _build_stage(st: Control) -> void:
 
 func _build_bottom(col: VBoxContainer) -> void:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 12)
+	box.add_theme_constant_override("separation", 8)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(box)
 	controls = box
@@ -409,13 +409,13 @@ func _build_bottom(col: VBoxContainer) -> void:
 	sb.add_child(club_row)
 	b_club_prev = _button(club_row, "‹", false)
 	b_club_prev.theme_type_variation = "FlatButton"
-	b_club_prev.custom_minimum_size = Vector2(60, 120)
+	b_club_prev.custom_minimum_size = Vector2(60, 100)
 	b_club_prev.add_theme_font_size_override("font_size", 50)
 	b_club = Button.new()
 	b_club.focus_mode = Control.FOCUS_NONE
 	b_club.theme_type_variation = "FlatButton"
 	b_club.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	b_club.custom_minimum_size = Vector2(0, 120)
+	b_club.custom_minimum_size = Vector2(0, 100)
 	club_row.add_child(b_club)
 	var cb := HBoxContainer.new()
 	cb.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -442,7 +442,7 @@ func _build_bottom(col: VBoxContainer) -> void:
 	club_carry = _label(cv, "", 23, DIM)
 	b_club_next = _button(club_row, "›", false)
 	b_club_next.theme_type_variation = "FlatButton"
-	b_club_next.custom_minimum_size = Vector2(60, 120)
+	b_club_next.custom_minimum_size = Vector2(60, 100)
 	b_club_next.add_theme_font_size_override("font_size", 50)
 	# Putting : les modes de la jauge à la place du bâton
 	putt_row = HBoxContainer.new()

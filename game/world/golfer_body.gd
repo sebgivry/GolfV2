@@ -64,6 +64,7 @@ func _ready() -> void:
 ## Fini « arcade » : ombrage en aplats doux (toon) et liseré de lumière sur les contours.
 func _style(mi: MeshInstance3D) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.layers = 1 | 2 # couche 2 : projette l'ombre du soleil
 	for s in mi.mesh.get_surface_count():
 		var src := mi.mesh.surface_get_material(s) as BaseMaterial3D
 		if src == null:
@@ -78,10 +79,13 @@ func _style(mi: MeshInstance3D) -> void:
 		if n.contains("high-poly"):
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			m.alpha_scissor_threshold = 0.5
-		if n == "Polo":
-			m.albedo_color = shirt_color
-		elif n == "Pantalon":
-			m.albedo_color = pants_color
+		if n == "Polo" or n == "Pantalon":
+			m.albedo_color = shirt_color if n == "Polo" else pants_color
+			# Tissu : mat, avec le léger voile clair des fibres sur les contours (effet « velours »)
+			m.roughness = 0.88
+			m.rim_enabled = true
+			m.rim = 0.35
+			m.rim_tint = 0.75
 		elif n.contains("eyebrow") or n.contains("eyelashes") or n.contains("short02"):
 			# sourcils, cils, cheveux : mèches découpées dans la texture
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -101,7 +105,7 @@ func _style(mi: MeshInstance3D) -> void:
 ## Ombre douce sous le golfeur : le terrain a des ombres précalculées, sans elle il semble flotter.
 func _make_shadow() -> void:
 	var g := Gradient.new()
-	g.set_color(0, Color(0, 0, 0, 0.55))
+	g.set_color(0, Color(0, 0, 0, 0.38))
 	g.set_color(1, Color(0, 0, 0, 0))
 	var tex := GradientTexture2D.new()
 	tex.gradient = g
@@ -116,7 +120,7 @@ func _make_shadow() -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var q := PlaneMesh.new()
-	q.size = Vector2(1.0, 0.75)
+	q.size = Vector2(0.75, 0.5) # ombre de contact sous les pieds
 	var sh := MeshInstance3D.new()
 	sh.mesh = q
 	sh.material_override = m
@@ -286,7 +290,8 @@ func _part(mesh: Mesh, m: Material, xf: Transform3D) -> void:
 	mi.mesh = mesh
 	mi.material_override = m
 	mi.transform = xf
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	mi.layers = 1 | 2
 	_club_root.add_child(mi)
 
 

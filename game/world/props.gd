@@ -130,6 +130,8 @@ static func make_pin() -> Node3D:
 	flag.material_override = fm
 	flag.position = Vector3(0.012, 1.98, 0)
 	pin.add_child(flag)
+	for mi: MeshInstance3D in [stick, top, flag]:
+		mi.layers = 1 | 2 # couche 2 : projette l'ombre du soleil sur le green
 	return pin
 
 ## La balle roule : elle tourne sur elle-même d'autant qu'elle a avancé au sol (purement visuel).

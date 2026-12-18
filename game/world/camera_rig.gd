@@ -119,9 +119,11 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 			pos = _addr - d * 1.5 + Vector3(0, 0.6, 0)
 			look = ball_pos + d * 6.0
 		Shot.FOLLOW:
-			var back := lerpf(13.0, 20.0, clampf(speed / 70.0, 0.0, 1.0))
-			pos = ball_pos - d * back + Vector3(0, 4.5 + (back - 13.0) * 0.2, 0) + right * 1.2
-			look = ball_pos + d * 12.0 + Vector3(0, vel.y * 0.15, 0)
+			# Derrière la balle, à peine plus haut qu'elle, le regard loin devant : on voit où elle va
+			# (le green, l'horizon), pas le sol ni l'eau juste dessous.
+			var back := lerpf(12.0, 18.0, clampf(speed / 70.0, 0.0, 1.0))
+			pos = ball_pos - d * back + Vector3(0, 2.2 + (back - 12.0) * 0.15, 0) + right * 1.2
+			look = ball_pos + d * 45.0 + Vector3(0, vel.y * 0.25 - 1.5, 0)
 			want_fov = lerpf(FOV, FOV_FAST, clampf((speed - 25.0) / 45.0, 0.0, 1.0))
 		Shot.LANDING:
 			if f.phase == FlightSim.Phase.AIR and vel.y < 0.0:

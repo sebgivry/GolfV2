@@ -5,7 +5,9 @@ shader_type spatial;
 //  - l'ombre des arbres et l'occlusion au pied des arbres viennent de la carte « ombre » du parcours;
 //  - la lumière est calculée ici (soleil + ciel), comme pour les arbres : un seul éclairage pour tout.
 // Mêmes règles de surfaces que core/course.gd (_map_surface) et core/green.gd (surface_at).
-render_mode unshaded, cull_disabled, shadows_disabled;
+render_mode cull_disabled, ambient_light_disabled, specular_disabled;
+// Éclairé « à la main » (EMISSION) pour garder la palette, sauf la part directe du soleil, posée dans
+// light() : elle reçoit l'ombre en temps réel du golfeur, du bâton, de la balle et du drapeau.
 
 #include "res://game/world/look.gdshaderinc"
 
@@ -37,6 +39,7 @@ uniform float nb = 1.0;
 
 varying vec3 wpos;
 varying vec3 wnrm;
+varying vec3 sun_part; // part directe du soleil (avant l'ombre en temps réel)
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -106,6 +109,10 @@ void fragment() {
 	float big = texture(detail, p / 41.0).a;
 	float big2 = texture(detail, p / 7.3 + 0.37).a;
 	float near_f = 1.0 - smoothstep(25.0, 90.0, dist);
+	// Tout près (sous le golfeur, autour de la balle) : brins d'herbe fins, en deux échelles croisées
+	float close_f = 1.0 - smoothstep(3.0, 20.0, dist);
+	vec4 dn2 = texture(detail, p / 0.41 + 0.13);
+	vec4 dn3 = texture(detail, vec2(p.y, -p.x) / 0.23 + 0.71);
 
 	// ---- les surfaces, de la plus large à la plus fine
 	vec3 c = srgb(DEEP_ROUGH);
@@ -165,6 +172,10 @@ void fragment() {
 	// Variations douces de la couleur de l'herbe (loin : grandes taches)
 	float grass = 1.0 - inside(sand, 0.05);
 	c *= mix(1.0, 1.0 + (big - 0.5) * 0.4 + (big2 - 0.5) * 0.2, grass * (1.0 - on_green * 0.7));
+	float blades = (dn2.r - 0.5) * 1.5 + (dn3.g - 0.5) * 0.5;
+	c *= 1.0 + blades * close_f * grass * (1.0 - on_green * 0.6);
+	// Pointes plus jaunes, creux plus bleutés : l'herbe n'est jamais d'un seul vert
+	c *= mix(vec3(1.0), vec3(1.0 + blades * 0.25, 1.0, 1.0 - blades * 0.35), close_f * grass);
 	// Sable : la lèvre (herbe plus sombre au bord), puis le sable ratissé
 	float lip = (1.0 - smoothstep(0.0, 0.45, sand)) * step(0.0, sand);
 	c *= 1.0 - 0.25 * lip;
@@ -193,6 +204,14 @@ void fragment() {
 	float ndl = max(dot(n, SUN_DIR), 0.0);
 	float ao = sh.g;
 	// Un peu moins de ciel, un peu plus de soleil : les bosses et les pentes se lisent mieux
-	vec3 light = sky_light(n) * ao * 0.82 + SUN_COL * ndl * 1.22 * mix(SHADOW_FLOOR, 1.0, sunlit);
-	ALBEDO = c * light;
+	vec3 base = sky_light(n) * ao * 0.82 + SUN_COL * ndl * 1.22 * SHADOW_FLOOR;
+	sun_part = SUN_COL * ndl * 1.22 * (1.0 - SHADOW_FLOOR) * sunlit;
+	ALBEDO = c;
+	EMISSION = c * base;
+	ROUGHNESS = 1.0;
+}
+
+void light() {
+	// Seul le soleil éclaire; ATTENUATION porte l'ombre des objets proches (masque d'ombre du soleil)
+	DIFFUSE_LIGHT += sun_part * ATTENUATION;
 }

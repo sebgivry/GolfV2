@@ -55,13 +55,16 @@ var aim_arrow := MeshInstance3D.new()
 var _arrow_mesh := ImmediateMesh.new()
 var _arrow_key := Vector4(INF, 0, 0, 0)
 var trail_mesh := ImmediateMesh.new()
+var _trail_fade := 1.0 ## opacité de la trace (1 en vol, s'efface après l'arrêt)
 var _trail_mat := ShaderMaterial.new()
 var putt_trail := ImmediateMesh.new()
 var marker := MeshInstance3D.new()
 
 # Caméra
 var rig := CameraRig.new()
-var golfer := GolferBody.new() ## le golfeur animé (visuel seulement)
+const SHADOW_LAYER := 2 ## couche des objets qui projettent une ombre en temps réel
+var golfer := GolferBody.new()
+var grass := GrassPatch.new() ## brins d'herbe 3D autour de la balle arrêtée ## le golfeur animé (visuel seulement)
 var flyover_t := -1.0
 var _fly_path := PackedVector2Array()
 var _fly_len := PackedFloat32Array()
@@ -110,6 +113,7 @@ func _ready() -> void:
 	_make_props()
 	add_child(golfer)
 	golfer.visible = false
+	add_child(grass)
 	camera.fov = 52.0
 	camera.near = 0.03
 	camera.far = 3000.0
@@ -133,8 +137,12 @@ func _make_environment() -> void:
 	_env.ambient_light_energy = 0.55
 	_env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	# Les couleurs sont choisies telles qu'elles doivent apparaître : pas de courbe qui les délave
+	# (essayé : AgX et Filmic jaunissent l'allée). Un peu de contraste donne du relief.
 	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	_env.tonemap_exposure = 1.0
+	_env.adjustment_enabled = true
+	_env.adjustment_contrast = 1.07
+	_env.adjustment_saturation = 1.0
 	# Perspective aérienne : le loin se fond dans le bleu pâle de l'horizon
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
@@ -152,7 +160,17 @@ func _make_environment() -> void:
 	var sun := DirectionalLight3D.new()
 	sun.light_color = Color("#fff1d8")
 	sun.light_energy = 1.3
-	sun.shadow_enabled = false
+	# Ombre en temps réel, seulement pour les objets proches qui bougent (golfeur, bâton, balle,
+	# drapeau : couche 2). Les arbres et le relief ont déjà leur ombre précalculée dans le sol.
+	sun.shadow_enabled = true
+	sun.shadow_caster_mask = SHADOW_LAYER
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 22.0
+	sun.directional_shadow_fade_start = 0.85
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 1.0
+	sun.shadow_blur = 1.4
+	sun.shadow_opacity = 1.0
 	add_child(sun)
 	sun.look_at_from_position(Vector3(-0.6659, 0.4994, -0.5549), Vector3.ZERO)
 
@@ -537,7 +555,9 @@ func _process(delta: float) -> void:
 		var head := Vector3(play.x, play.flight.z, play.y)
 		if head.distance_to(pts[-1]) > 0.02:
 			pts.append(head)
-	_update_trail(pts)
+	# La trace s'efface en 2,5 s quand la balle s'arrête (elle restait plantée dans le ciel)
+	_trail_fade = 1.0 if moving else maxf(_trail_fade - delta / 2.5, 0.0)
+	_update_trail(pts if _trail_fade > 0.0 else PackedVector3Array())
 	_update_putt_trail(g.trail, play.putt != null and moving, g.ball_x, g.ball_y)
 	_update_camera(g, delta, putting)
 	if aim_arrow.visible:
@@ -553,6 +573,9 @@ func _process(delta: float) -> void:
 ## (fin d'élan tenue) pendant le vol, puis revient à l'adresse à côté de la balle arrêtée.
 func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed: bool) -> void:
 	var show: bool = g.view3d and not putting and not holed and flyover_t < 0.0 and play.putt == null
+	grass.visible = false
+	if show and not moving and course != null:
+		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height)
 	if not show:
 		golfer.visible = false
 		return
@@ -610,7 +633,7 @@ func _update_trail(points: PackedVector3Array) -> void:
 		side = side.normalized() if side.length() > 0.05 * p.distance_to(cam) else Vector3(-dir.z, 0, dir.x).normalized()
 		var t := float(i) / float(n - 1)
 		var w := clampf(p.distance_to(cam) * 0.0055, 0.08, 1.8) * (0.55 + 0.45 * t)
-		var col := Color(1, 1, 1, 0.12 + 0.8 * t * t)
+		var col := Color(1, 1, 1, (0.12 + 0.8 * t * t) * _trail_fade)
 		trail_mesh.surface_set_color(col)
 		trail_mesh.surface_set_uv(Vector2(0, t))
 		trail_mesh.surface_add_vertex(p - side * w)
