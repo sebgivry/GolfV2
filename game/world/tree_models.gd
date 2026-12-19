@@ -11,11 +11,16 @@ const TREMBLE := 1
 const SAPIN_A := 2
 const SAPIN_B := 3
 const SAPIN_C := 4
+const BUISSON := 5 ## arbres stylisés seulement
 ## Proche : vrai maillage jusqu'à LOD0 ; de LOD0 à LOD1, fondu vers l'image lointaine.
 const LOD0 := 120.0
 const LOD1 := 140.0
 
 static var _models: Array = []
+static var _toon: Array = [] ## arbres stylisés (allure « dessin », assets/arbres_stylises/)
+const TOON_PATH := "res://assets/arbres_stylises/modeles.json"
+const TOON_LOD0 := 150.0
+const TOON_LOD1 := 175.0
 static var far_mat: ShaderMaterial
 static var views := 8
 
@@ -27,6 +32,7 @@ class Model:
 	var crown_c: Vector3
 	var crown_r: Vector3
 	var mesh: ArrayMesh
+	var far_mesh: ArrayMesh ## arbres stylisés : maillage lointain (sinon image lointaine, far_mat)
 
 
 static func models() -> Array:
@@ -39,8 +45,50 @@ static func count() -> int:
 	return models().size()
 
 
-static func get_model(i: int) -> Model:
-	return models()[i]
+static func get_model(i: int, toon := false) -> Model:
+	return toon_models()[i] if toon else models()[i]
+
+
+## Les arbres stylisés : un volume plein par arbre, proche et lointain (tree_toon.gdshader).
+static func toon_models() -> Array:
+	if _toon.is_empty():
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TOON_PATH))
+		var shader := preload("res://game/world/tree_toon.gdshader")
+		for v: Dictionary in data["variants"]:
+			var m := Model.new()
+			m.name = v["name"]
+			m.height = v["height"]
+			m.frame = v["frame"]
+			m.crown_c = _v3(v["crown_c"], 0)
+			m.crown_r = _v3(v["crown_r"], 0)
+			m.mesh = _toon_mesh(v["near"], shader, m.height, false)
+			m.far_mesh = _toon_mesh(v["far"], shader, m.height, true)
+			_toon.append(m)
+	return _toon
+
+
+static func _toon_mesh(d: Dictionary, shader: Shader, h: float, far: bool) -> ArrayMesh:
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = _pv3(d["v"])
+	arr[Mesh.ARRAY_NORMAL] = _pv3(d["n"])
+	var cc: Array = d["c"]
+	var cols := PackedColorArray()
+	cols.resize(cc.size() / 2)
+	for k in cols.size():
+		cols[k] = Color(cc[k * 2], cc[k * 2 + 1], 0.0)
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_INDEX] = PackedInt32Array(d["i"])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("height", h)
+	mat.set_shader_parameter("far_lod", far)
+	mat.set_shader_parameter("lod0", TOON_LOD0)
+	mat.set_shader_parameter("lod1", TOON_LOD1)
+	mesh.surface_set_material(0, mat)
+	return mesh
 
 
 static func _load() -> void:

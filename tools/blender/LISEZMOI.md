@@ -16,7 +16,7 @@ Sans dossier `assets/parcours/trou_NN/`, un trou garde l'ancien sol peint par le
 ```sh
 pip install bpy==5.3.1 pillow scipy          # Blender 5.3 en module Python (ou Blender installé)
 python tools/blender/sculpter_relief.py 2
-godot --headless --path . --script res://tools/blender/hauteurs.gd -- 2 /tmp/cuis/trou_02
+godot --headless --path . --script res://tools/blender/hauteurs.gd -- 2 /tmp/cuis/trou_02 dessin
 python tools/blender/cuire_trou.py 2 /tmp/cuis/trou_02      # ~3 min sur 4 cœurs ; --rapide pour un essai
 godot --headless --path . --import
 ```
@@ -24,3 +24,17 @@ godot --headless --path . --import
 `cuire_trou.py` enregistre aussi la scène, `/tmp/cuis/trou_02.blend`, à ouvrir dans Blender pour retoucher à la
 main : le matériau « Sol » a un nœud par couche (couleur, texture, échelle, force de la photo).
 Les textures Poly Haven sont téléchargées au premier lancement dans `tools/blender/textures/` (hors du dépôt).
+
+## Style « dessin » (trous 2 et 3)
+
+Avec l'argument `dessin`, `hauteurs.gd` place les arbres stylisés et `cuire_trou.py` écrit
+`"style": "vif"` dans `cuisson.json`. Le jeu passe alors ce trou en allure « dessin » : gazon propre aux couleurs
+franches, ombres claires et bleutées, halo et lumière chaude (`game/world/golf_world.gd`, `_set_style`), et arbres
+stylisés à la place des modèles photo (`game/world/forest.gd`, `tree_toon.gdshader`).
+
+Les arbres stylisés viennent de `arbres_stylises.py` (feuillu, tremble, trois sapins, buisson ; proche et lointain),
+écrits dans `assets/arbres_stylises/modeles.json`. Les refaire, puis recuire les trous au style dessin :
+
+```sh
+python tools/blender/arbres_stylises.py      # quelques secondes
+```

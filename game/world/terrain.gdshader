@@ -45,6 +45,9 @@ uniform float nb = 1.0;
 //  - baked_tint (25 cm) : ce que les textures photo ajoutent aux couleurs peintes ici (grain, taches,
 //    sous-bois, usure), en rapport x 0,5. Les bords et les bandes de tonte restent peints ici : nets de près;
 //  - baked_light (25 cm), précalculé par Cycles : R part du soleil, V part du ciel.
+// Style « vif » (trou fini dans Blender, cuisson.json : "style": "vif") : gazon propre et lumineux,
+// sans grain photo, couleurs franches, ombres claires et bleutées. 0 = style photo.
+uniform float vif = 0.0;
 uniform bool use_baked = false;
 uniform sampler2D baked_tint : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D baked_light : filter_linear_mipmap, repeat_disable;
@@ -129,6 +132,9 @@ void fragment() {
 	vec4 ph2 = texture(photo, vec2(p.y, -p.x) / (photo_m * 0.37) + 0.31) * 2.0 - 1.0;
 	// Relief du scan (normale), au soleil : brins, creux, mottes
 	vec4 pn = texture(photo_n, p / photo_m) * 2.0 - 1.0;
+	ph *= 1.0 - 0.8 * vif;
+	ph2 *= 1.0 - 0.6 * vif;
+	pn *= 1.0 - 0.75 * vif;
 
 	// ---- les surfaces, de la plus large à la plus fine
 	vec3 c = srgb(DEEP_ROUGH);
@@ -160,7 +166,7 @@ void fragment() {
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
 	float st = stripes(across + 0.0, 9.0);
 	// Bandes de tonte un peu moins marquées (lumière rasante sur l'herbe couchée, pas deux peintures)
-	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * 0.26 + 0.5);
+	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.42, vif) + 0.5);
 	fair_c *= 1.0 + ph.r * 1.15 * near_f;
 	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
 	c = mix(c, fair_c, fair);
@@ -223,7 +229,15 @@ void fragment() {
 	float bk_edge = min(min(buv.x, 1.0 - buv.x) * baked_size.x, min(buv.y, 1.0 - buv.y) * baked_size.y);
 	float bk = use_baked ? smoothstep(0.0, 2.0, bk_edge) : 0.0;
 	if (bk > 0.0) {
-		c *= mix(vec3(1.0), texture(baked_tint, buv).rgb * 2.0, bk * (1.0 - on_green));
+		c *= mix(vec3(1.0), texture(baked_tint, buv).rgb * 2.0, bk * (1.0 - on_green) * (1.0 - 0.6 * vif));
+	}
+
+	if (vif > 0.0) {
+		// Herbe aux couleurs franches et chaudes, grandes nuances douces (comme peintes)
+		float gw = grass * vif;
+		vec3 vc = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.05) * vec3(0.93, 0.99, 0.95);
+		vc *= 1.0 + (big - 0.5) * 0.35 + (big2 - 0.5) * 0.12;
+		c = mix(c, max(vc, vec3(0.0)), gw);
 	}
 
 	// ---- la lumière
@@ -262,6 +276,8 @@ void fragment() {
 	// Ombres d'un jour de soleil : le ciel éclaire encore bien l'ombre (environ 1/3 du plein soleil)
 	vec3 base = sky_light(n) * mix(0.8, 1.0, ao) * 0.92 + SUN_COL * ndl * 1.4 * SHADOW_FLOOR;
 	sun_part = SUN_COL * ndl * 1.4 * (1.0 - SHADOW_FLOOR) * sunlit;
+	// Style vif : l'ombre reste claire et bleutée (ciel plus fort), jamais un trou noir
+	base *= mix(vec3(1.0), vec3(1.12, 1.22, 1.45), vif * (1.0 - sunlit));
 	ALBEDO = c;
 	EMISSION = c * base;
 	ROUGHNESS = 1.0;

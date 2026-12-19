@@ -33,6 +33,7 @@ var style := "shade"
 var _env: Environment
 var _hole := Node3D.new() ## terrain, arbres, eau du trou (refaits à chaque trou)
 var _terrain_mat := ShaderMaterial.new()
+var _vif := false ## trou au style « vif » (dessin) : arbres stylisés, étalonnage chaud
 var _leaf_mat := ShaderMaterial.new() ## bouquets des arbustes
 var _water_mat := ShaderMaterial.new()
 var _ponds: Array = [] ## polygones des étangs
@@ -293,7 +294,7 @@ func set_course(c: Course) -> void:
 	tp.call("n0", _slope.n0)
 	tp.call("nb", _slope.nb)
 	ground = Terrain.build(c, _hole, _terrain_mat)
-	Forest.build(c, ground, _hole, _leaf_mat)
+	Forest.build(c, ground, _hole, _leaf_mat, _vif)
 	_make_water()
 	Horizon.build(c, _hole)
 	_add_tee_markers()
@@ -321,6 +322,7 @@ func _set_baked(c: Course, tp: Callable) -> void:
 	var meta_path := dir + "cuisson.json"
 	if c.map == null or not FileAccess.file_exists(meta_path) or not ResourceLoader.exists(dir + "sol.png"):
 		tp.call("use_baked", false)
+		_set_style(false)
 		return
 	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
 	tp.call("baked_tint", load(dir + "sol.png"))
@@ -328,6 +330,27 @@ func _set_baked(c: Course, tp: Callable) -> void:
 	tp.call("baked_origin", Vector2(meta.x0, meta.y0))
 	tp.call("baked_size", Vector2(meta.w, meta.h))
 	tp.call("use_baked", true)
+	_set_style(String(meta.get("style", "")) == "vif")
+
+
+## Style « vif » : lumière chaude, halo autour des parties claires, couleurs franches, brume légère.
+## Sinon, l'étalonnage « photo » de _make_environment.
+func _set_style(vif: bool) -> void:
+	_vif = vif
+	_terrain_mat.set_shader_parameter("vif", 1.0 if vif else 0.0)
+	_env.glow_enabled = vif
+	_env.glow_intensity = 0.4
+	_env.glow_strength = 1.0
+	_env.glow_bloom = 0.12
+	_env.glow_hdr_threshold = 0.85
+	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC if vif else Environment.TONE_MAPPER_LINEAR
+	_env.tonemap_exposure = 1.04 if vif else 1.0
+	_env.adjustment_contrast = 1.06 if vif else 1.14
+	_env.adjustment_saturation = 1.06 if vif else 0.88
+	_env.fog_light_color = Color("#d9e6f2") if vif else Color("#cfdbe6")
+	_env.fog_depth_begin = 70.0 if vif else 45.0
+	_env.fog_density = 0.6 if vif else 0.75
 
 
 ## Cartes de distance en demi-flottants : le filtre bilinéaire d'une image 8 bits rend souvent un

@@ -292,13 +292,32 @@ def tri_mesh(name, v, uv=None, uv_name='uv'):
     return me
 
 
+def toon_protos():
+    """Arbres stylisés (assets/arbres_stylises/, tools/blender/arbres_stylises.py) : volumes pleins, maillage proche."""
+    with open(os.path.join(commun.RACINE, 'assets', 'arbres_stylises', 'modeles.json')) as f:
+        variants = json.load(f)['variants']
+    mat = plain_material('Arbre_stylise', (0.15, 0.3, 0.1, 1))
+    protos = []
+    for v in variants:
+        p = np.array(v['near']['v'], np.float32).reshape(-1, 3)[:, [0, 2, 1]]
+        t = np.array(v['near']['i'], np.int64).reshape(-1, 3)
+        me = bpy.data.meshes.new('stylise_' + v['name'])
+        me.from_pydata(p.tolist(), [], t.tolist())
+        me.update()
+        me.materials.append(mat)
+        protos.append((me,))
+    return protos
+
+
 def trees_mesh(info):
     """Les arbres du trou : les mêmes modèles 3D que le jeu (assets/arbres/modeles.json, game/world/
-    tree_models.gd), placés comme game/world/forest.gd, feuilles découpées par leur image ; arbustes en boules."""
+    tree_models.gd), placés comme game/world/forest.gd, feuilles découpées par leur image ; arbustes en boules.
+    Trou au style « dessin » (info['dessin']) : arbres et arbustes stylisés."""
+    toon = info.get('dessin', False)
     with open(os.path.join(commun.RACINE, 'assets', 'arbres', 'modeles.json')) as f:
-        variants = json.load(f)['variants']
+        variants = [] if toon else json.load(f)['variants']
     bark = plain_material('Ecorce', (0.2, 0.15, 0.1, 1))
-    protos = []
+    protos = toon_protos() if toon else []
     for k, v in enumerate(variants):
         wood = tri_mesh('bois_' + v['name'], v['wood']['v'])
         wood.materials.append(bark)
@@ -323,7 +342,7 @@ def trees_mesh(info):
     # Arbustes : boules
     sv, sf = icosphere(2)
     vs, fs, nc = [], [], 0
-    for b in info['arbustes']:
+    for b in ([] if toon else info['arbustes']):
         x, y, z, hh = b
         vs.append(sv * np.array([hh * 0.6, hh * 0.6, hh * 0.45], np.float32) + np.array([x, y, z + hh * 0.4], np.float32))
         fs.append(sf + nc)
@@ -613,7 +632,7 @@ def main():
     lum = np.stack([s, np.clip(k, 0, 1), np.zeros_like(s)], -1)
     Image.fromarray((np.clip(lum, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGB').save(os.path.join(outdir, 'lumiere.png'))
     meta = {'x0': rect[0], 'y0': rect[1], 'w': rect[2], 'h': rect[3],
-}
+            'style': 'vif' if info.get('dessin') else 'photo'}  # allure du trou (game/world/golf_world.gd, _set_style)
     with open(os.path.join(outdir, 'cuisson.json'), 'w') as f:
         json.dump(meta, f)
     blend = os.path.join(os.path.dirname(prefix), 'trou_%02d.blend' % n)
