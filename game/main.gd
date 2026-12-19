@@ -594,12 +594,12 @@ var _pace_t := 0.0 ## temps passé dans la fenêtre actuelle (s)
 var _pace_n := 0 ## images dans la fenêtre
 var _pace_late := 0 ## images en retard dans la fenêtre
 var _pace_calm := 0.0 ## temps passé sans retard notable (s)
-var bench_on := false ## banc d'essai : cadence fixe à 60, pas d'adaptation
+var bench_on := false ## banc d'essai : sans limite de cadence (jusqu'à 120 sur ton écran), pas d'adaptation
 
 
 func _pace_cap() -> int:
 	if bench_on:
-		return 60
+		return 0
 	var dt := get_process_delta_time()
 	if dt <= 0.0 or dt > 0.25: # chargement, retour d'arrière-plan : on ignore
 		return _pace

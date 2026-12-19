@@ -6,8 +6,8 @@ extends MultiMeshInstance3D
 ## Les brins sont plus serrés près de la balle et raccourcissent vers le bord : le sol peint prend le relais.
 ## Couleurs : celles de la palette du sol (game/world/look.gdshaderinc), pour que l'herbe se fonde dedans.
 
-const RADIUS := 5.0 ## m
-const COUNT := 9000
+const RADIUS := 5.0 ## m (Haute : TreeModels.grass_radius(), même densité)
+const COUNT := 9000 ## brins sur RADIUS
 ## Hauteur des brins (m) et couleur (sRGB, comme look.gdshaderinc) selon la surface
 const LIE := {
 	Course.Surface.TEE: [0.012, Color(0.330, 0.483, 0.213)],
@@ -21,6 +21,7 @@ var _key := Vector3(INF, INF, INF)
 var short_off := false ## style « dessin » : pas de brins sur l'herbe rase (allée, départ, collet), gazon lisse
 var _mat := ShaderMaterial.new()
 var _local: Array[Vector3] = [] ## position (x, z) et rotation de chaque brin, tirées une fois
+var _radius := 0.0
 
 
 func _ready() -> void:
@@ -30,17 +31,26 @@ func _ready() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = _blade_mesh()
-	mm.instance_count = COUNT
 	multimesh = mm
 	material_override = _mat
+	_layout(RADIUS)
+	visible = false
+
+
+## Tire la position des brins sur le rayon voulu (même densité qu'à 5 m).
+func _layout(radius: float) -> void:
+	_radius = radius
+	_key = Vector3(INF, INF, INF)
+	var count := int(COUNT * (radius / RADIUS) * (radius / RADIUS))
+	multimesh.instance_count = count
+	_local.clear()
 	var rnd := RandomNumberGenerator.new()
 	rnd.seed = 7
-	for i in COUNT:
+	for i in count:
 		# Plus serré près de la balle (là où l'œil regarde), plus clairsemé au bord
-		var r := RADIUS * pow(rnd.randf(), 1.6)
+		var r := radius * pow(rnd.randf(), 1.6)
 		var a := rnd.randf() * TAU
 		_local.append(Vector3(cos(a) * r, rnd.randf() * TAU, sin(a) * r))
-	visible = false
 
 
 ## Un brin : deux triangles effilés, pliés au milieu pour avoir du volume vu de face comme de côté.
@@ -79,6 +89,8 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 		visible = false
 		return
 	visible = true
+	if not is_equal_approx(TreeModels.grass_radius(), _radius):
+		_layout(TreeModels.grass_radius())
 	var key := Vector3(x, y, float(surface) + (100.0 if short_off else 0.0))
 	if key.is_equal_approx(_key):
 		return
@@ -88,7 +100,7 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 	var mm := multimesh
 	# Seuls les brins visibles sont écrits, en tête de liste : le reste n'est pas dessiné du tout
 	var n := 0
-	for i in COUNT:
+	for i in _local.size():
 		var l: Vector3 = _local[i]
 		var px := x + l.x
 		var py := y + l.z
@@ -104,7 +116,7 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 		if not LIE.has(s):
 			continue
 		var lie: Array = LIE[s]
-		var r := Vector2(l.x, l.z).length() / RADIUS
+		var r := Vector2(l.x, l.z).length() / _radius
 		# Herbe rase (allée, départ, collet) : invisible au-delà de 2,5 m, on ne la dessine pas
 		if lie[0] < 0.03 and (r > 0.5 or short_off):
 			continue

@@ -28,6 +28,7 @@ static func build(c: Course, parent: Node3D, terrain_mat: ShaderMaterial) -> voi
 		_mat.shader = preload("res://game/world/flore.gdshader")
 	for k: String in ["baked_light", "baked_origin", "baked_size", "use_baked", "detail"]:
 		_mat.set_shader_parameter(k, terrain_mat.get_shader_parameter(k))
+	_mat.set_shader_parameter("portee", TreeModels.flore_reach())
 	var scene := (load(FICHIER) as PackedScene).instantiate()
 	for nom: String in zones:
 		var src := scene.get_node_or_null(nom) as MeshInstance3D
@@ -84,7 +85,7 @@ static func _zone(mesh: Mesh, a: PackedFloat32Array) -> MultiMeshInstance3D:
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = fin + (hi - lo).length() * 0.5 + 25.0
+	mi.visibility_range_end = fin * TreeModels.flore_reach() + (hi - lo).length() * 0.5 + 25.0
 	return mi
 
 

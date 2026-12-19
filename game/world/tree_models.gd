@@ -28,8 +28,17 @@ const BUISSON_LOD1 := 85.0
 
 ## Niveau de détail des arbres : 1 = normal ; en qualité Haute, les arbres gardent leur forme détaillée
 ## plus loin (distances de bascule multipliées). Pris en compte au chargement du trou suivant.
-const DETAIL_HAUTE := 1.5
+const DETAIL_HAUTE := 2.0 # banc d'essai 3 (19 déc.) : 1,5 tenait 60 images/s sans retard, on pousse
 static var detail := 1.0
+
+
+## Haute : fleurs et touffes visibles 1,6 fois plus loin, herbe 3D sur un plus grand rayon.
+static func flore_reach() -> float:
+	return 1.6 if detail > 1.0 else 1.0
+
+
+static func grass_radius() -> float:
+	return 8.0 if detail > 1.0 else 5.0
 
 
 static func set_detail(d: float) -> void:

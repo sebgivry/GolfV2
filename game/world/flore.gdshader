@@ -13,13 +13,14 @@ uniform vec2 baked_origin;
 uniform vec2 baked_size = vec2(1.0);
 uniform bool use_baked = false;
 uniform vec3 balle = vec3(0.0, -1000.0, 0.0);
+uniform float portee = 1.0; // Haute : fleurs et touffes visibles plus loin
 
 varying vec3 col;
 
 void vertex() {
 	vec3 pied = MODEL_MATRIX[3].xyz;
 	float dist = distance(pied, CAMERA_POSITION_WORLD);
-	float k = 1.0 - smoothstep(INSTANCE_CUSTOM.x * 0.72, INSTANCE_CUSTOM.x, dist);
+	float k = 1.0 - smoothstep(INSTANCE_CUSTOM.x * portee * 0.72, INSTANCE_CUSTOM.x * portee, dist);
 	k *= smoothstep(0.25, 0.9, distance(pied.xz, balle.xz));
 	k *= smoothstep(0.7, 1.4, dist);
 	if (k < 0.02) {

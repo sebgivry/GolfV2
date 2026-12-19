@@ -10,15 +10,17 @@ const MEASURE := 2.0
 const LATE_MS := 20.5 ## image en retard : plus d'un rafraîchissement de 120 Hz au-delà de 60 images/s
 const VIEWS := ["Départ", "Vol", "Green"]
 ## [nom, lissage (0 = aucun, 2, 4), sol simple, sans arbres, sans flore, résolution (1 = celle de l'écran)]
-## Cadence fixée à 60 images/s pendant le banc (sans le repli automatique, qui faussait la 1re version).
+## Sans limite de cadence pendant le banc, et sans le repli automatique (qui faussait la 1re version).
 ## ★ = réglage actuel du jeu.
-## Banc 3 (20 déc.) : deux passes, détails des arbres normaux puis ceux de la Haute (le trou est rechargé).
+## Banc 4 : sans limite de cadence. À 60 images/s, le téléphone baisse la fréquence de sa carte graphique
+## (elle prend alors ~13 ms quoi qu'on dessine) : seul le nombre d'images au-dessus de 60 dit la marge réelle.
+## Deux passes, détails normaux puis ceux de la Haute (arbres, fleurs, herbe ; le trou est rechargé).
 const CONFIGS := [
 	["Équilibrée 2x 90 %", 2, false, false, false, 0.9],
 	["Haute 4x 100 %", 4, false, false, false, 1.0],
-	["4x 100 %, sans arbres", 4, false, true, false, 1.0],
+	["4x 115 % (suréchant.)", 4, false, false, false, 1.15],
 ]
-const PASSES := [["arbres normaux", 1.0], ["arbres Haute", TreeModels.DETAIL_HAUTE]]
+const PASSES := [["détails normaux", 1.0], ["détails Haute", TreeModels.DETAIL_HAUTE]]
 
 var main: Node
 var _pi := 0
@@ -172,7 +174,7 @@ func _finish() -> void:
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI 3 · %s · cadence 60\nGPU = carte graphique, CPU = préparation du rendu,\nscr = étape du jeu, attentes comprises (ms par image) ; retard = images > 20 ms\n\n" % OS.get_model_name()
+	var txt := "BANC D'ESSAI 4 · %s · sans limite (max 120)\nGPU = carte graphique, CPU = préparation du rendu,\nscr = étape du jeu, attentes comprises (ms par image) ; retard = images > 20 ms\n\n" % OS.get_model_name()
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:
