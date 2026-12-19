@@ -708,10 +708,18 @@ func _build_sheets() -> void:
 
 	# --- L'effet : la balle en grand; on glisse le point là où le bâton va la frapper
 	var e := _sheet("effet", "Effet sur la balle", "Glisse le point rouge sur la balle, ou choisis un effet tout fait")
+	var eh := HBoxContainer.new()
+	eh.add_theme_constant_override("separation", 26)
+	eh.alignment = BoxContainer.ALIGNMENT_CENTER
+	e.add_child(eh)
 	spin_ball = SpinBall.new()
-	spin_ball.custom_minimum_size = Vector2(380, 380)
-	spin_ball.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	e.add_child(spin_ball)
+	spin_ball.custom_minimum_size = Vector2(400, 400)
+	spin_ball.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	eh.add_child(spin_ball)
+	var preview := SpinPreview.new()
+	preview.custom_minimum_size = Vector2(380, 440)
+	eh.add_child(preview)
+	spin_ball.on_values = func(sp: int, sd: int): preview.set_values(sp, sd)
 	spin_label = _label(e, "", 32, INK)
 	spin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	spin_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART

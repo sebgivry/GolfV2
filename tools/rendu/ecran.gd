@@ -66,6 +66,9 @@ func _setup(s: String) -> void:
 			main.world.skip_flyover()
 		"club":
 			main.ui.open_sheet("club") if main.ui.has_method("open_sheet") else (main.ui.club_popup.set("visible", true))
+		"effet2":
+			main._set_fx(2, -2)
+			main.ui.open_sheet("effet")
 		"effet":
 			main.ui.open_sheet("effet") if main.ui.has_method("open_sheet") else (main.ui.spin_popup.set("visible", true))
 		"jauge":
