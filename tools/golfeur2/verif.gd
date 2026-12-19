@@ -8,7 +8,7 @@ func _initialize() -> void:
 	await process_frame
 	var anim: AnimationPlayer = g._anim
 	var worst := 0.0
-	for i in range(0, Clubs.LIST.size()):
+	for i in range(1, Clubs.LIST.size()): # le fer droit frappe dans la pose de l'adresse
 		g.set_club(i)
 		anim.play("Elan")
 		g.pose_at(GolferBody.T_IMPACT)
