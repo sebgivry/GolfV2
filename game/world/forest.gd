@@ -136,7 +136,7 @@ static func _toon_tint(mi: int, rnd: float) -> Color:
 	var pal: Array = TOON_GREENS
 	match mi:
 		TreeModels.FEUILLU:
-			pal = TOON_AUTUMN if j < 0.16 else TOON_GREENS
+			pal = TOON_AUTUMN if j < 0.08 else TOON_GREENS
 		TreeModels.TREMBLE:
 			pal = TOON_ASPEN
 		TreeModels.BUISSON:
@@ -224,8 +224,14 @@ func _decor(c: Course, ground: Terrain) -> void:
 			var rnd := r.next()
 			if not inner.has_point(Vector2(px, py)):
 				var h := 11.0 + rnd * 9.0
+				var conif := 0.22
+				if _toon:
+					# Allure dessin : lisière irrégulière (grands sapins au-dessus des feuillus), pas un mur
+					var rh := r.next()
+					h = 9.0 + rh * rh * 19.0
+					conif = 0.4
 				var foot := Vector3(px, ground.vis_height(px, py) - 0.3, py)
-				if r.next() < 0.22:
+				if r.next() < conif:
 					_tree(foot, h, h * 0.28, 0, rnd)
 				else:
 					_tree(foot, h, h * (0.3 + 0.08 * rnd), 1 + int(rnd * 3.0) % 3, rnd)

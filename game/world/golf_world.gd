@@ -337,6 +337,7 @@ func _set_baked(c: Course, tp: Callable) -> void:
 ## Sinon, l'étalonnage « photo » de _make_environment.
 func _set_style(vif: bool) -> void:
 	_vif = vif
+	grass.short_off = vif
 	_terrain_mat.set_shader_parameter("vif", 1.0 if vif else 0.0)
 	_env.glow_enabled = vif
 	_env.glow_intensity = 0.4
@@ -756,13 +757,15 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var ahead := lerpf(22.0, clampf(to_hole * 0.8, 6.0, 22.0), near)
 		# Avec le golfeur à côté de la balle, la caméra recule et monte un peu pour le voir en entier
 		var gk := 1.0 if golfer.visible else 0.0
-		var addr_back := lerpf(lerpf(ADDR_BACK, ADDR_BACK_GOLFER, gk), 3.6 + gk, near)
-		var addr_up := lerpf(lerpf(ADDR_UP, ADDR_UP_GOLFER, gk), 1.9, near)
+		# Style vif : caméra plus proche et plus basse, regard plus à l'horizontale (le golfeur domine l'image)
+		var vk := 1.0 if _vif else 0.0
+		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 4.5, vk), gk), 3.6 + gk, near)
+		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 1.5, vk), gk), 1.9, near)
 		pos = ballp - d * addr_back + Vector3(0, addr_up, 0)
 		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
 		pos = rig.clear_address(ballp, pos)
 		var hole_y := course.height(course.hole_x, course.hole_y)
-		var look_y := lerpf(ballp.y - ADDR_DROP, lerpf(ballp.y, hole_y, 0.7) - 1.2, near)
+		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 2.7, vk), lerpf(ballp.y, hole_y, 0.7) - 1.2, near)
 		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
 		if golfer.visible:
 			# On se décale un peu vers le golfeur (il se tient plus loin de la balle avec le bois 1)

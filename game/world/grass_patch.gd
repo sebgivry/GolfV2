@@ -18,6 +18,7 @@ const LIE := {
 }
 
 var _key := Vector3(INF, INF, INF)
+var short_off := false ## style « dessin » : pas de brins sur l'herbe rase (allée, départ, collet), gazon lisse
 var _mat := ShaderMaterial.new()
 var _local: Array[Vector3] = [] ## position (x, z) et rotation de chaque brin, tirées une fois
 
@@ -78,7 +79,7 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 		visible = false
 		return
 	visible = true
-	var key := Vector3(x, y, float(surface))
+	var key := Vector3(x, y, float(surface) + (100.0 if short_off else 0.0))
 	if key.is_equal_approx(_key):
 		return
 	_key = key
@@ -105,7 +106,7 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 		var lie: Array = LIE[s]
 		var r := Vector2(l.x, l.z).length() / RADIUS
 		# Herbe rase (allée, départ, collet) : invisible au-delà de 2,5 m, on ne la dessine pas
-		if lie[0] < 0.03 and r > 0.5:
+		if lie[0] < 0.03 and (r > 0.5 or short_off):
 			continue
 		var h: float = lie[0] * h_rand * (1.0 - r * r)
 		var b := Basis(lean_axis, lean_a) * Basis(Vector3.UP, l.y) * Basis.from_scale(Vector3(wide, maxf(h, 0.001), 1.0))

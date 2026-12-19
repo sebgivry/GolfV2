@@ -132,9 +132,9 @@ void fragment() {
 	vec4 ph2 = texture(photo, vec2(p.y, -p.x) / (photo_m * 0.37) + 0.31) * 2.0 - 1.0;
 	// Relief du scan (normale), au soleil : brins, creux, mottes
 	vec4 pn = texture(photo_n, p / photo_m) * 2.0 - 1.0;
-	ph *= 1.0 - 0.8 * vif;
-	ph2 *= 1.0 - 0.6 * vif;
-	pn *= 1.0 - 0.75 * vif;
+	ph *= 1.0 - 0.95 * vif;
+	ph2 *= 1.0 - 0.85 * vif;
+	pn *= 1.0 - 0.9 * vif;
 
 	// ---- les surfaces, de la plus large à la plus fine
 	vec3 c = srgb(DEEP_ROUGH);
@@ -166,14 +166,14 @@ void fragment() {
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
 	float st = stripes(across + 0.0, 9.0);
 	// Bandes de tonte un peu moins marquées (lumière rasante sur l'herbe couchée, pas deux peintures)
-	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.42, vif) + 0.5);
+	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.12, vif) + 0.5);
 	fair_c *= 1.0 + ph.r * 1.15 * near_f;
 	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
 	c = mix(c, fair_c, fair);
 	// Départ : rectangle tondu ras, coins arrondis
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
 	float tee_in = inside(tee_d, 0.05);
-	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(across, 1.5) * 0.4 + 0.5) * (1.0 + ph.r * 1.1 * near_f);
+	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(across, 1.5) * mix(0.4, 0.1, vif) + 0.5) * (1.0 + ph.r * 1.1 * near_f);
 	c = mix(c, tee_c, tee_in);
 	// Autres greens (autres trous) : comme un collet
 	c = mix(c, srgb(COLLAR) * (1.0 + ph.r * near_f), inside(other, 0.05));
@@ -229,7 +229,7 @@ void fragment() {
 	float bk_edge = min(min(buv.x, 1.0 - buv.x) * baked_size.x, min(buv.y, 1.0 - buv.y) * baked_size.y);
 	float bk = use_baked ? smoothstep(0.0, 2.0, bk_edge) : 0.0;
 	if (bk > 0.0) {
-		c *= mix(vec3(1.0), texture(baked_tint, buv).rgb * 2.0, bk * (1.0 - on_green) * (1.0 - 0.6 * vif));
+		c *= mix(vec3(1.0), texture(baked_tint, buv).rgb * 2.0, bk * (1.0 - on_green) * (1.0 - 0.85 * vif));
 	}
 
 	if (vif > 0.0) {
@@ -277,7 +277,9 @@ void fragment() {
 	vec3 base = sky_light(n) * mix(0.8, 1.0, ao) * 0.92 + SUN_COL * ndl * 1.4 * SHADOW_FLOOR;
 	sun_part = SUN_COL * ndl * 1.4 * (1.0 - SHADOW_FLOOR) * sunlit;
 	// Style vif : l'ombre reste claire et bleutée (ciel plus fort), jamais un trou noir
-	base *= mix(vec3(1.0), vec3(1.12, 1.22, 1.45), vif * (1.0 - sunlit));
+	// Style vif : soleil franc et ciel plus faible (ombres nettes, golfeur compris), ombre bleutée
+	base *= mix(vec3(1.0), vec3(0.62, 0.68, 0.86), vif);
+	sun_part *= 1.0 + 0.3 * vif;
 	ALBEDO = c;
 	EMISSION = c * base;
 	ROUGHNESS = 1.0;
