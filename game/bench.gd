@@ -15,10 +15,10 @@ const VIEWS := ["Départ", "Vol", "Green"]
 ## Banc 4 : sans limite de cadence. À 60 images/s, le téléphone baisse la fréquence de sa carte graphique
 ## (elle prend alors ~13 ms quoi qu'on dessine) : seul le nombre d'images au-dessus de 60 dit la marge réelle.
 ## Deux passes, détails normaux puis ceux de la Haute (arbres, fleurs, herbe ; le trou est rechargé).
+## (Suréchantillonnage à 115 % essayé le 19 déc. : 50 images/s en vol, retiré.)
 const CONFIGS := [
 	["Équilibrée 2x 90 %", 2, false, false, false, 0.9],
 	["Haute 4x 100 %", 4, false, false, false, 1.0],
-	["4x 115 % (suréchant.)", 4, false, false, false, 1.15],
 ]
 const PASSES := [["détails normaux", 1.0], ["détails Haute", TreeModels.DETAIL_HAUTE]]
 
