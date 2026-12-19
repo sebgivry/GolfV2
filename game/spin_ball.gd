@@ -67,7 +67,7 @@ func _draw() -> void:
 	var c := size * 0.5
 	var r := _radius()
 	var tex := MenuStyle.ui_tex("balle_effet")
-	if tex != null and r > 30.0:
+	if tex != null and r > 18.0:
 		_draw_3d(c, r, tex)
 		return
 	# Balle : ombre, dégradé simple, alvéoles
@@ -102,14 +102,14 @@ func _draw_3d(c: Vector2, r: float, tex: Texture2D) -> void:
 	draw_line(c - Vector2(r * 0.86, 0), c + Vector2(r * 0.86, 0), ax, 2.0, true)
 	draw_line(c - Vector2(0, r * 0.86), c + Vector2(0, r * 0.86), ax, 2.0, true)
 	draw_arc(c, r * 0.8, 0.0, TAU, 64, Color(0.25, 0.32, 0.45, 0.25), 2.0, true)
-	for i in 5:
+	for i in (5 if r > 60.0 else 0):
 		for j in 5:
 			var p := c + Vector2(i - 2, j - 2) * 0.5 * r * 0.8
 			if (p - c).length() <= r * 0.82:
 				draw_circle(p, maxf(3.0, r * 0.022), Color(0.25, 0.32, 0.45, 0.45))
 	var dot := c + (Vector2(side, spin) * 0.5).limit_length(1.0) * r * 0.8
 	# Flèche de rotation : du centre vers le point (le bâton frappe là, la balle tourne dans l'autre sens)
-	if side != 0 or spin != 0:
+	if (side != 0 or spin != 0) and r > 60.0:
 		var d := (dot - c).normalized()
 		var a0 := atan2(d.y, d.x)
 		var col := Color("#2f7ff5")
@@ -123,6 +123,8 @@ func _draw_3d(c: Vector2, r: float, tex: Texture2D) -> void:
 		var hs := maxf(12.0, r * 0.1)
 		draw_colored_polygon(PackedVector2Array([tip + tan * hs * 1.4, tip + nrm * hs * 0.8, tip - nrm * hs * 0.8]), col)
 	var dr := maxf(7.0, r * 0.11)
+	if r <= 60.0:
+		dr = maxf(5.0, r * 0.16)
 	draw_circle(dot, dr * 1.9, Color(DOT, 0.22))
 	draw_circle(dot + Vector2(1, 3), dr + 2.0, Color(0, 0, 0, 0.35))
 	draw_circle(dot, dr + 2.0, Color.WHITE)
