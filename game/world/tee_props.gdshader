@@ -18,6 +18,7 @@ void vertex() {
 	w_n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	w_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	sunlit = use_baked ? textureLod(baked_light, (w_p.xz - baked_origin) / baked_size, 0.0).r : 1.0;
+	sunlit = max(sunlit, UV.x);
 }
 
 void fragment() {

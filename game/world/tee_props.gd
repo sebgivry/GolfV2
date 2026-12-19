@@ -7,6 +7,8 @@ extends RefCounted
 const FICHIER := "res://assets/parcours/objets/depart_%02d.glb"
 ## Objets étalés au sol : chaque sommet suit le relief (les autres restent droits, posés d'un bloc)
 const SOUPLES := ["massif", "roches"]
+## Objets rigides qui s'inclinent avec la pente du sol
+const PENCHES := ["voiturette", "cloture"]
 
 
 ## Pose les objets du trou sous parent. Renvoie faux si le trou n'en a pas.
@@ -20,11 +22,17 @@ static func build(c: Course, ground: Terrain, parent: Node3D, terrain_mat: Shade
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
+	var uv := PackedVector2Array() ## x = 1 : ombre portée cuite dans le sol, l'objet lui-même reste au soleil
 	for mi: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
 		var b := mi.transform.basis
 		var at := mi.position + origin
 		at.y = ground.vis_height(at.x, at.z)
 		var nom := String(mi.name)
+		if PENCHES.any(func(s: String) -> bool: return nom.begins_with(s)):
+			var e := 0.9
+			var up := Vector3(ground.vis_height(at.x - e, at.z) - ground.vis_height(at.x + e, at.z), 2.0 * e,
+				ground.vis_height(at.x, at.z - e) - ground.vis_height(at.x, at.z + e)).normalized()
+			b = Basis(Quaternion(Vector3.UP, up)) * b
 		var souple := SOUPLES.any(func(s: String) -> bool: return nom.begins_with(s))
 		for s in mi.mesh.get_surface_count():
 			var a := mi.mesh.surface_get_arrays(s)
@@ -37,6 +45,7 @@ static func build(c: Course, ground: Terrain, parent: Node3D, terrain_mat: Shade
 					p.y += ground.vis_height(p.x, p.z) - at.y
 				verts.append(p)
 				norms.append((b * sn[i]).normalized())
+				uv.append(Vector2(1.0 if nom == "voiturette" else 0.0, 0.0))
 			cols.append_array(a[Mesh.ARRAY_COLOR])
 			for i in (a[Mesh.ARRAY_INDEX] as PackedInt32Array):
 				idx.append(base + i)
@@ -48,6 +57,7 @@ static func build(c: Course, ground: Terrain, parent: Node3D, terrain_mat: Shade
 	arrays[Mesh.ARRAY_VERTEX] = verts
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_COLOR] = cols
+	arrays[Mesh.ARRAY_TEX_UV] = uv
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

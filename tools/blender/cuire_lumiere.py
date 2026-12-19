@@ -65,6 +65,31 @@ def poser_arbres(racine, info):
         coll.objects.link(o)
 
 
+def poser_voiturette(racine, info, hs):
+    """Son ombre est cuite : elle est trop loin du départ pour l'ombre en temps réel du jeu."""
+    f = os.path.join(racine, 'assets', 'parcours', 'objets', 'depart_%02d.glb' % info['trou'])
+    if not os.path.exists(f):
+        return
+    avant = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=f)
+    bpy.context.view_layer.update()
+    for o in [o for o in bpy.data.objects if o not in avant]:
+        if o.type == 'MESH' and o.name.startswith('voiturette'):
+            x, y = o.location.x, -o.location.y
+            z = float(hs[int(round((y - info['y0']) / info['res'])), int(round((x - info['x0']) / info['res']))])
+            me = o.data.copy()
+            m = o.matrix_world.copy()
+            for v in me.vertices:
+                p = m @ v.co
+                v.co = (p.x, -p.y, p.z - o.location.z + z)
+            me.materials.clear()
+            me.materials.append(mat_mat('Voiturette'))
+            me.update()
+            bpy.context.scene.collection.objects.link(bpy.data.objects.new('ombre_voiturette', me))
+            print('voiturette posée en %.1f, %.1f' % (x, y))
+        bpy.data.objects.remove(o)
+
+
 def grille(info, hs):
     nx, ny, res = info['nx'], info['ny'], info['res']
     jj, ii = np.mgrid[0:ny, 0:nx]
@@ -133,6 +158,7 @@ def main():
     fond.inputs['Color'].default_value = (1, 1, 1, 1)
     terr = grille(info, hs)
     poser_arbres(projet, info)
+    poser_voiturette(projet, info, hs)
     sd = bpy.data.lights.new('Soleil', 'SUN')
     sd.energy = 3.0
     sd.angle = math.radians(1.2)

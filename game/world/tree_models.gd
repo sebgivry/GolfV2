@@ -19,10 +19,11 @@ const DESSIN := "res://assets/parcours/objets/arbres.glb"
 ## Proche : vrai maillage jusqu'à LOD0 ; de LOD0 à LOD1, fondu vers l'image lointaine.
 const LOD0 := 120.0
 const LOD1 := 140.0
-## Arbres du style dessin (volumes pleins) : bascule franche vers le maillage lointain, sans pointillé
+## Arbres du style dessin (volumes pleins) : chaque maillage glisse vers la forme du suivant avant la bascule
 const TOON_LOD0 := 55.0
 const TOON_LOD1 := 165.0
-const BUISSON_LOD := 35.0
+const BUISSON_LOD0 := 32.0
+const BUISSON_LOD1 := 85.0
 
 
 static var _models: Array = []
@@ -75,8 +76,8 @@ static func _load_dessin() -> void:
 	for nom: String in ["feuillu", "tremble", "sapin_a", "sapin_b", "sapin_c", "buisson", "erable", "feuillu_b"]:
 		var m := Model.new()
 		m.name = nom
-		m.lod0 = BUISSON_LOD if nom == "buisson" else TOON_LOD0
-		m.lod1 = BUISSON_LOD if nom == "buisson" else TOON_LOD1
+		m.lod0 = BUISSON_LOD0 if nom == "buisson" else TOON_LOD0
+		m.lod1 = BUISSON_LOD1 if nom == "buisson" else TOON_LOD1
 		var a := (scene.get_node(nom + "_pres") as MeshInstance3D).mesh.surface_get_arrays(0)
 		m.far = (scene.get_node(nom + "_loin") as MeshInstance3D).mesh.surface_get_arrays(0)
 		# Couronne : boîte du feuillage (UV.x = 1)
@@ -85,7 +86,7 @@ static func _load_dessin() -> void:
 		var lo := Vector3.INF
 		var hi := -Vector3.INF
 		for i in vs.size():
-			if uv[i].x > 0.5:
+			if uv[i].x > 0.5 and uv[i].x < 1.5: # sans les petites feuilles détachées (2)
 				lo = lo.min(vs[i])
 				hi = hi.max(vs[i])
 		m.height = hi.y
@@ -104,8 +105,24 @@ static func _dessin(m: Model, a: Array, d0: float, d1: float) -> ArrayMesh:
 	arr.resize(Mesh.ARRAY_MAX)
 	for k: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_INDEX]:
 		arr[k] = a[k]
+	# Cibles du fondu (arbres.py) : écart + occlusion, puis normale et couleur sur 8 bits
+	var n: int = (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	arr[Mesh.ARRAY_CUSTOM0] = a[Mesh.ARRAY_CUSTOM0]
+	var c1: PackedFloat32Array = a[Mesh.ARRAY_CUSTOM1]
+	var c2: PackedFloat32Array = a[Mesh.ARRAY_CUSTOM2]
+	var b1 := PackedByteArray()
+	var b2 := PackedByteArray()
+	b1.resize(n * 4)
+	b2.resize(n * 4)
+	for i in n * 4:
+		b1.encode_s8(i, roundi(clampf(c1[i], -1.0, 1.0) * 127.0))
+		b2[i] = roundi(clampf(c2[i], 0.0, 1.0) * 255.0)
+	arr[Mesh.ARRAY_CUSTOM1] = b1
+	arr[Mesh.ARRAY_CUSTOM2] = b2
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {},
+		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_SNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+		| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT))
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://game/world/tree_dessin.gdshader")
 	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/feuilles.png"))

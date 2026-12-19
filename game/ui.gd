@@ -558,12 +558,45 @@ func _build_bottom(col: VBoxContainer) -> void:
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			meter.tap(Time.get_ticks_usec())) # heure du toucher, lue tout de suite
 	tap_row.add_child(tap_pad)
+	_skin_tap_pad()
 	var lift := Control.new() # marge au-dessus de la barre de gestes
 	lift.custom_minimum_size = Vector2(0, 24)
 	lift.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(lift)
 	seed_label = _small(box, "")
 	seed_label.visible = false
+
+
+## FRAPPER : le disque doré en relief (image Blender), toujours rond quelle que soit la place du bouton.
+func _skin_tap_pad() -> void:
+	var up := MenuStyle.ui_tex("disque_or")
+	var dn := MenuStyle.ui_tex("disque_or_bas")
+	if up == null or dn == null:
+		return
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		tap_pad.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	var disc := TextureRect.new()
+	disc.texture = up
+	disc.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	disc.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	disc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	disc.offset_left = -20
+	disc.offset_right = 20
+	disc.offset_top = -20
+	disc.offset_bottom = 12
+	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	disc.show_behind_parent = true
+	tap_pad.add_child(disc)
+	tap_pad.button_down.connect(func(): disc.texture = dn)
+	tap_pad.button_up.connect(func(): disc.texture = up)
+	tap_pad.add_theme_font_override("font", MenuStyle.font("titre"))
+	tap_pad.add_theme_font_size_override("font_size", 50)
+	tap_pad.add_theme_color_override("font_outline_color", Color("#8a5200"))
+	tap_pad.add_theme_constant_override("outline_size", 10)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		tap_pad.add_theme_color_override(c, Color.WHITE)
+	tap_pad.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
+	tap_pad.draw.connect(func(): disc.modulate.a = 0.45 if tap_pad.disabled else 1.0)
 
 
 ## Bâton choisi dans la barre de réglage.
@@ -1471,6 +1504,80 @@ func _variation(t: Theme, name: String, normal: StyleBox, down: StyleBox, fg := 
 
 
 func _make_theme() -> Theme:
+	var t := _make_flat_theme()
+	_apply_skins(t)
+	return t
+
+
+## Habillages en relief (rendus dans Blender, assets/ui/) par-dessus le thème de base.
+func _apply_skins(t: Theme) -> void:
+	var sk := func(shape: String, color: String, down := false, alpha := 1.0) -> StyleBox:
+		return MenuStyle.skin(shape, color, down, alpha)
+	if sk.call("bouton_p", "verre") == null:
+		return # images absentes : on garde le thème plat
+	var glass: StyleBox = sk.call("bouton_p", "verre", false, 0.92)
+	var glass_dn: StyleBox = sk.call("bouton_p", "verre", true, 0.95)
+	_variation(t, "Button", glass, glass_dn)
+	_variation(t, "ChipButton", glass, glass_dn)
+	var rnd: StyleBox = sk.call("rond", "verre", false, 0.92)
+	var rnd_dn: StyleBox = sk.call("rond", "verre", true, 0.95)
+	for x in [rnd, rnd_dn]:
+		x.content_margin_left = 4
+		x.content_margin_right = 4
+	_variation(t, "RoundButton", rnd, rnd_dn)
+	var hole: StyleBox = MenuStyle.panel_box(10, 0.9)
+	hole.content_margin_left = 22
+	hole.content_margin_right = 18
+	var hole_dn: StyleBox = MenuStyle.panel_box(10, 0.9, "clair")
+	hole_dn.content_margin_left = 22
+	hole_dn.content_margin_right = 18
+	_variation(t, "HoleCard", hole, hole_dn)
+	var on: StyleBox = sk.call("bouton_p", "or")
+	_variation(t, "ModeButton", glass, glass_dn, INK, on, BG)
+	var card: StyleBox = sk.call("bouton_p", "verre", false, 0.95)
+	var card_on: StyleBox = sk.call("bouton_p", "or")
+	for x in [card, card_on]:
+		x.content_margin_top = 8
+		x.content_margin_bottom = 14
+	_variation(t, "ClubCard", card, card_on, INK, card_on, BG)
+	_variation(t, "PrimaryButton", sk.call("bouton_p", "or"), sk.call("bouton_p", "or", true), BG)
+	_variation(t, "NextButton", sk.call("bouton_p", "vert"), sk.call("bouton_p", "vert", true))
+	var pad: StyleBox = sk.call("disque", "or")
+	var pad_dn: StyleBox = sk.call("disque", "or", true)
+	_variation(t, "TapPad", pad, pad_dn, BG)
+	var pad_off: StyleBox = sk.call("disque", "or", false, 0.4)
+	t.set_stylebox("disabled", "TapPad", pad_off)
+	# Panneaux en relief, un peu transparents au-dessus du parcours
+	var panel: StyleBox = MenuStyle.panel_box(14, 0.9)
+	panel.content_margin_left = 18
+	panel.content_margin_right = 18
+	t.set_stylebox("panel", "PanelContainer", panel)
+	var bar: StyleBox = MenuStyle.panel_box(6, 0.9)
+	bar.content_margin_left = 8
+	bar.content_margin_right = 8
+	bar.content_margin_bottom = 10
+	t.set_stylebox("panel", "SetupBar", bar)
+	var sheet: StyleBox = MenuStyle.panel_box(24, 0.98)
+	sheet.content_margin_left = 30
+	sheet.content_margin_right = 30
+	sheet.content_margin_top = 16
+	sheet.expand_margin_bottom = 60 # coins du bas sous le bord de l'écran
+	t.set_stylebox("panel", "Sheet", sheet)
+	var lbox: StyleBox = MenuStyle.panel_box(8, 0.82)
+	lbox.content_margin_left = 20
+	lbox.content_margin_right = 20
+	t.set_stylebox("panel", "LieBadge", lbox)
+	var rc: StyleBox = MenuStyle.panel_box(22, 0.92)
+	rc.content_margin_left = 26
+	rc.content_margin_right = 26
+	t.set_stylebox("panel", "ResultCard", rc)
+	var bn: StyleBox = MenuStyle.panel_box(18, 0.94, "clair")
+	bn.content_margin_left = 50
+	bn.content_margin_right = 50
+	t.set_stylebox("panel", "Banner", bn)
+
+
+func _make_flat_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 26
 	t.set_color("font_color", "Label", INK)

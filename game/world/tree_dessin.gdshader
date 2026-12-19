@@ -2,7 +2,9 @@ shader_type spatial;
 // Arbres du style dessin, de près et à moyenne distance (game/world/forest.gd) : volumes pleins modelés et peints par sommet dans
 // Blender (tools/blender/arbres.py), occlusion dans l'alpha. Une seule petite image grise pour le grain des feuilles, aucune transparence : chaque
 // pixel n'est dessiné qu'une fois. Même soleil et même ciel que le sol et les objets du départ.
-// UV.x : 1 = feuillage, 0 = bois ; UV.y : hauteur 0..1. INSTANCE_CUSTOM : teinte.
+// UV.x : 1 = feuillage, 2 = petite feuille détachée, 0 = bois ; UV.y : hauteur 0..1. INSTANCE_CUSTOM : teinte.
+// CUSTOM0 à 2 : où va chaque sommet (écart, normale, couleur, occlusion) dans le maillage suivant. Avant la
+// bascule, l'arbre glisse vers cette forme : le changement de maillage ne se voit pas.
 render_mode unshaded, shadows_disabled;
 
 #include "res://game/world/look.gdshaderinc"
@@ -19,31 +21,40 @@ varying vec3 w_n;
 varying float leaf;
 varying vec3 w_p;
 varying vec3 tint;
+varying float grain; // le grain des feuilles s'adoucit au loin
 
 void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
 	vec3 cc = (MODEL_MATRIX * vec4(crown_c, 1.0)).xyz;
 	float dist = distance(foot.xz, CAMERA_POSITION_WORLD.xz);
+	leaf = min(UV.x, 1.0);
 	if (dist < lod0 || dist >= lod1) {
 		VERTEX = vec3(0.0, -1.0e6, 0.0);
 	} else {
-		// Caméra de vol dans la couronne : le feuillage se replie au lieu de remplir l'écran
+		// Glissement vers le maillage suivant, sur le dernier quart de la distance
+		float m = smoothstep(lod1 * 0.70, lod1 * 0.985, dist);
+		VERTEX += CUSTOM0.xyz * m;
+		NORMAL = mix(NORMAL, CUSTOM1.xyz, m);
+		COLOR = mix(COLOR, vec4(CUSTOM2.rgb, CUSTOM0.w), m);
+		// Caméra dans la couronne : le feuillage se replie au lieu de remplir l'écran
 		vec3 rw = crown_r * vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
-		float k = smoothstep(1.05, 1.6, length((CAMERA_POSITION_WORLD - cc) / rw));
-		VERTEX = mix(VERTEX, crown_c + (VERTEX - crown_c) * k, UV.x);
+		float k = smoothstep(0.95, 1.25, length((CAMERA_POSITION_WORLD - cc) / rw));
+		VERTEX = mix(VERTEX, crown_c + (VERTEX - crown_c) * k, leaf);
 		// Vent : la cime ondule doucement
 		float ph = foot.x * 0.13 + foot.z * 0.07;
 		VERTEX.xz += vec2(sin(TIME * 1.1 + ph), cos(TIME * 0.9 + ph * 1.3)) * 0.006 * height * UV.y * UV.y;
-		VERTEX.y += sin(TIME * 1.7 + ph + VERTEX.x * 1.3 + VERTEX.z) * 0.002 * height * UV.x;
+		VERTEX.y += sin(TIME * 1.7 + ph + VERTEX.x * 1.3 + VERTEX.z) * 0.002 * height * leaf;
+		// Les petites feuilles frémissent
+		VERTEX += NORMAL * sin(TIME * 4.3 + VERTEX.x * 9.0 + VERTEX.y * 7.0 + ph) * 0.0045 * height * step(1.5, UV.x) * (1.0 - m);
 	}
 	w_n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	w_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	leaf = UV.x;
-	tint = mix(vec3(1.0), INSTANCE_CUSTOM.rgb, UV.x);
+	tint = mix(vec3(1.0), INSTANCE_CUSTOM.rgb, leaf);
+	grain = mix(1.0, 0.45, smoothstep(80.0, 160.0, dist));
 }
 
 void fragment() {
 	vec3 n = normalize(w_n);
-	float g = mix(1.0, 0.40 + 1.2 * texture(feuilles, UV2).r, leaf);
+	float g = 1.0 + (texture(feuilles, UV2).r - 0.5) * mix(1.5, 1.2 * grain, leaf);
 	ALBEDO = COLOR.rgb * tint * g * foliage_light(n, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a);
 }

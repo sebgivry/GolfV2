@@ -21,5 +21,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = col * mix(1.0, 0.40 + 1.2 * texture(feuilles, UV2).r, leaf);
+	ALBEDO = col * mix(1.0, 1.0 + 0.54 * (texture(feuilles, UV2).r - 0.5), leaf);
 }

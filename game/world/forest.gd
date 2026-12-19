@@ -155,7 +155,9 @@ func _near_node(model: int, list: Array, mid := false) -> MultiMeshInstance3D:
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Une zone entière plus loin que le fondu : rien à dessiner
-	mi.visibility_range_end = (md.lod1 if mid else md.lod0) + TOON_ZONE * 0.75 if _toon else TreeModels.LOD1 + ZONE * 0.75
+	# Style dessin : la distance de Godot va au centre de la zone et compte la hauteur de la caméra. Marge large :
+	# avec une marge juste, les arbres d'un coin de zone disparaissaient pendant le survol.
+	mi.visibility_range_end = (md.lod1 if mid else md.lod0) + TOON_ZONE + 40.0 if _toon else TreeModels.LOD1 + ZONE * 0.75
 	return mi
 
 

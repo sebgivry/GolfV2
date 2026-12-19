@@ -96,7 +96,7 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 		var h_rand := rnd.randf_range(0.55, 1.35)
 		var lean_axis := Vector3(rnd.randf_range(-1, 1), 0, rnd.randf_range(-1, 1)).normalized()
 		var lean_a := rnd.randf_range(0.0, 0.55)
-		var wide := rnd.randf_range(0.8, 1.6)
+		var wide := rnd.randf_range(0.8, 1.6) * (1.9 if short_off else 1.0)
 		var t := rnd.randf_range(0.80, 1.15)
 		var tg := rnd.randf_range(0.94, 1.06)
 		var tb := rnd.randf_range(0.85, 1.0)
@@ -112,6 +112,8 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 		var b := Basis(lean_axis, lean_a) * Basis(Vector3.UP, l.y) * Basis.from_scale(Vector3(wide, maxf(h, 0.001), 1.0))
 		mm.set_instance_transform(n, Transform3D(b, Vector3(px, height.call(px, py) - 0.004, py)))
 		var c: Color = lie[1]
+		if short_off:
+			c = c * Color(0.86, 0.95, 0.80)
 		mm.set_instance_color(n, Color(c.r * t, c.g * t * tg, c.b * t * tb, phase))
 		n += 1
 	mm.visible_instance_count = n

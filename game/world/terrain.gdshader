@@ -132,9 +132,10 @@ void fragment() {
 	vec4 ph2 = texture(photo, vec2(p.y, -p.x) / (photo_m * 0.37) + 0.31) * 2.0 - 1.0;
 	// Relief du scan (normale), au soleil : brins, creux, mottes
 	vec4 pn = texture(photo_n, p / photo_m) * 2.0 - 1.0;
-	ph *= 1.0 - 0.95 * vif;
-	ph2 *= 1.0 - 0.85 * vif;
-	pn *= 1.0 - 0.9 * vif;
+	// Style vif : gazon peint (sol_dessin.py) ; herbe rase très douce, touffes franches dans le rough
+	ph *= mix(vec4(1.0), vec4(0.45, 1.0, 0.9, 0.35), vif);
+	ph2 *= mix(vec4(1.0), vec4(0.20, 0.15, 0.4, 0.3), vif);
+	pn *= mix(vec4(1.0), vec4(0.35, 0.35, 1.0, 1.0), vif);
 
 	// ---- les surfaces, de la plus large à la plus fine
 	vec3 c = srgb(DEEP_ROUGH);
@@ -167,11 +168,16 @@ void fragment() {
 	float st = stripes(across + 0.0, 9.0);
 	// Bandes de tonte un peu moins marquées (lumière rasante sur l'herbe couchée, pas deux peintures)
 	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.22, vif) + 0.5);
+	// Style vif : tonte croisée (bandes en biais, plus discrètes), comme un allée soignée
+	float biais = stripes(dot(p - tee, ax) * 0.94 + across * 0.34, 12.0);
+	fair_c *= 1.0 + vif * 0.032 * biais;
 	fair_c *= 1.0 + ph.r * 1.15 * near_f;
 	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
 	// Style vif : rough nettement plus profond, première coupe entre les deux, bord d'allée franc
 	c *= 1.0 - vif * mix(0.20, 0.07, cut1);
 	fair_c *= 1.0 + 0.05 * vif;
+	// Style vif : un filet clair souligne le bord de l'allée (brins couchés par la tondeuse)
+	fair_c *= 1.0 + vif * 0.16 * (1.0 - smoothstep(0.05, 0.38, -fw));
 	c = mix(c, fair_c, fair);
 	// Départ : rectangle tondu ras, coins arrondis
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
@@ -192,9 +198,28 @@ void fragment() {
 	c = mix(c, col_c, collar * (1.0 - on_green));
 	// Collet : tondu en couronne autour du green (fines bandes qui le suivent)
 	float ring_s = stripes(gd, 0.7);
-	c = mix(c, c * (1.0 + 0.05 * ring_s), collar * (1.0 - on_green));
+	c = mix(c, c * (1.0 + mix(0.05, 0.02, vif) * ring_s), collar * (1.0 - on_green));
+	// Style vif : collet net et plus profond, liseré clair de chaque côté ; le green ressort comme un tapis
+	float col_in = collar * (1.0 - on_green) * vif;
+	c *= 1.0 - 0.13 * col_in;
+	c *= 1.0 + col_in * 0.30 * (1.0 - smoothstep(0.02, 0.14, collar_m - gd));
+	c *= 1.0 - col_in * 0.28 * (1.0 - smoothstep(0.0, 0.22, gd));
 	float gs = stripes(dot(p - hole_pos, ax), 1.6);
 	vec3 green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), gs * 0.5 + 0.5);
+	if (vif > 0.0) {
+		// Tonte en damier : bandes dans le sens du jeu et en travers (les bandes en travers, plus marquées,
+		// donnent les distances) ; vert franc et lumineux, et un velours qui change avec l'angle du regard
+		float gt = stripes(dot(p - hole_pos, vec2(-ax.y, ax.x)), 1.6);
+		vec3 vue = normalize(CAMERA_POSITION_WORLD - wpos);
+		float velours = clamp(dot(normalize(vue.xz + vec2(1e-4)), -ax), -1.0, 1.0);
+		green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), 0.5 + gs * (0.40 + 0.12 * velours) + gt * 0.30);
+		green_col *= vec3(1.10, 1.17, 1.02);
+		green_col *= 1.0 + 0.16 * (1.0 - smoothstep(0.02, 0.16, -gd));
+		// Gazon usé et un peu plus clair autour de la coupe, ombre fine au bord du trou
+		float dh = length(p - hole_pos);
+		green_col *= 1.0 + 0.05 * (1.0 - smoothstep(0.3, 1.6, dh));
+		green_col *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.022, dh - hole_r));
+	}
 	green_col *= 1.0 + ph.r * 0.6 * near_f;
 	if (green_mode == 1) {
 		vec2 suv = (p - green_origin) / green_size;
@@ -280,7 +305,9 @@ void fragment() {
 	float rough_w = near_play * (1.0 - clamp(cut1 + collar + tee_in + inside(other, 0.05), 0.0, 1.0));
 	vec2 gxy = mix(pn.rg, pn.ba, rough_w);
 	float nk = (1.0 - smoothstep(12.0, 45.0, dist)) * grass * (1.0 - in_sand) * mix(1.0, 0.35, on_green);
-	vec3 nu = n + vec3(gxy.x, 0.0, -gxy.y) * 1.2 * nk;
+	// Style vif : sur le green et l'allée, les pentes accrochent un peu plus la lumière (on les lit mieux)
+	n = normalize(mix(n, vec3(n.x * 1.7, n.y, n.z * 1.7), vif * max(on_green, fair * 0.6) * (1.0 - in_sand)));
+	vec3 nu = n + vec3(gxy.x, 0.0, -gxy.y) * mix(1.2, 2.6, vif) * nk;
 	n = normalize(nu);
 	// Soleil avec la normale non normalisée : en moyenne, le relief n'assombrit pas l'herbe
 	float ndl = max(dot(nu, SUN_DIR), 0.0);

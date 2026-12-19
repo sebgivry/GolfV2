@@ -82,11 +82,7 @@ static func box(bg: Color, radius: int, border := Color(0, 0, 0, 0), bw := 0, pa
 ## Carte sombre (le contenu va dans la colonne rendue).
 static func card(parent: Control, pad := 32, bg := CARD) -> VBoxContainer:
 	var p := PanelContainer.new()
-	var sb := box(bg, 34, Color(1, 1, 1, 0.08), 2, pad)
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	sb.shadow_size = 16
-	sb.shadow_offset = Vector2(0, 8)
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel", panel_box(pad, bg.a))
 	parent.add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 18)
@@ -94,8 +90,117 @@ static func card(parent: Control, pad := 32, bg := CARD) -> VBoxContainer:
 	return v
 
 
-## Style « en relief » d'un bouton : bord du bas plus foncé, qui s'aplatit quand on appuie.
+# ---------------------------------------------------------------- habillages en relief (Blender)
+# Images rendues par tools/interface/rendu_boutons.py (assets/ui/). Chaque forme a sa géométrie :
+# [pixels par unité, rayon des coins (u), épaisseur visible du rebord (u), marge autour (u)].
+const _SKIN := {
+	"bouton": [60.0, 0.5, 0.13, 0.17], "bouton_p": [40.0, 0.5, 0.13, 0.17], "rond": [60.0, 0.75, 0.1, 0.17],
+	"disque": [110.0, 1.0, 0.1, 0.17], "panneau": [60.0, 0.55, 0.06, 0.13],
+}
+static var _tex := {}
+
+
+## Image de l'interface (assets/ui/<nom>.png), ou null si elle n'existe pas.
+static func ui_tex(name: String) -> Texture2D:
+	if not _tex.has(name):
+		var path := "res://assets/ui/%s.png" % name
+		_tex[name] = load(path) if ResourceLoader.exists(path) else null
+	return _tex[name]
+
+
+## Habillage en relief, étiré en 9 tranches. shape : "bouton", "bouton_p" (petit), "rond", "disque",
+## "panneau". color : "vert", "or", "bleu", "rouge", "verre", "blanc" (panneau : "", "clair", "blanc").
+## down : la version enfoncée (le dessus descend sur le rebord). Null si l'image manque.
+static func skin(shape: String, color := "verre", down := false, alpha := 1.0) -> StyleBox:
+	var name := ""
+	match shape:
+		"bouton":
+			name = "bouton_%s%s" % [color, "_bas" if down else ""]
+		"bouton_p":
+			name = "bouton_%s%s_p" % [color, "_bas" if down else ""]
+		"rond":
+			name = "rond_%s%s" % [color, "_bas" if down else ""]
+		"disque":
+			name = "disque_or%s" % ("_bas" if down else "")
+		"panneau":
+			name = "panneau" + ("_" + color if color != "" and color != "verre" else "")
+	var tex := ui_tex(name)
+	if tex == null:
+		return null
+	var g: Array = _SKIN[shape]
+	var ppu: float = g[0]
+	var r: float = g[1] * ppu
+	var lip: float = g[2] * ppu
+	var pad: float = g[3] * ppu
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	var w := tex.get_width()
+	var h := tex.get_height()
+	var side := minf(pad + r + 2.0, w * 0.5 - 1.0)
+	sb.texture_margin_left = side
+	sb.texture_margin_right = side
+	sb.texture_margin_top = minf(pad + r + 2.0, h * 0.5 - 1.0)
+	sb.texture_margin_bottom = minf(pad + r + 2.0, h * 0.5 - 1.0)
+	if shape == "rond" or shape == "disque": # image entière, étirée d'un bloc (reste ronde sur un carré)
+		sb.texture_margin_left = 0
+		sb.texture_margin_right = 0
+		sb.texture_margin_top = 0
+		sb.texture_margin_bottom = 0
+	# La marge transparente déborde du contrôle : le bouton visible remplit exactement son rectangle
+	sb.expand_margin_left = pad
+	sb.expand_margin_right = pad
+	sb.expand_margin_top = pad
+	sb.expand_margin_bottom = maxf(pad - lip, 0.0)
+	var shift := lip * 0.6 if down else 0.0
+	sb.content_margin_left = maxf(r * 0.6, 14.0)
+	sb.content_margin_right = maxf(r * 0.6, 14.0)
+	sb.content_margin_top = 4.0 + shift
+	sb.content_margin_bottom = lip + 4.0 - shift
+	sb.modulate_color = Color(1, 1, 1, alpha)
+	return sb
+
+
+## Nom de la couleur d'habillage la plus proche d'une couleur de bouton.
+static func skin_color(bg: Color) -> String:
+	if bg.a < 0.5 or bg.v < 0.45:
+		return "verre"
+	if bg.s < 0.2:
+		return "blanc" if bg.v > 0.8 else "verre"
+	var hh := bg.h
+	if hh < 0.05 or hh > 0.93:
+		return "rouge"
+	if hh < 0.2:
+		return "or"
+	if hh < 0.5:
+		return "vert"
+	return "bleu"
+
+
+## Habille un bouton en relief (normal, enfoncé, désactivé). shape vide : déduite de sa taille.
+static func skin_button(b: Button, color: String, shape := "", alpha := 1.0) -> bool:
+	if shape == "":
+		var m := b.custom_minimum_size
+		if m.x > 0.0 and absf(m.x - m.y) < 4.0:
+			shape = "rond"
+		else:
+			shape = "bouton" if m.y >= 100.0 else "bouton_p"
+	var up := skin(shape, color, false, alpha)
+	var dn := skin(shape, color, true, alpha)
+	if up == null or dn == null:
+		return false
+	for s in ["normal", "hover", "disabled"]:
+		b.add_theme_stylebox_override(s, up)
+	b.add_theme_stylebox_override("pressed", up if b.toggle_mode else dn)
+	b.add_theme_stylebox_override("hover_pressed", up if b.toggle_mode else dn)
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return true
+
+
+## Style « en relief » d'un bouton : habillage rendu dans Blender (sinon bord du bas plus foncé,
+## qui s'aplatit quand on appuie).
 static func bevel(b: Button, bg: Color, edge: Color, radius := 30, depth := 10) -> void:
+	if skin_button(b, skin_color(bg)):
+		return
 	for s in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 		if s == "focus":
 			b.add_theme_stylebox_override(s, StyleBoxEmpty.new())
@@ -110,6 +215,22 @@ static func bevel(b: Button, bg: Color, edge: Color, radius := 30, depth := 10) 
 			sb.shadow_size = 10 if not down else 4
 			sb.shadow_offset = Vector2(0, 6 if not down else 2)
 		b.add_theme_stylebox_override(s, sb)
+
+
+## Panneau en relief (habillage Blender), avec la marge intérieure pad.
+static func panel_box(pad := 28, alpha := 0.96, color := "") -> StyleBox:
+	var sb := skin("panneau", color, false, alpha)
+	if sb == null:
+		var f := box(CARD, 34, Color(1, 1, 1, 0.08), 2, pad)
+		f.shadow_color = Color(0, 0, 0, 0.35)
+		f.shadow_size = 16
+		f.shadow_offset = Vector2(0, 8)
+		return f
+	sb.content_margin_left = pad
+	sb.content_margin_right = pad
+	sb.content_margin_top = pad
+	sb.content_margin_bottom = pad + 4
+	return sb
 
 
 ## Gros bouton à une ou deux lignes (« JOUER » / « Ronde de 18 trous »).
@@ -132,10 +253,21 @@ static func big_button(parent: Control, text: String, sub: String, bg: Color, ed
 	if fg == NAVY:
 		t.add_theme_color_override("font_shadow_color", Color(1, 1, 1, 0.25))
 		t.add_theme_constant_override("shadow_offset_y", 2)
-	var d := label(v, sub, 26, Color(fg, 0.85), "demi")
+	else:
+		raised_text(t, edge.darkened(0.35), 10)
+	var d := label(v, sub, 26, Color(fg, 0.92), "demi")
 	d.name = "Detail"
 	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	d.visible = sub != ""
+	if fg != NAVY:
+		raised_text(d, edge.darkened(0.35), 6)
+	# Le texte descend avec le dessus du bouton quand on appuie
+	b.button_down.connect(func(): v.offset_top = 7; v.offset_bottom = -5)
+	b.button_up.connect(func(): v.offset_top = 0; v.offset_bottom = -12)
+	if b.get_theme_stylebox("normal") is StyleBoxTexture:
+		if parent != null:
+			parent.add_child(b)
+		return b
 	# Reflet en haut du bouton (aspect brillant)
 	var gloss := Panel.new()
 	gloss.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -153,6 +285,16 @@ static func big_button(parent: Control, text: String, sub: String, bg: Color, ed
 	if parent != null:
 		parent.add_child(b)
 	return b
+
+
+## Texte « en relief » : contour foncé et ombre portée sous les lettres.
+static func raised_text(l: Label, outline: Color, size_px := 8) -> void:
+	l.add_theme_color_override("font_outline_color", outline)
+	l.add_theme_constant_override("outline_size", size_px)
+	l.add_theme_color_override("font_shadow_color", Color(outline.darkened(0.4), 0.8))
+	l.add_theme_constant_override("shadow_offset_x", 0)
+	l.add_theme_constant_override("shadow_offset_y", maxi(3, size_px / 2))
+	l.add_theme_constant_override("shadow_outline_size", size_px)
 
 
 static func set_big_text(b: Button, text: String, sub: String) -> void:
@@ -235,9 +377,22 @@ class Icon extends Control:
 		color = c
 		queue_redraw()
 
+	const TEX3D := {"accueil": "accueil", "carriere": "trophee", "trophee": "trophee", "aide": "aide",
+		"reglages": "reglages", "drapeau": "drapeau", "carte": "carte", "golfeur": "golfeur", "jouer": "jouer",
+		"sac": "sac", "balle": "balle"}
+
 	func _draw() -> void:
 		var s := minf(size.x, size.y)
 		var o := (size - Vector2(s, s)) * 0.5
+		# Icône 3D rendue dans Blender (tools/interface/rendu_icones.py), un peu plus grande que la case
+		var tex: Texture2D = MenuStyle.ui_tex("icone_" + TEX3D[kind]) if TEX3D.has(kind) else null
+		if tex != null:
+			var big := s * 1.18
+			var tint := Color.WHITE
+			if color.s < 0.3 and color.v < 0.95: # icône éteinte (onglet pas choisi)
+				tint = Color(0.62, 0.68, 0.8, 0.85)
+			draw_texture_rect(tex, Rect2(o + Vector2(s - big, s - big) * 0.5, Vector2(big, big)), false, tint)
+			return
 		var w := maxf(2.0, s * 0.09)
 		var P := func(x: float, y: float) -> Vector2: return o + Vector2(x, y) * s
 		match kind:

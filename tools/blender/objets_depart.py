@@ -1,6 +1,6 @@
 """Objets du départ d'un trou (style dessin) : bornes, banc, panneau, lave-balles, massifs, roches.
 
-    PROJET=<dossier du projet> TERRAIN=<préfixe écrit par hauteurs.gd> BLEND=<scène à enregistrer> \
+    PROJET=<dossier du projet> TROU=2 TERRAIN=<préfixe écrit par hauteurs.gd> BLEND=<scène à enregistrer> \
         blender --background --factory-startup --python tools/blender/objets_depart.py
 TERRAIN et BLEND sont facultatifs. Toujours en arrière-plan ; ouvrir ensuite le .blend pour regarder.
 
@@ -22,8 +22,9 @@ from mathutils.bvhtree import BVHTree
 
 PROJET = globals().get('PROJET') or os.environ.get('PROJET')
 TERRAIN = globals().get('TERRAIN') or os.environ.get('TERRAIN')
-NOM = 'Depart_trou_02'
-SORTIE = os.path.join(PROJET, 'assets', 'parcours', 'objets', 'depart_02.glb')
+TROU = int(globals().get('TROU') or os.environ.get('TROU', '2'))
+NOM = 'Depart_trou_%02d' % TROU
+SORTIE = os.path.join(PROJET, 'assets', 'parcours', 'objets', 'depart_%02d.glb' % TROU)
 
 BOIS = (0.66, 0.42, 0.22)
 BOIS_F = (0.43, 0.26, 0.15)
@@ -261,6 +262,87 @@ def roches(nom, graine):
     return o
 
 
+def sac():
+    """Sac de golf sur ses pattes, clubs dépassant."""
+    o = Objet('sac')
+    inc = RX(-14)
+    o.tour([(0, 0.0), (0.135, 0.0), (0.15, 0.04), (0.14, 0.12), (0.135, 0.62), (0.16, 0.70), (0.165, 0.78), (0.14, 0.80), (0.13, 0.74), (0, 0.72)], (0, 0, 0.03), (0.12, 0.30, 0.56), 16, inc)
+    for z, c in ((0.16, OR), (0.56, OR)):
+        o.tour([(0.150, z), (0.156, z + 0.012), (0.156, z + 0.04), (0.150, z + 0.052)], (0, 0, 0.03), c, 16, inc)
+    o.boite((0.20, 0.10, 0.30), (0, -0.07, 0.36), (0.09, 0.23, 0.45), 0.04, inc)
+    o.boite((0.14, 0.05, 0.14), (0, -0.14, 0.34), CREME, 0.02, inc)
+    for s in (-1, 1):
+        o.tour([(0.012, 0.0), (0.012, 0.74)], (0.20 * s, 0.30, 0.0), METAL, 6, RX(26) @ RY(-11 * s))
+    for i, (x, y, h, t) in enumerate([(-.06, -.03, .98, 0), (.05, -.05, 1.02, 0), (.0, .05, 1.06, 1), (-.07, .06, 1.10, 1), (.08, .04, .95, 0)]):
+        o.tour([(0.008, 0.6), (0.008, h)], (x, y, 0.03), (0.75, 0.77, 0.80), 6, inc)
+        p = inc @ Vector((0, 0, h)) + Vector((x, y, 0.03))
+        if t:
+            o.galet(p + Vector((0.03, 0, 0.01)), (0.075, 0.055, 0.05), (ROUGE, VERT)[i % 2], i, 2, 0.0, 0.0)
+        else:
+            o.boite((0.09, 0.022, 0.055), p + Vector((0.03, 0, 0.01)), (0.80, 0.82, 0.85), 0.01, RY(18))
+    return o
+
+
+def cloture():
+    """Clôture de perches : deux poteaux, deux perches, 2,4 m."""
+    o = Objet('cloture')
+    for x in (-1.2, 1.2):
+        o.boite((0.13, 0.13, 1.05), (x, 0, 0.45), BOIS_F, 0.035)
+        o.boite((0.17, 0.17, 0.05), (x, 0, 0.985), BOIS, 0.02)
+    for z, a in ((0.42, 1.2), (0.76, -1.0)):
+        o.boite((2.55, 0.075, 0.11), (0, 0.0, z), BOIS, 0.03, RY(a))
+    return o
+
+
+def tonneau():
+    """Demi-tonneau fleuri."""
+    o = Objet('tonneau')
+    o.tour([(0, -0.04), (0.27, -0.04), (0.33, 0.14), (0.35, 0.28), (0.34, 0.44), (0.30, 0.45), (0.29, 0.38), (0, 0.38)], (0, 0, 0), BOIS, 18)
+    for z, r in ((0.07, 0.312), (0.35, 0.352)):
+        o.tour([(r - 0.01, z - 0.03), (r + 0.008, z - 0.02), (r + 0.008, z + 0.02), (r - 0.01, z + 0.03)], (0, 0, 0), METAL, 18)
+    rnd = random.Random(4)
+    for i in range(8):
+        a = i * 2.39996
+        q = 0.22 * math.sqrt((i + 0.4) / 8)
+        p = Vector((q * math.cos(a), q * math.sin(a), 0.47))
+        o.galet(p, (0.14, 0.14, 0.15), FEUILLE, 60 + i, 2, 0.35, 0.5)
+        for k in range(4):
+            b = k * 1.7 + i
+            o.galet(p + Vector((0.09 * math.cos(b), 0.09 * math.sin(b), 0.10 + 0.03 * rnd.random())), (0.046, 0.046, 0.036), FLEURS[(i + k) % 3], k, 1, 0.0, 0.0)
+    return o
+
+
+def voiturette():
+    """Voiturette de golf, formes rondes (avant vers -Y)."""
+    o = Objet('voiturette')
+    blanc, noir = (0.96, 0.95, 0.91), (0.13, 0.14, 0.16)
+    o.boite((1.20, 2.25, 0.16), (0, 0.0, 0.36), noir, 0.06)
+    o.boite((1.16, 0.62, 0.44), (0, -0.93, 0.58), VERT, 0.16, RX(-6), 4)       # capot
+    o.boite((1.10, 0.10, 0.30), (0, -0.62, 0.86), VERT, 0.05, RX(-14))          # tableau de bord
+    o.boite((1.20, 0.95, 0.40), (0, 0.72, 0.58), VERT, 0.14, None, 4)           # arrière
+    o.boite((1.12, 0.50, 0.17), (0, 0.34, 0.84), CREME, 0.07, None, 3)          # assise
+    o.boite((1.12, 0.15, 0.48), (0, 0.63, 1.10), CREME, 0.07, RX(-9), 3)        # dossier
+    o.boite((1.14, 0.46, 0.05), (0, 1.02, 0.80), noir, 0.02)
+    o.boite((1.36, 1.95, 0.09), (0, 0.05, 1.99), blanc, 0.045, None, 3)         # toit
+    for s in (-1, 1):
+        o.boite((0.05, 0.05, 1.25), (0.56 * s, -0.66, 1.38), noir, 0.015, RX(-9))
+        o.boite((0.05, 0.05, 1.22), (0.56 * s, 0.78, 1.38), noir, 0.015, RX(4))
+        o.galet((0.36 * s, -1.22, 0.64), (0.10, 0.06, 0.09), (1.0, 0.95, 0.70), 1, 2, 0.0, 0.0)
+        o.galet((0.45 * s, 1.18, 0.60), (0.07, 0.04, 0.06), ROUGE, 1, 2, 0.0, 0.0)
+        for y in (-0.82, 0.78):
+            for r1, r2, e, c in ((0.0, 0.25, 0.11, noir), (0.0, 0.14, 0.125, blanc), (0.0, 0.05, 0.14, OR)):
+                o.tour([(0, -e), (r2 * 0.9, -e), (r2, -e * 0.6), (r2, e * 0.6), (r2 * 0.9, e), (0, e)], (0.56 * s, y, 0.25), c, 18, RY(90))
+    o.tour([(0.02, 0.0), (0.02, 0.42)], (-0.28, -0.60, 0.82), noir, 8, RX(-38))
+    o.tour([(0.15, -0.016), (0.17, 0.0), (0.15, 0.016), (0.13, 0.0), (0.15, -0.016)], (-0.28, -0.36, 1.14), noir, 18, RX(-38))
+    for i, x in enumerate((-0.27, 0.27)):  # deux sacs à l'arrière
+        o.tour([(0, 0.0), (0.13, 0.0), (0.13, 0.62), (0.15, 0.70), (0, 0.69)], (x, 1.06, 0.82), (ROUGE, (0.12, 0.30, 0.56))[i], 14, RX(-8))
+        for k in range(4):
+            a = k * 1.57 + 0.5
+            o.tour([(0.008, 0.6), (0.008, 0.92)], (x + 0.06 * math.cos(a), 1.06 + 0.06 * math.sin(a), 0.82), (0.75, 0.77, 0.80), 5, RX(-8))
+            o.galet((x + 0.06 * math.cos(a), 1.19 + 0.06 * math.sin(a), 1.74), (0.055, 0.04, 0.04), (METAL, CREME, VERT, METAL)[k], k, 1, 0.0, 0.0)
+    return o
+
+
 # ---------------------------------------------------------------- la scène
 
 def materiau():
@@ -317,12 +399,23 @@ def terrain(coll):
 
 
 # nom du noeud, objet, x et y du trou, angle (0 = façade vers le joueur au départ)
-DISPOSITION = [
+DISPOSITION = {2: [
     ('borne_g', 'borne', 2.05, 5.1, 0), ('borne_d', 'borne', -2.05, 5.1, 0),
     ('panneau', 'panneau', -4.7, 15.6, 14), ('massif_1', 'massif_a', -4.8, 14.2, 8),
     ('massif_2', 'massif_b', 5.6, 17.0, -12), ('roches_1', 'roches', -7.2, 16.4, 30),
     ('roches_2', 'roches', 7.9, 18.2, 150), ('banc', 'banc', 6.4, 2.2, 78), ('lave_balles', 'lave_balles', 5.9, 4.6, 70),
-]
+    ('sac', 'sac', 5.6, 6.9, 40), ('tonneau_1', 'tonneau', 2.95, 8.6, 0), ('tonneau_2', 'tonneau', -2.95, 8.6, 90),
+    ('voiturette', 'voiturette', 11.0, 29.0, 125), ('cloture_1', 'cloture', -9.0, 8.0, 92), ('cloture_2', 'cloture', -9.1, 10.4, 93),
+    ('cloture_3', 'cloture', -9.3, 12.8, 96),
+], 1: [
+    ('borne_g', 'borne', 2.05, 5.1, 0), ('borne_d', 'borne', -2.05, 5.1, 0),
+    ('panneau', 'panneau', 4.6, 15.4, -14), ('massif_1', 'massif_a', 4.7, 14.0, -8),
+    ('massif_2', 'massif_b', -5.6, 16.6, 12), ('roches_1', 'roches', 7.3, 16.6, 150), ('roches_2', 'roches', -8.0, 18.0, 30),
+    ('banc', 'banc', -6.4, 2.2, -78), ('lave_balles', 'lave_balles', -5.9, 4.6, -70), ('sac', 'sac', -5.7, 6.9, -40),
+    ('tonneau_1', 'tonneau', 2.95, 8.6, 40), ('tonneau_2', 'tonneau', -2.95, 8.6, 10),
+    ('voiturette', 'voiturette', -10.0, 30.0, -125), ('cloture_1', 'cloture', 9.0, 8.0, 88), ('cloture_2', 'cloture', 9.1, 10.4, 87),
+    ('cloture_3', 'cloture', 9.3, 12.8, 84),
+]}
 
 
 def faire():
@@ -339,10 +432,11 @@ def faire():
     mat = materiau()
     modeles = {}
     for nom, o in (('borne', borne()), ('banc', banc()), ('panneau', panneau()), ('lave_balles', lave_balles()),
-                   ('massif_a', massif('massif_a', 1)), ('massif_b', massif('massif_b', 6)), ('roches', roches('roches', 4))):
+                   ('massif_a', massif('massif_a', 1)), ('massif_b', massif('massif_b', 6)), ('roches', roches('roches', 4)),
+                   ('sac', sac()), ('cloture', cloture()), ('tonneau', tonneau()), ('voiturette', voiturette())):
         modeles[nom] = o.finir(mat)
     tris = 0
-    for nom, mod, x, y, ang in DISPOSITION:
+    for nom, mod, x, y, ang in DISPOSITION[TROU]:
         ob = bpy.data.objects.new(nom, modeles[mod])
         ob.modifiers.new('Normales', 'WEIGHTED_NORMAL').keep_sharp = True
         ob.location = (x, -y, z(x, y))

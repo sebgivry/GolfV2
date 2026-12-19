@@ -33,6 +33,12 @@ func _process(_delta: float) -> bool:
 	var s: String = scenes[idx]
 	if f == 0:
 		_setup(s)
+	if s == "verdict" and f == per - 8:
+		var n := Time.get_ticks_usec()
+		var m: PowerMeter = main.ui.meter
+		m.tap(n - 3_000_000)
+		m.tap(n - 3_000_000 + 1_400_000)
+		m.tap(n - 3_000_000 + 1_400_000 + m.down_us + 8_000)
 	if f == per - 20 and s == "jauge":
 		main.ui.meter.tap(Time.get_ticks_usec())
 	if f == per - 1:
@@ -63,6 +69,8 @@ func _setup(s: String) -> void:
 		"effet":
 			main.ui.open_sheet("effet") if main.ui.has_method("open_sheet") else (main.ui.spin_popup.set("visible", true))
 		"jauge":
+			pass
+		"verdict":
 			pass
 		"trace":
 			main.ui.meter.cancel()

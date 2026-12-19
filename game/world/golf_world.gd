@@ -339,6 +339,10 @@ func _set_style(vif: bool) -> void:
 	_vif = vif
 	grass.short_off = vif
 	_terrain_mat.set_shader_parameter("vif", 1.0 if vif else 0.0)
+	# Gazon peint (tools/blender/sol_dessin.py) à la place des scans photo
+	_terrain_mat.set_shader_parameter("photo", load("res://assets/sol/dessin_sol.png") if vif else _photo)
+	_terrain_mat.set_shader_parameter("photo_n", load("res://assets/sol/dessin_normales.png") if vif else _photo_n)
+	_terrain_mat.set_shader_parameter("photo_m", 5.0 if vif else 2.0)
 	_env.glow_enabled = vif
 	_env.glow_intensity = 0.4
 	_env.glow_strength = 1.0
@@ -423,6 +427,7 @@ func _make_water() -> void:
 	_water_mat.set_shader_parameter("vif", _vif)
 	if _vif:
 		BankProps.build(course, ground, _hole, _terrain_mat)
+		Flore.build(course, _hole, _terrain_mat)
 	for mesh in ground.water_meshes():
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
@@ -563,6 +568,8 @@ func _process(delta: float) -> void:
 	ball.position = bp
 	ball_shadow.scale = Vector3.ONE * minf(bs, 1.5)
 	ball.visible = not holed or g.view3d
+	if _vif and not moving:
+		Flore.degager(bp) # l'herbe s'écarte de la balle
 	cup.visible = not g.view3d
 	if not g.view3d:
 		var px := get_viewport().get_visible_rect().size.y / maxf(camera.size, 0.01)
