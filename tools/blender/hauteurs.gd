@@ -32,10 +32,25 @@ func _initialize() -> void:
 	f.store_buffer(hs.to_byte_array())
 	f.close()
 	var trees := []
+	var placed := [] ## les vrais modèles, placés comme game/world/forest.gd (_tree) : [modèle, base (9), origine (3)]
 	for tr in m.trees():
 		var x: float = tr[0]
 		var y: float = tr[1]
-		trees.append([x, y, c.height(x, y), int(tr[2]), tr[4] if tr.size() > 4 else 12.0, tr[5] if tr.size() > 4 else 4.0])
+		var h: float = tr[4] if tr.size() > 4 else 12.0
+		var r: float = tr[5] if tr.size() > 4 else 4.0
+		var z := c.height(x, y)
+		trees.append([x, y, z, int(tr[2]), h, r])
+		var rnd := TreeField.hash01(roundi(x * 10.0), roundi(y * 10.0), 7)
+		var mi := Forest.pick(int(tr[2]), rnd)
+		var md: TreeModels.Model = TreeModels.get_model(mi)
+		var sy := h / md.height
+		var mr := maxf(md.crown_r.x, md.crown_r.z)
+		var sxz := clampf(r / mr, sy * 0.7, sy * 1.35)
+		var yaw := fmod(rnd * 113.7, 1.0) * TAU
+		var b := Basis(Vector3.UP, yaw).scaled(Vector3(sxz, sy, sxz))
+		var off := Basis(Vector3.UP, yaw) * Vector3(md.crown_c.x * sxz, 0.0, md.crown_c.z * sxz)
+		var p := Vector3(x, z, y) - off - Vector3(0, 0.15, 0)
+		placed.append([mi, b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z, p.x, p.y, p.z])
 	var shrubs := []
 	for b in m.data.get("arbustes", []):
 		var x: float = b[0]
@@ -48,7 +63,7 @@ func _initialize() -> void:
 		"green": [c.green_cx, c.green_cy, c.green_half.x, c.green_half.y],
 		"drapeau": [c.hole_x, c.hole_y],
 		"axe": [c.green_cx - c.tee_x, c.green_cy - c.tee_y],
-		"arbres": trees, "arbustes": shrubs,
+		"arbres": trees, "modeles": placed, "arbustes": shrubs,
 	}
 	var fj := FileAccess.open(out + ".json", FileAccess.WRITE)
 	fj.store_string(JSON.stringify(info))

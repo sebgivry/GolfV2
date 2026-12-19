@@ -2,22 +2,20 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dk6pkxfi4o3qe"
-path.s3tc="res://.godot/imported/gazon.png-bdc79fa04c106be7de86eb7322190981.s3tc.ctex"
-path.etc2="res://.godot/imported/gazon.png-bdc79fa04c106be7de86eb7322190981.etc2.ctex"
+uid="uid://dbrly0efmq6vn"
+path="res://.godot/imported/loin.png-05be67dd1e6916a28fea0bfd5b1b9d98.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc", "etc2_astc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sol/gazon.png"
-dest_files=["res://.godot/imported/gazon.png-bdc79fa04c106be7de86eb7322190981.s3tc.ctex", "res://.godot/imported/gazon.png-bdc79fa04c106be7de86eb7322190981.etc2.ctex"]
+source_file="res://assets/arbres/loin.png"
+dest_files=["res://.godot/imported/loin.png-05be67dd1e6916a28fea0bfd5b1b9d98.ctex"]
 
 [params]
 
-compress/mode=2
+compress/mode=0
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -25,7 +23,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=true
+mipmaps/generate=false
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""
@@ -39,4 +37,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=0
+detect_3d/compress_to=1

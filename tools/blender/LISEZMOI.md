@@ -8,7 +8,6 @@ Un trou « fini dans Blender » garde la physique, les contrôles et le putting 
 2. **Le sol et la lumière cuits** (`cuire_trou.py`) dans `assets/parcours/trou_NN/` :
    `sol.png` (grain et nuances des textures photo, 25 cm), `lumiere.png` (ombres des arbres et part du ciel
    précalculées par Cycles, 25 cm), `cuisson.json` (emprise et réglages du rendu du trou).
-3. **Le gazon de près** (`gazon.py`, commun à tous les trous) : `assets/sol/gazon.png`.
 
 Sans dossier `assets/parcours/trou_NN/`, un trou garde l'ancien sol peint par le shader.
 

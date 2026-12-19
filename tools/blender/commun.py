@@ -17,7 +17,7 @@ SRC = os.path.join(RACINE, 'tools', 'longchamp', 'source')
 MNT1_X0, MNT1_Y0 = -780.0, -480.0  # coin de lidar_mnt1m.png (tools/longchamp/build_longchamp.py)
 
 # Soleil du jeu (game/world/look.gdshaderinc, SUN_DIR) : direction VERS le soleil, repère du trou (x, y, z)
-SUN_TO = np.array([-0.6659, -0.5549, 0.4994])
+SUN_TO = np.array([-0.7018, -0.5848, 0.4067])
 
 
 def course():

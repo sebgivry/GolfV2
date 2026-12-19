@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import commun  # noqa: E402
 
 import bpy  # noqa: E402
-from mathutils import Vector  # noqa: E402
+from mathutils import Matrix, Vector  # noqa: E402
 
 SOL_RES = 0.25
 LUM_RES = 0.25
@@ -254,56 +254,87 @@ def icosphere(sub):
     return v, f
 
 
-def cone(n):
-    v = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n), 0.0) for i in range(n)] + [(0, 0, 1.0), (0, 0, 0)]
-    f = [(i, (i + 1) % n, n) for i in range(n)] + [((i + 1) % n, i, n + 1) for i in range(n)]
-    return np.array(v, np.float32), np.array(f, np.int32)
+def leaf_card_material(name):
+    """Cartes de feuillage du modèle : l'image des feuilles (alpha) découpe l'ombre, comme dans le jeu."""
+    m = bpy.data.materials.new('Feuilles_' + name)
+    nt = m.node_tree
+    nt.nodes.clear()
+    out = node(nt, 'ShaderNodeOutputMaterial', (600, 0))
+    img = bpy.data.images.load(os.path.join(commun.RACINE, 'assets', 'arbres', 'feuilles_%s.png' % name), check_existing=True)
+    tex = node(nt, 'ShaderNodeTexImage', (-300, 0), image=img)
+    uv = node(nt, 'ShaderNodeUVMap', (-500, 0), uv_map='feuilles')
+    nt.links.new(uv.outputs['UV'], tex.inputs['Vector'])
+    cut = node(nt, 'ShaderNodeMath', (0, 0), operation='GREATER_THAN')
+    cut.inputs[1].default_value = 0.5  # même seuil que tree_leaf.gdshader (ALPHA_SCISSOR_THRESHOLD)
+    nt.links.new(tex.outputs['Alpha'], cut.inputs[0])
+    dif = node(nt, 'ShaderNodeBsdfDiffuse', (200, 100))
+    dif.inputs['Color'].default_value = (0.08, 0.16, 0.05, 1)
+    tr = node(nt, 'ShaderNodeBsdfTransparent', (200, -100))
+    mix = node(nt, 'ShaderNodeMixShader', (400, 0))
+    nt.links.new(cut.outputs[0], mix.inputs['Fac'])
+    nt.links.new(tr.outputs[0], mix.inputs[1])
+    nt.links.new(dif.outputs[0], mix.inputs[2])
+    nt.links.new(mix.outputs[0], out.inputs['Surface'])
+    return m
+
+
+def tri_mesh(name, v, uv=None, uv_name='uv'):
+    """Maillage en triangles à la suite (comme modeles.json), repère Godot (x, haut, z) -> Blender."""
+    v = np.array(v, np.float32).reshape(-1, 3)[:, [0, 2, 1]]
+    n = len(v) // 3
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(v.tolist(), [], np.arange(n * 3).reshape(n, 3).tolist())
+    if uv is not None:
+        u = np.array(uv, np.float32).reshape(-1, 2)
+        lay = me.uv_layers.new(name=uv_name)
+        lay.data.foreach_set('uv', u.reshape(-1))
+    me.update()
+    return me
 
 
 def trees_mesh(info):
-    """Couronnes (ellipsoïdes bosselés, cônes) et troncs : mêmes formes que game/world/forest.gd."""
+    """Les arbres du trou : les mêmes modèles 3D que le jeu (assets/arbres/modeles.json, game/world/
+    tree_models.gd), placés comme game/world/forest.gd, feuilles découpées par leur image ; arbustes en boules."""
+    with open(os.path.join(commun.RACINE, 'assets', 'arbres', 'modeles.json')) as f:
+        variants = json.load(f)['variants']
+    bark = plain_material('Ecorce', (0.2, 0.15, 0.1, 1))
+    protos = []
+    for k, v in enumerate(variants):
+        wood = tri_mesh('bois_' + v['name'], v['wood']['v'])
+        wood.materials.append(bark)
+        uv = np.array(v['cards']['uv'], np.float32).reshape(-1, 2)
+        uv[:, 1] = 1.0 - uv[:, 1]  # UV Godot (v vers le bas) -> Blender
+        cards = tri_mesh('feuilles_' + v['name'], v['cards']['v'], uv, 'feuilles')
+        cards.materials.append(leaf_card_material(v['name']))
+        protos.append((wood, cards))
+    coll = bpy.data.collections.new('Arbres')
+    bpy.context.scene.collection.children.link(coll)
+    P = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, 1, 0, 0], [0, 0, 0, 1]], np.float32)
+    for e in info['modeles']:
+        mi = int(e[0])
+        bx, by, bz, o = e[1:4], e[4:7], e[7:10], e[10:13]
+        G = np.eye(4, dtype=np.float32)
+        G[:3, 0], G[:3, 1], G[:3, 2], G[:3, 3] = bx, by, bz, o
+        M = P @ G @ P
+        for me in protos[mi]:
+            ob = bpy.data.objects.new(me.name, me)
+            ob.matrix_world = Matrix(M.tolist())
+            coll.objects.link(ob)
+    # Arbustes : boules
     sv, sf = icosphere(2)
-    cv, cf = cone(10)
-    tv, tf = cone(6)
-    crowns_v, crowns_f, trunks_v, trunks_f = [], [], [], []
-    nc = nt = 0
-    for t in info['arbres']:
-        x, y, z, kind, hh, r = t
-        rnd = (math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1.0
-        if kind == 0:
-            base = hh * 0.12
-            v = cv * np.array([r * 0.85, r * 0.85, hh - base], np.float32) + np.array([x, y, z + base], np.float32)
-            f = cf
-        else:
-            base = hh * 0.3
-            ry = (hh - base) * 0.5
-            lump = 1.0 + 0.16 * np.sin(sv[:, 0] * 3.1 + rnd * 40) * np.sin(sv[:, 1] * 2.7 + rnd * 17) * np.sin(sv[:, 2] * 3.3 + rnd * 9)
-            v = sv * lump[:, None] * np.array([r * 0.92, r * 0.92, ry * 0.95], np.float32) + np.array([x, y, z + base + ry], np.float32)
-            f = sf
-        crowns_v.append(v)
-        crowns_f.append(f + nc)
-        nc += len(v)
-        top = hh * (0.9 if kind == 0 else 0.6)
-        rad = 0.12 + 0.011 * hh
-        v2 = tv * np.array([rad, rad, top], np.float32) + np.array([x, y, z - 0.3], np.float32)
-        trunks_v.append(v2)
-        trunks_f.append(tf + nt)
-        nt += len(v2)
+    vs, fs, nc = [], [], 0
     for b in info['arbustes']:
         x, y, z, hh = b
-        v = sv * np.array([hh * 0.6, hh * 0.6, hh * 0.45], np.float32) + np.array([x, y, z + hh * 0.4], np.float32)
-        crowns_v.append(v)
-        crowns_f.append(sf + nc)
-        nc += len(v)
-    obs = []
-    for name, vs, fs in [('Couronnes', crowns_v, crowns_f), ('Troncs', trunks_v, trunks_f)]:
-        me = bpy.data.meshes.new(name)
+        vs.append(sv * np.array([hh * 0.6, hh * 0.6, hh * 0.45], np.float32) + np.array([x, y, z + hh * 0.4], np.float32))
+        fs.append(sf + nc)
+        nc += len(sv)
+    if vs:
+        me = bpy.data.meshes.new('Arbustes')
         me.from_pydata(np.concatenate(vs).tolist(), [], np.concatenate(fs).tolist())
         me.update()
-        ob = bpy.data.objects.new(name, me)
-        bpy.context.scene.collection.objects.link(ob)
-        obs.append(ob)
-    return obs
+        me.materials.append(leaf_material())
+        ob = bpy.data.objects.new('Arbustes', me)
+        coll.objects.link(ob)
 
 
 def node(nt, kind, loc, **kw):
@@ -552,9 +583,7 @@ def main():
     # ---- la lumière : terrain + arbres, soleil du jeu
     terr = grid_mesh('Terrain', info['x0'], info['y0'], info['res'], info['nx'], info['ny'], hs, rect)
     terr.data.materials.append(plain_material('Terrain', (0.8, 0.8, 0.8, 1)))
-    crowns, trunks = trees_mesh(info)
-    crowns.data.materials.append(leaf_material())
-    trunks.data.materials.append(plain_material('Ecorce', (0.2, 0.15, 0.1, 1)))
+    trees_mesh(info)
     sun_d = bpy.data.lights.new('Soleil', 'SUN')
     sun_d.energy = 3.0
     sun_d.angle = math.radians(1.2)
@@ -584,9 +613,7 @@ def main():
     lum = np.stack([s, np.clip(k, 0, 1), np.zeros_like(s)], -1)
     Image.fromarray((np.clip(lum, 0, 1) * 255 + 0.5).astype(np.uint8), 'RGB').save(os.path.join(outdir, 'lumiere.png'))
     meta = {'x0': rect[0], 'y0': rect[1], 'w': rect[2], 'h': rect[3],
-            # Allure du trou fini (game/world/terrain.gdshader) : bandes de tonte plus douces, couleurs
-            # moins criardes, gazon de près plus marqué
-            'rendu': {'bande_k': 0.55, 'saturation': 0.82, 'gazon_force': 1.0, 'gazon_echelle': 1.6}}
+}
     with open(os.path.join(outdir, 'cuisson.json'), 'w') as f:
         json.dump(meta, f)
     blend = os.path.join(os.path.dirname(prefix), 'trou_%02d.blend' % n)

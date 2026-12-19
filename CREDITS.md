@@ -14,11 +14,24 @@ The data used in this project was obtained from mocap.cs.cmu.edu. The database w
 
 Le golfeur est fabriqué par `tools/golfeur2/build_swing.py` (voir le `README.md` de ce dossier).
 
-## Feuillage des arbres
+## Arbres
 
 | Fichiers | Source | Licence |
 |---|---|---|
-| `tools/sources/leaves_*.png` (rameaux photographiés, rendus en bouquets dans `assets/arbres/` par `tools/make_clumps.py`) | ez-tree, Daniel Greenheck (<https://github.com/dgreenheck/ez-tree>, paquet npm `@dgreenheck/ez-tree`) | MIT, voir ci-dessous |
+| `assets/arbres/` (modèles allégés, écorces, cartes de feuillage, images lointaines; voir `assets/arbres/SOURCES.md`) | Poly Haven (<https://polyhaven.com>) : jacaranda_tree, tree_small_02, fir_tree_01 | CC0 1.0 (domaine public) |
+
+## Sol (grain photo)
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `assets/ciel/ciel.jpg` (moitié haute du panorama, `tools/ciel/make_sky.py`) | Poly Haven : kloofendal_48d_partly_cloudy_puresky (Greg Zaal, Jarod Guest) | CC0 1.0 (domaine public) |
+| `assets/sol/photo_sol.png`, `assets/sol/photo_normales.png` (grain et relief seulement, fabriqués par `tools/sol/make_photo_ground.py`) | Poly Haven (<https://polyhaven.com>) : leafy_grass (Charlotte Baglioni), sparse_grass (Amal Kumar), sand_01 (Rob Tuytel) | CC0 1.0 (domaine public) |
+
+## Feuillage des arbustes
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `tools/sources/leaves_*.png` (rameaux photographiés, rendus en bouquets dans `assets/arbres/feuillage.png` par `tools/make_clumps.py`) | ez-tree, Daniel Greenheck (<https://github.com/dgreenheck/ez-tree>, paquet npm `@dgreenheck/ez-tree`) | MIT, voir ci-dessous |
 
 Licence MIT d'ez-tree :
 
@@ -86,4 +99,3 @@ Synthétisés par le jeu lui-même (`tools/make_audio.py`) : aucune ressource ex
 | Fichiers | Source | Licence |
 |---|---|---|
 | `assets/parcours/trou_NN/sol.png` (grain et nuances du sol, cuits par `tools/blender/cuire_trou.py`) | Textures Poly Haven (<https://polyhaven.com>) : leafy_grass, sparse_grass, forest_leaves_02, coast_sand_01, forrest_ground_01 | CC0 1.0 (domaine public) |
-| `assets/sol/gazon.png` (gazon de près) | Original : brins modelés et rendus dans Blender par `tools/blender/gazon.py` | |
