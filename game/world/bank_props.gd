@@ -79,6 +79,7 @@ static func build(c: Course, ground: Terrain, parent: Node3D, terrain_mat: Shade
 			zones[key].append([t, modeles[nom]])
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://game/world/tee_props.gdshader")
+	mat.set_shader_parameter("grain", load("res://assets/parcours/objets/grain_objets.png"))
 	for k: String in ["baked_light", "baked_origin", "baked_size", "use_baked"]:
 		mat.set_shader_parameter(k, terrain_mat.get_shader_parameter(k))
 	for key in zones:
@@ -89,6 +90,8 @@ static func _zone_mesh(list: Array, mat: Material) -> MeshInstance3D:
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
 	var idx := PackedInt32Array()
 	for e: Array in list:
 		var t: Transform3D = e[0]
@@ -97,6 +100,9 @@ static func _zone_mesh(list: Array, mat: Material) -> MeshInstance3D:
 		verts.append_array(t * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array))
 		norms.append_array(Transform3D(t.basis.orthonormalized(), Vector3.ZERO) * (a[Mesh.ARRAY_NORMAL] as PackedVector3Array))
 		cols.append_array(a[Mesh.ARRAY_COLOR])
+		uv.append_array(a[Mesh.ARRAY_TEX_UV])
+		for q in (a[Mesh.ARRAY_TEX_UV2] as PackedVector2Array):
+			uv2.append(Vector2(q.x, 0.0))
 		for i in (a[Mesh.ARRAY_INDEX] as PackedInt32Array):
 			idx.append(base + i)
 	var arr := []
@@ -104,6 +110,8 @@ static func _zone_mesh(list: Array, mat: Material) -> MeshInstance3D:
 	arr[Mesh.ARRAY_VERTEX] = verts
 	arr[Mesh.ARRAY_NORMAL] = norms
 	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
 	arr[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)

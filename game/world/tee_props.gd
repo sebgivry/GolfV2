@@ -22,7 +22,8 @@ static func build(c: Course, ground: Terrain, parent: Node3D, terrain_mat: Shade
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()
 	var idx := PackedInt32Array()
-	var uv := PackedVector2Array() ## x = 1 : ombre portée cuite dans le sol, l'objet lui-même reste au soleil
+	var uv := PackedVector2Array() ## place dans le grain
+	var uv2 := PackedVector2Array() ## x : matière ; y = 1 : ombre portée cuite dans le sol, l'objet lui-même reste au soleil
 	for mi: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
 		var b := mi.transform.basis
 		var at := mi.position + origin
@@ -39,13 +40,15 @@ static func build(c: Course, ground: Terrain, parent: Node3D, terrain_mat: Shade
 			var base := verts.size()
 			var sv: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 			var sn: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+			var sm: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
 			for i in sv.size():
 				var p := b * sv[i] + at
 				if souple:
 					p.y += ground.vis_height(p.x, p.z) - at.y
 				verts.append(p)
 				norms.append((b * sn[i]).normalized())
-				uv.append(Vector2(1.0 if nom == "voiturette" else 0.0, 0.0))
+				uv2.append(Vector2(sm[i].x, 1.0 if nom == "voiturette" else 0.0))
+			uv.append_array(a[Mesh.ARRAY_TEX_UV])
 			cols.append_array(a[Mesh.ARRAY_COLOR])
 			for i in (a[Mesh.ARRAY_INDEX] as PackedInt32Array):
 				idx.append(base + i)
@@ -58,11 +61,13 @@ static func build(c: Course, ground: Terrain, parent: Node3D, terrain_mat: Shade
 	arrays[Mesh.ARRAY_NORMAL] = norms
 	arrays[Mesh.ARRAY_COLOR] = cols
 	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_TEX_UV2] = uv2
 	arrays[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://game/world/tee_props.gdshader")
+	mat.set_shader_parameter("grain", load("res://assets/parcours/objets/grain_objets.png"))
 	for k in ["baked_light", "baked_origin", "baked_size"]:
 		mat.set_shader_parameter(k, terrain_mat.get_shader_parameter(k))
 	mat.set_shader_parameter("use_baked", terrain_mat.get_shader_parameter("use_baked"))

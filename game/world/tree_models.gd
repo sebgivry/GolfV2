@@ -125,7 +125,11 @@ static func _dessin(m: Model, a: Array, d0: float, d1: float) -> ArrayMesh:
 		| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT))
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://game/world/tree_dessin.gdshader")
-	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/feuilles.png"))
+	var grain := "sapin" if m.name.begins_with("sapin") else ("feuillu" if m.name == "buisson" else m.name)
+	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/grain_%s.png" % grain))
+	if m.name == "tremble":
+		mat.set_shader_parameter("teinte2", Vector3(0.035, 0.028, 0.024))
+		mat.set_shader_parameter("pied", 0.0)
 	mat.set_shader_parameter("lod0", d0)
 	mat.set_shader_parameter("lod1", d1)
 	mat.set_shader_parameter("height", m.height)

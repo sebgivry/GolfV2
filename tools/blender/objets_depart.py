@@ -4,7 +4,8 @@
         blender --background --factory-startup --python tools/blender/objets_depart.py
 TERRAIN et BLEND sont facultatifs. Toujours en arrière-plan ; ouvrir ensuite le .blend pour regarder.
 
-Tout est modelé ici (aucune ressource externe), peint par sommet, sans texture. L'alpha de la couleur
+Tout est modelé ici (aucune ressource externe), peint par sommet, plus un grain
+gris partagé (pierre, bois, feuilles : tools/blender/grains.py). L'alpha de la couleur
 porte l'occlusion (lancer de rayons). La disposition se règle dans cette scène : le jeu reprend la
 position et l'angle de chaque objet (game/world/tee_props.gd) et le pose sur son propre relief.
 
@@ -33,9 +34,13 @@ VERT = (0.09, 0.27, 0.20)
 METAL = (0.20, 0.23, 0.25)
 PIERRE = (0.58, 0.55, 0.50)
 TERRE = (0.34, 0.21, 0.13)
+PIERRE_2 = (0.52, 0.50, 0.46)
 FEUILLE = (0.24, 0.50, 0.16)
+FEUILLE_F = (0.13, 0.31, 0.11)
 ROUGE = (0.82, 0.16, 0.13)
 OR = (0.96, 0.70, 0.16)
+# Matière de chaque couleur dans grain_objets.png : 1 pierre, 2 bois, 3 feuilles (0 : lisse)
+MATIERES = {PIERRE: 1, PIERRE_2: 1, (0.52, 0.50, 0.47): 1, BOIS: 2, BOIS_F: 2, FEUILLE: 3, FEUILLE_F: 3, TERRE: 1}
 FLEURS = [(0.96, 0.34, 0.50), (0.99, 0.97, 0.92), (1.0, 0.77, 0.14), (0.60, 0.36, 0.82)]
 
 
@@ -49,8 +54,12 @@ class Objet:
     def __init__(self, nom):
         self.nom = nom
         self.verts, self.faces, self.cols = [], [], []
+        self.grain = []  # par sommet : (u, v, matière), pour grain_objets.png ; complété par finir
 
-    def ajoute(self, bm, couleur, m=None, varie=0.0):
+    def ajoute(self, bm, couleur, m=None, varie=0.0, axe=None, teinte=None):
+        """axe : sens des veines du bois dans la pièce (0, 1, 2) ; teinte(place, normale, couleur) : peinture par sommet."""
+        mat = MATIERES.get(couleur, 0)
+        ici = [v.co.copy() for v in bm.verts]
         if m is not None:
             bm.transform(m)
         # Faces vers l'extérieur : recalc_face_normals retourne parfois une pièce entière, le volume signé tranche
@@ -64,7 +73,17 @@ class Objet:
         for v in bm.verts:
             self.verts.append(v.co.copy())
             k = 1.0 + varie * noise.noise(v.co * 3.1)
-            self.cols.append(tuple(min(1.0, x * k) for x in lin(couleur)))
+            c = teinte(v.co, v.normal, couleur) if teinte else couleur
+            self.cols.append(tuple(min(1.0, x * k) for x in lin(c)))
+        dec = (n * 0.137) % 1.0  # chaque pièce a ses propres veines
+        while len(self.grain) < n:
+            self.grain.append((0.0, 0.0, 0))
+        for p, v in zip(ici, bm.verts):
+            if mat == 2:
+                a = 2 if axe is None else axe
+                self.grain.append(((p[(a + 1) % 3] + p[(a + 2) % 3]) * 1.1 + dec, p[a] * 0.55 + dec * 3, 2))
+            else:
+                self.grain.append(((v.co.x + 0.6 * v.co.y) * 1.2, (v.co.z + 0.45 * (v.co.y - v.co.x)) * 1.2, mat))
         self.faces += [[n + v.index for v in f.verts] for f in bm.faces]
         bm.free()
 
@@ -73,7 +92,7 @@ class Objet:
         bmesh.ops.create_cube(bm, size=1.0)
         bmesh.ops.transform(bm, matrix=Matrix.Diagonal((*taille, 1.0)), verts=bm.verts)
         bmesh.ops.bevel(bm, geom=list(bm.edges), offset=rayon, segments=seg, profile=0.5, affect='EDGES')
-        self.ajoute(bm, couleur, Matrix.Translation(pos) @ (rot or Matrix.Identity(4)))
+        self.ajoute(bm, couleur, Matrix.Translation(pos) @ (rot or Matrix.Identity(4)), axe=max(range(3), key=lambda a: taille[a]))
 
     def tour(self, profil, pos, couleur, seg=16, rot=None):
         """Pièce tournée : profil = [(rayon, hauteur)] de bas en haut."""
@@ -97,7 +116,96 @@ class Objet:
                     bm.faces.new(u)
         self.ajoute(bm, couleur, Matrix.Translation(pos) @ (rot or Matrix.Identity(4)))
 
+    def pierre(self, pos, taille, couleur, graine, sub=2):
+        """Pierre à pans usés : plans de cassure aux arêtes adoucies, dessus clair, pied humide, mousse."""
+        rnd = random.Random(int(graine * 31) + 5)
+        plans = []
+        for i in range(11):
+            z = 1 - (2 * i + 1) / 11
+            a = i * 2.39996 + rnd.uniform(-.5, .5)
+            n = Vector((math.sqrt(1 - z * z) * math.cos(a), math.sqrt(1 - z * z) * math.sin(a), z + rnd.uniform(-.2, .2))).normalized()
+            plans.append((n, rnd.uniform(0.70, 0.95)))
+        g = Vector((graine * 7.3, graine * 1.7, graine * 3.1))
+        bm = bmesh.new()
+        bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1.0)
+        for v in bm.verts:
+            d = v.co.normalized()
+            r = sum((max(0.0, d.dot(n)) / h) ** 14 for n, h in plans) ** (-1 / 14)  # plans fondus : arêtes usées
+            v.co = d * min(r, 1.12) * (1.0 + 0.05 * noise.noise(d * 3.5 + g))
+        t = max(taille)
+        bas, haut = pos[2] - taille[2], pos[2] + taille[2]
+
+        def teinte(p, n, c):
+            k = 0.86 + 0.26 * max(0.0, n.z) + 0.20 * noise.noise(p * (1.6 / t) + g)
+            # veines et strates des grosses roches
+            if t > 0.3:
+                k *= 1.0 - 0.16 * max(0.0, math.sin(p.z * 26 + 3 * noise.noise(p * 2.2 + g)))
+            c = tuple(min(1.0, v * k * w) for v, w in zip(c, (1.02, 1.0, 0.95)))
+            pied = max(0.0, 1.0 - max(0.0, p.z) / (0.35 * max(haut, 0.05)))
+            c = tuple(u + (v - u) * 0.55 * pied for u, v in zip(c, (0.30, 0.27, 0.20)))
+            m = (n.z - 0.45) * 1.4 + noise.noise(p * (1.9 / t) + g * 2) * 1.5 - 0.45
+            m = max(0.0, min(0.85, m * 2.0))
+            return tuple(u + (v - u) * m for u, v in zip(c, (0.33, 0.47, 0.17)))
+        m = Matrix.Translation(pos) @ Matrix.Rotation(graine * 2.4, 4, 'Z') @ Matrix.Diagonal((*taille, 1.0))
+        self.ajoute(bm, couleur, m, 0.0, teinte=teinte)
+
+    def lame(self, pts, faces, cols, mat=0):
+        """Petite surface ouverte (feuille, pétale), visible des deux côtés dans le jeu."""
+        n = len(self.verts)
+        while len(self.grain) < n:
+            self.grain.append((0.0, 0.0, 0))
+        self.verts += [Vector(p) for p in pts]
+        self.cols += [tuple(min(1.0, x) for x in lin(c)) for c in cols]
+        self.grain += [(p[0] * 1.2, p[1] * 1.2, mat) for p in pts]
+        self.faces += [[n + i for i in f] for f in faces]
+
+    def fleur(self, c, inc, tp, petale, coeur, np=6):
+        """Corolle ouverte : pétales arrondis relevés au bord, cœur bombé."""
+        c, inc = Vector(c), Vector(inc).normalized()
+        e1 = inc.orthogonal().normalized()
+        e2 = inc.cross(e1)
+        fonce = tuple(v * 0.72 for v in petale)
+        pts, cols = [c], [fonce]
+        for k in range(3 * np):
+            u = 2 * math.pi * k / (3 * np)
+            r = tp * (0.50, 0.97, 1.0)[k % 3]
+            pts.append(c + (e1 * math.cos(u) + e2 * math.sin(u)) * r + inc * tp * (0.02, 0.34, 0.28)[k % 3])
+            cols.append((fonce, petale, petale)[k % 3])
+        self.lame(pts, [[0, 1 + k, 1 + (k + 1) % (3 * np)] for k in range(3 * np)], cols)
+        bm = bmesh.new()
+        bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
+        self.ajoute(bm, coeur, Matrix.Translation(c + inc * tp * 0.10) @ Matrix.Diagonal((tp * 0.34, tp * 0.34, tp * 0.26, 1.0)))
+
+    def touffe(self, pos, r, h, graine, fleurs, nf=5, tp=0.06):
+        """Plante ronde : cœur sombre, feuilles pliées tout autour, fleurs ouvertes au-dessus."""
+        rnd = random.Random(graine)
+        pos = Vector(pos)
+        self.galet(pos, (r * 0.86, r * 0.86, h * 0.86), FEUILLE_F, graine, 2, 0.30, 0.4)
+        for i in range(46):
+            z = 1 - 1.25 * (i + 0.5) / 46
+            a = i * 2.39996 + rnd.uniform(-.2, .2)
+            q = math.sqrt(max(0.0, 1 - z * z))
+            d = Vector((q * math.cos(a), q * math.sin(a), z))
+            p = pos + Vector((d.x * r, d.y * r, d.z * h)) * 0.80
+            av = (d * rnd.uniform(0.5, 0.9) + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-.3, .6))) * 0.6).normalized()
+            co = av.cross(d).normalized()
+            lo = r * rnd.uniform(0.38, 0.58)
+            t = rnd.uniform(0.82, 1.22) * (0.80 + 0.30 * max(0.0, d.z))
+            cl, fo = tuple(v * t * k for v, k in zip(FEUILLE, (1.35, 1.18, 1.0))), tuple(v * t * 0.62 for v in FEUILLE)
+            mi, pt = p + av * lo * 0.5 - d * lo * 0.04, p + av * lo - d * lo * 0.12
+            self.lame([p, mi + co * lo * 0.24 + d * lo * 0.06, pt, mi, mi - co * lo * 0.24 + d * lo * 0.06],
+                      [[0, 1, 3], [3, 1, 2], [0, 3, 4], [3, 2, 4]], [fo, cl, cl, fo, tuple(v * 0.84 for v in cl)])
+        for k in range(nf):
+            b = k * 2.39996 + graine
+            u = math.sqrt((k + 0.3) / nf) * 0.88
+            d = Vector((u * math.cos(b), u * math.sin(b), math.sqrt(1 - u * u * 0.8)))
+            c = fleurs[k % len(fleurs)]
+            self.fleur(pos + Vector((d.x * r, d.y * r, d.z * h)) * 1.10, d + Vector((0, 0, 0.5)), tp * rnd.uniform(0.85, 1.2), c,
+                       (0.98, 0.72, 0.14) if c != FLEURS[2] else (0.72, 0.36, 0.10), 5 + k % 2)
+
     def galet(self, pos, taille, couleur, graine, sub=2, bosse=0.22, varie=0.25):
+        if MATIERES.get(couleur) == 1:
+            return self.pierre(pos, taille, couleur, graine, sub + 1 if max(taille) > 0.3 else sub)
         bm = bmesh.new()
         bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=1.0)
         g = Vector((graine * 7.3, graine * 1.7, graine * 3.1))
@@ -106,7 +214,7 @@ class Objet:
         m = Matrix.Translation(pos) @ Matrix.Rotation(graine * 2.4, 4, 'Z') @ Matrix.Diagonal((*taille, 1.0))
         self.ajoute(bm, couleur, m, varie)
 
-    def finir(self, mat, sol=True):
+    def finir(self, mat, sol=True, grain=False):
         me = bpy.data.meshes.new(self.nom)
         me.from_pydata(self.verts, [], self.faces)
         me.update()
@@ -142,6 +250,12 @@ class Objet:
                 ao = 0.3
             att.data[v.index].color = (*self.cols[v.index], 0.25 + 0.75 * ao)
         me.color_attributes.active_color = att
+        if grain:
+            gr = self.grain + [(0.0, 0.0, 0)] * (len(self.verts) - len(self.grain))
+            for nom, f in (('UV', lambda q: (q[0], 1.0 - q[1])), ('UV2', lambda q: (q[2], 1.0))):
+                uv = me.uv_layers.new(name=nom)
+                for lo in me.loops:
+                    uv.data[lo.index].uv = f(gr[lo.vertex_index])
         me.materials.append(mat)
         return me
 
@@ -240,14 +354,7 @@ def massif(nom, graine):
         h = 0.30 - 0.15 * t + rnd.uniform(-0.03, 0.04)
         r = rnd.uniform(0.21, 0.29)
         z0 = 0.24 * (1 - t * t) + 0.02
-        o.galet((p.x, p.y, z0 + h * 0.4), (r, r, h), FEUILLE, graine + 40 + i, 2, 0.35, 0.5)
-        c = FLEURS[(i + graine) % 4 if i % 3 else graine % 4]
-        for q in range(5):
-            b = q * 2.39996 + i
-            u = math.sqrt((q + 0.3) / 5) * 0.92
-            s = rnd.uniform(0.042, 0.062)
-            o.galet((p.x + r * u * math.cos(b), p.y + r * u * math.sin(b), z0 + h * 0.4 + h * 1.0 * math.sqrt(1 - u * u * 0.8) + 0.015),
-                    (s, s, s * 0.8), c, q + i, 1, 0.0, 0.0)
+        o.touffe((p.x, p.y, z0 + h * 0.4), r, h, graine + 40 + i, [FLEURS[(i + graine) % 4 if i % 3 else graine % 4]])
     return o
 
 
@@ -258,7 +365,7 @@ def roches(nom, graine):
     o.galet((-0.50, -0.32, 0.04), (0.22, 0.20, 0.16), PIERRE, graine + 2, 2, 0.3)
     for i in range(5):
         a = i * 1.3 + graine
-        o.galet((0.62 * math.cos(a), 0.5 * math.sin(a) - 0.05, 0.05), (0.17, 0.15, 0.15), FEUILLE, graine + 9 + i, 2, 0.4, 0.5)
+        o.touffe((0.62 * math.cos(a), 0.5 * math.sin(a) - 0.05, 0.05), 0.17, 0.15, graine + 9 + i, [FLEURS[1]], 0)
     return o
 
 
@@ -305,10 +412,7 @@ def tonneau():
         a = i * 2.39996
         q = 0.22 * math.sqrt((i + 0.4) / 8)
         p = Vector((q * math.cos(a), q * math.sin(a), 0.47))
-        o.galet(p, (0.14, 0.14, 0.15), FEUILLE, 60 + i, 2, 0.35, 0.5)
-        for k in range(4):
-            b = k * 1.7 + i
-            o.galet(p + Vector((0.09 * math.cos(b), 0.09 * math.sin(b), 0.10 + 0.03 * rnd.random())), (0.046, 0.046, 0.036), FLEURS[(i + k) % 3], k, 1, 0.0, 0.0)
+        o.touffe(p, 0.14, 0.15, 60 + i, [FLEURS[i % 3], FLEURS[(i + 1) % 3]], 4, 0.05)
     return o
 
 
@@ -434,7 +538,7 @@ def faire():
     for nom, o in (('borne', borne()), ('banc', banc()), ('panneau', panneau()), ('lave_balles', lave_balles()),
                    ('massif_a', massif('massif_a', 1)), ('massif_b', massif('massif_b', 6)), ('roches', roches('roches', 4)),
                    ('sac', sac()), ('cloture', cloture()), ('tonneau', tonneau()), ('voiturette', voiturette())):
-        modeles[nom] = o.finir(mat)
+        modeles[nom] = o.finir(mat, True, True)
     tris = 0
     for nom, mod, x, y, ang in DISPOSITION.get(TROU, DISPOSITION[2 - TROU % 2]):
         ob = bpy.data.objects.new(nom, modeles[mod])
@@ -473,7 +577,7 @@ def exporter(sc, objets):
     for ob in sc.objects:
         ob.select_set(ob.name in objets.objects)
     bpy.ops.export_scene.gltf(filepath=SORTIE, export_format='GLB', use_selection=True, export_apply=True,
-                              export_yup=True, export_materials='NONE', export_texcoords=False,
+                              export_yup=True, export_materials='NONE', export_texcoords=True,
                               export_vertex_color='ACTIVE', export_animations=False)
     print('écrit', SORTIE, os.path.getsize(SORTIE))
 

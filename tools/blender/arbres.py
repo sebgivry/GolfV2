@@ -6,7 +6,7 @@ transparence : peu coûteux sur téléphone).
 
 Écrit assets/parcours/objets/arbres.glb : pour chaque modèle, <nom>_pres, _moyen et _loin, pied à l'origine.
 Couleur : RVB peint, alpha = occlusion (lancer de rayons). UV.x : 1 = feuillage, 0 = bois ; UV.y : hauteur 0..1.
-UV2 : place dans feuilles.png (grain du feuillage, dessiné ici aussi). Petites feuilles détachées : UV.x = 2.
+UV2 : place dans grain_<arbre>.png (feuillage et écorce, tools/blender/grains.py). Petites feuilles détachées : UV.x = 2.
 Les trois niveaux partagent les mêmes bouquets. TEXCOORD_2 à 7 (CUSTOM0 à 2 dans Godot) : où chaque sommet doit
 aller pour prendre exactement la forme, la normale et la couleur du niveau suivant. Le jeu glisse de l'un à
 l'autre avec la distance : aucun saut visible quand la caméra vole au-dessus des arbres.
@@ -24,9 +24,11 @@ from mathutils.bvhtree import BVHTree
 PROJET = os.environ['PROJET']
 SORTIE = os.path.join(PROJET, 'assets', 'parcours', 'objets', 'arbres.glb')
 
-ECORCE = (0.37, 0.27, 0.20)
-ECORCE_ROUSSE = (0.42, 0.28, 0.19)
-BOULEAU = (0.86, 0.83, 0.77)
+ECORCE = (0.41, 0.34, 0.28)  # frêne : gris brun
+ECORCE_ROUSSE = (0.41, 0.30, 0.22)  # chêne : brun chaud
+ECORCE_ERABLE = (0.46, 0.41, 0.36)  # érable : gris
+ECORCE_SAPIN = (0.42, 0.29, 0.22)  # sapin : roux
+BOULEAU = (0.88, 0.85, 0.79)
 
 
 def lin(c):
@@ -38,7 +40,7 @@ def mix(a, b, t):
     return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-TUILE = 2.6  # m couverts par l'image des feuilles, sur un arbre de 10 m
+TUILE = 2.6  # m couverts par l'image des feuilles, sur un arbre de 10 m (écorce : 1 tour x 2 m)
 
 DIRS = []
 for _i in range(48):
@@ -53,6 +55,7 @@ class Maille:
         self.v, self.n, self.c, self.f, self.u, self.t = [], [], [], [], [], []
         self.piece = []  # bouquet du sommet (-1 bois, -2 cœur sombre, -3 sapin, -4 petite feuille)
         self.base = {}  # petite feuille : le point où elle se replie
+        self.cadre = {}  # petite feuille : clé -> son losange, cible du niveau précédent
         self.centre = None
         self.cible = None
 
@@ -113,53 +116,118 @@ def occlusion(arbre, p, n, portee):
     return libre / tot if tot else 1.0
 
 
-def branche(ma, a, b, ra, rb, seg, peint):
-    """Tronc ou branche : tube conique de a à b."""
-    a, b = Vector(a), Vector(b)
-    q = (b - a).to_track_quat('Z', 'Y')
-    rangs = []
-    for p, r in ((a, ra), (b, rb)):
-        rg = []
-        for i in range(seg):
-            n = q @ Vector((math.cos(2 * math.pi * i / seg), math.sin(2 * math.pi * i / seg), 0))
-            rg.append(ma.sommet(p + n * r, n, peint(p, i), 0.0))
-        rangs.append(rg)
-    for i in range(seg):
-        j = (i + 1) % seg
-        ma.f += [(rangs[0][i], rangs[0][j], rangs[1][j]), (rangs[0][i], rangs[1][j], rangs[1][i])]
-
-
-def tronc(ma, pts, seg, couleur, bouleau=False):
-    """pts = [(x, y, z, rayon)]. Pied évasé en racines, écorce veinée (grain étiré dans feuilles.png) ; le pied est
-    plus sombre, le haut aussi (sous la couronne)."""
-    rangs = []
-    n = len(pts)
-    loin = seg <= 4
-    for k, (x, y, z, r) in enumerate(pts):
+def tube(ma, rangs, seg, uv0=0.0):
+    """Peau d'écorce sur des anneaux [(centre, axe1, axe2, rayon(angle), couleur(angle), occlusion, v)]."""
+    prec = None
+    for c, e1, e2, ray, coul, ao, v in rangs:
         rg = []
         for i in range(seg + 1):  # dernier = premier, pour la couture de l'image
             a = 2 * math.pi * (i % seg) / seg
-            d = Vector((math.cos(a), math.sin(a), 0.0))
-            rr = r
-            if not loin and z < 0.6:  # racines
-                rr *= 1.0 + 0.32 * max(0.0, 1.0 - max(z, 0.0) / 0.6) * max(0.0, math.cos(a * 4 + 0.6))
-            t = noise.noise(Vector((d.x * 2.1, d.y * 2.1, z * 0.7)))
-            c = mix(couleur, tuple(v * (1.35 if t > 0 else 0.62) for v in couleur), abs(t) * 1.3) if not bouleau else couleur
-            if bouleau and not loin:
-                if k % 3 == 0 and 0 < k < n - 1 and (i * 2 + k) % 3 != 0:
-                    c = mix(BOULEAU, (0.16, 0.14, 0.13), 0.9)
-                elif k == 0:
-                    c = mix(BOULEAU, (0.30, 0.24, 0.19), 0.7)
-            ao = 0.50 if k == 0 else (0.45 if k == n - 1 else 0.95)
-            rg.append(ma.sommet(Vector((x, y, z)) + d * rr, d, (*lin(c), ao), 0.0, (i / seg * 2.0, z * 0.10)))
-        rangs.append(rg)
-    for a, b in zip(rangs, rangs[1:]):
-        for i in range(seg):
-            j = i + 1
-            ma.f += [(a[i], a[j], b[j]), (a[i], b[j], b[i])]
+            d = e1 * math.cos(a) + e2 * math.sin(a)
+            rg.append(ma.sommet(c + d * ray(a), d, (*lin(coul(a, d)), ao), 0.0, (uv0 + i / seg, v)))
+        if prec:
+            for i in range(seg):
+                ma.f += [(prec[i], prec[i + 1], rg[i + 1]), (prec[i], rg[i + 1], rg[i])]
+        prec = rg
 
 
-def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=(16, 12), tfeu=0.42):
+def branche(ma, a, b, ra, rb, seg, couleur, niv=0, graine=1):
+    """Branche courbe et effilée de a à b ; de près, deux rameaux en partent."""
+    a, b = Vector(a), Vector(b)
+    rnd = random.Random(graine)
+    long = (b - a).length
+    plie = Vector((0, 0, -0.10 * long)) + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), 0)) * 0.05 * long
+    pts = [a.lerp(b, t) + plie * 4 * t * (1 - t) for t in ((0, 0.18, 0.42, 0.7, 1.0) if niv == 0 else (0, 0.35, 1.0))]
+    rangs = []
+    e1 = None
+    for k, p in enumerate(pts):
+        t = (p - a).length / long
+        ax = (pts[min(k + 1, len(pts) - 1)] - pts[max(k - 1, 0)]).normalized()
+        e1 = ax.orthogonal().normalized() if e1 is None else (e1 - ax * e1.dot(ax)).normalized()
+        r = (ra + (rb - ra) * t) * (1.25 if k == 0 else 1.0)
+        # dessous plus sombre : la branche a du volume même sous la couronne
+        rangs.append((p, e1, ax.cross(e1), lambda _a, r=r: r, lambda _a, d: mix(tuple(v * 0.62 for v in couleur), couleur, d.z * 0.7 + 0.6),
+                      0.75 - 0.25 * t, long * t * 0.5))
+    tube(ma, rangs, seg, graine * 0.37)
+    if niv == 0 and ra > 0.1:
+        for k in (2, 3):
+            d = ((b - a).normalized() + Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(0.2, 0.9))) * 0.8).normalized()
+            branche(ma, pts[k], pts[k] + d * long * 0.45, ra * 0.5, rb * 0.4, 4, couleur, 1, graine + k)
+
+
+def tronc(ma, pts, seg, couleur, bouleau=False):
+    """pts = [(x, y, z, rayon)]. Pied évasé en racines, tronc légèrement noueux ; l'écorce est dans grain_<arbre>.png.
+    Le pied est plus sombre, le haut aussi (sous la couronne)."""
+    loin = seg <= 4
+    if not loin:  # anneaux intermédiaires, en courbe douce
+        q = []
+        for k in range(len(pts) - 1):
+            p0, p1, p2, p3 = (Vector(pts[max(0, min(len(pts) - 1, k + j))]) for j in (-1, 0, 1, 2))
+            for t in ((0, 0.5) if p2[2] - p1[2] > 0.9 and seg >= 12 else (0,)):
+                q.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t ** 3))
+        pts = q + [Vector(pts[-1])]
+    n = len(pts)
+    rangs = []
+    for k, (x, y, z, r) in enumerate(pts):
+        def ray(a, z=z, r=r):
+            if loin:
+                return r
+            rac = max(0.0, 1.0 - max(z, 0.0) / 0.75) ** 1.5
+            return r * (1.0 + 0.50 * rac * max(0.0, math.cos(a * 4 + 0.6 + 0.8 * math.sin(a))) ** 1.5
+                        + 0.07 * noise.noise(Vector((math.cos(a) * 1.5, math.sin(a) * 1.5, z * 0.9))))
+
+        def coul(a, d, z=z):
+            if bouleau:
+                return mix((0.42, 0.36, 0.30), couleur, 0.15 + max(z, 0.0) * 1.1)
+            c = mix(couleur, tuple(v * 0.80 for v in couleur), max(0.0, 1.0 - z))
+            t = noise.noise(Vector((d.x * 2.1, d.y * 2.1, z * 0.5)))
+            return mix(c, (0.47, 0.44, 0.39) if t > 0 else tuple(v * 0.7 for v in c), abs(t) * 0.9)
+        rangs.append((Vector((x, y, z)), Vector((1, 0, 0)), Vector((0, 1, 0)), ray, coul, 0.50 if k == 0 else (0.45 if k == n - 1 else 0.95), z * 0.5))
+    tube(ma, rangs, seg)
+
+
+# Demi-contours de feuille : (le long 0..1, largeur en demi-largeurs), de la queue à la pointe
+FORMES = {'ovale': [(0.0, 0.0), (0.20, 0.82), (0.52, 1.0), (1.0, 0.0)],
+          'ronde': [(0.0, 0.0), (0.16, 0.95), (0.50, 1.12), (1.0, 0.0)],
+          'chene': [(0.0, 0.0), (0.22, 0.62), (0.34, 0.42), (0.52, 1.05), (0.66, 0.60), (0.80, 0.78), (1.0, 0.0)],
+          'rameau': [(0.0, 0.0), (0.22, 0.95), (0.29, 0.45), (0.50, 0.90), (0.57, 0.38), (0.78, 0.60), (1.0, 0.0)],
+          'erable': [(0.0, 0.0), (0.08, 1.05), (0.30, 0.50), (0.55, 1.45), (0.66, 0.50), (1.0, 0.0)]}
+PLI = 0.42  # le long : la plus grande largeur du losange simplifié
+
+
+def feuille(ma, p0, av, co, d, lo, la, no, col, cb, cle, uv, forme=None, pas=0.0):
+    """Une feuille. forme : pliée sur sa nervure, les deux moitiés prennent la lumière différemment (de près) ;
+    sinon un losange. Chaque sommet sait où il tombe sur le losange du niveau suivant (viser)."""
+    def place(s, t):
+        return p0 + av * lo * s + co * lo * la * t
+
+    def pose(s, t, p, n, k):  # pas > 0 : l'image est dépliée le long de la feuille (aiguilles)
+        i = ma.sommet(p, n, (*(min(1.0, x * k) for x in col[:3]), col[3]), 2.0, (uv[0] + t * la * lo * pas, uv[1] + s * lo * pas), -4)
+        ma.base[i] = (p0, no, cb, cle, (s, t))
+        return i
+    if cle:
+        ma.cadre[cle] = (place, d * lo, no, col)
+    if forme is None:
+        ix = [pose(s, t, place(s, t) - d * lo * (0.15 if s == 1.0 else 0.0), no, 1.0) for s, t in ((0, 0), (PLI, 1), (1, 0), (PLI, -1))]
+        ma.f += [(ix[0], ix[1], ix[2]), (ix[0], ix[2], ix[3])]
+        return
+    contour = FORMES[forme]
+    for c in (1, -1):
+        n2 = (no - co * 0.55 * c).normalized()
+        k = 1.08 if c > 0 else 0.86
+        ce = pose(0.36, 0.0, place(0.36, 0) - d * lo * 0.03, n2, k * 0.92)
+        ix = [pose(s, t * c, place(s, t * c) + d * lo * (0.10 * min(t, 1.0) - 0.22 * s * s), n2, k * (0.72 + 0.42 * s)) for s, t in contour]
+        ma.f += [(ce, a, b) if c > 0 else (ce, b, a) for a, b in zip(ix, ix[1:])]
+
+
+def sur_losange(cadre, s, t):
+    """Le point (s, t) ramené sur le losange simplifié, dans son plan."""
+    place, haut, no, col = cadre
+    a = min(abs(t), s / PLI, (1.0 - s) / (1.0 - PLI))
+    return place(s, math.copysign(a, t)) - haut * 0.15 * max(0.0, s - PLI * a), no, col
+
+
+def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=(16, 12), tfeu=0.42, forme='ovale'):
     """Couronne en bouquets : des boules bosselées posées sur la forme d'ensemble (lobes), serrées l'une contre
     l'autre, sur un cœur sombre. nb et rayon = (près et moyen, loin). Les bouquets lointains sont les premiers des
     bouquets proches, en plus gros. nfeu = (grandes, petites) feuilles qui dépassent de chaque
@@ -280,12 +348,9 @@ def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=(16, 12)
                 kt = rnd2.uniform(0.92, 1.45)
                 col = (*(min(1.0, x * kt) for x in col[:3]), min(1.0, col[3] * 1.05))
                 la = 0.30 if loin else 0.215  # demi-largeur : feuille effilée, pas un losange
-                w = [p0, p0 + av_ * lo * 0.42 + co * lo * la, p0 + av_ * lo - d * lo * 0.15, p0 + av_ * lo * 0.42 - co * lo * la]
-                ix = []
-                for x in w:
-                    ix.append(ma.sommet(x, no, col, 2.0, image(d), -4))
-                    ma.base[ix[-1]] = (p0, no, cb, (q, no_feuille, len(ix)) if grande else None)
-                ma.f += [(ix[0], ix[1], ix[2]), (ix[0], ix[2], ix[3])]  # deux côtés : cull_disabled dans le shader
+                # deux côtés : cull_disabled dans le shader ; la découpe fine (érable, chêne) sur les grandes seulement
+                feuille(ma, p0, av_, co, d, lo, la, no, col, cb, (q, no_feuille) if grande else None, image(d),
+                        None if niv else (forme if grande or forme == 'ronde' else 'ovale'))
 
 
 def sapin(ma, h, r, base, etages, pointes, graine, bas, haut, niv=0):
@@ -332,6 +397,25 @@ def sapin(ma, h, r, base, etages, pointes, graine, bas, haut, niv=0):
         if e < (2 if loin else etages):
             for i in range(2 * n):
                 ma.f.append((cen, dessous[i + 1], dessous[i]))
+        if loin:
+            continue
+        # Rameaux : des palmes étroites couchées sur la jupe, pointes claires (pousses de l'année)
+        rnd2 = random.Random(graine * 1000 + e)
+        for i in range(0, 2 * n, 2):
+            for j in range(4 if niv == 0 else 1):
+                s = (0.86, 0.62, 0.74, 0.42)[j] + rnd2.uniform(-0.05, 0.05)
+                a = tour + math.pi * (i + (0, 0.5, -0.5, 0.3)[j] + rnd2.uniform(-.2, .2)) / n
+                d = Vector((math.cos(a), math.sin(a), 0))
+                bas_ = Vector((cx, cy, 0)) + d * re * 0.97 + Vector((0, 0, z - 0.08 * ht))
+                p = Vector((cx, cy, sommet_z)).lerp(bas_, s)
+                no = (d * 0.75 + Vector((0, 0, 0.66))).normalized()
+                av = (bas_ - Vector((cx, cy, sommet_z))).normalized()
+                av = (av + d * rnd2.uniform(0.15, 0.45) + Vector((-d.y, d.x, 0)) * rnd2.uniform(-0.35, 0.35)).normalized()
+                co = av.cross(no).normalized()
+                cb = coul(0.45, 0.8)
+                col = (*(min(1.0, v * rnd2.uniform(0.95, 1.25)) for v in coul(0.48 + 0.42 * rnd2.random(), 1)[:3]), 0.90)
+                feuille(ma, p, av, co, no, re * rnd2.uniform(0.26, 0.40) + 0.18, 0.21, no, col, cb, ('s', e, i) if j == 0 else None,
+                        (tu * i / (2 * n), s * re / TUILE), None if niv else 'rameau', 1.0 / TUILE)
 
 
 def viser(ma, sv):
@@ -354,7 +438,6 @@ def viser(ma, sv):
         w = barycentrique(p, *(sv.v[i] for i in x))
         n = sum((sv.n[i] * q for i, q in zip(x, w)), Vector())
         return p, n.normalized() if n.length > 1e-6 else sv.n[x[0]], tuple(sum(sv.c[i][j] * q for i, q in zip(x, w)) for j in range(4))
-    cles = {v[3]: i for i, v in sv.base.items() if v[3]} if sv else {}
     cache = {}
 
     def par_piece(q):
@@ -368,10 +451,9 @@ def viser(ma, sv):
     feuil = arbre(lambda z: z >= 0)
     for i, (p, n, c, q) in enumerate(zip(ma.v, ma.n, ma.c, ma.piece)):
         if q == -4:
-            b, nb, cb, cle = ma.base[i]
+            b, nb, cb, cle, (s, t) = ma.base[i]
             # Grande feuille : la même au niveau suivant ; petite, ou dernier niveau : elle rentre dans le bouquet
-            j = cles.get(cle)
-            ma.cible.append((sv.v[j], sv.n[j], sv.c[j]) if j is not None else (b, nb, cb))
+            ma.cible.append(sur_losange(sv.cadre[cle], s, t) if cle in sv.cadre else (b, nb, cb))
         elif q == -2:
             ma.cible.append((p, n, c) if memes else (ma.centre + (p - ma.centre) * 0.8, n, c))
         elif q >= 0 and not memes:
@@ -449,13 +531,14 @@ def feuillu(niv):
     for i in range(3):
         a = i * 2.094 + 1.1
         lobes.append((1.55 * math.cos(a), 1.55 * math.sin(a), 7.3, 1.25, 0.9))
-    t = [(0, 0, -0.5, 0.60), (0, 0, 0.12, 0.46), (0, 0, 0.5, 0.34), (0.08, 0, 2.2, 0.26), (0, 0, 4.4, 0.22)]
+    t = [(0, 0, -0.5, 0.60), (0, 0, 0.12, 0.46), (0, 0, 0.5, 0.34), (0.08, 0, 2.2, 0.26), (0, 0, 4.4, 0.21), (0, 0, 6.2, 0.10)]
     if loin:
         tronc(m, [t[2], t[4]], 4, ECORCE)
     else:
-        tronc(m, t, 10, ECORCE)
-        branche(m, (0.05, 0, 2.5), (1.4, 0.5, 4.6), 0.15, 0.08, 5, lambda p, i: (*lin(ECORCE), 0.7))
-        branche(m, (0.05, 0, 2.8), (-1.2, -0.7, 4.6), 0.14, 0.08, 5, lambda p, i: (*lin(ECORCE), 0.7))
+        tronc(m, t, 8 if niv else 14, ECORCE)
+        branche(m, (0.05, 0, 2.5), (1.4, 0.5, 4.6), 0.15, 0.08, 6, ECORCE, niv, 1)
+        branche(m, (0.05, 0, 2.8), (-1.2, -0.7, 4.6), 0.14, 0.08, 6, ECORCE, niv, 5)
+        branche(m, (0.02, 0, 3.1), (0.2, 1.3, 4.9), 0.12, 0.07, 6, ECORCE, niv, 9)
     feuillage(m, lobes, (0.10, 0.27, 0.12), (0.36, 0.58, 0.20), (22, 11), (1.32, 1.86), niv, 3, 0.22)
     return m, 10.0
 
@@ -465,14 +548,14 @@ def feuillu_b(niv):
     loin = niv == 2
     lobes = [(-0.3, 0, 5.6, 2.1, 0.85), (1.9, 0.4, 4.7, 1.7, 0.75), (-2.1, -0.5, 4.5, 1.6, 0.75), (0.2, 1.9, 4.8, 1.5, 0.78),
              (0.3, -2.0, 5.0, 1.5, 0.78), (0.7, 0.3, 7.1, 1.6, 0.8), (-1.0, 0.5, 6.7, 1.3, 0.85)]
-    t = [(0, 0, -0.5, 0.64), (0, 0, 0.12, 0.48), (0, 0, 0.45, 0.36), (0.25, 0.05, 1.8, 0.29), (0.0, 0, 3.8, 0.24)]
+    t = [(0, 0, -0.5, 0.64), (0, 0, 0.12, 0.48), (0, 0, 0.45, 0.36), (0.25, 0.05, 1.8, 0.29), (0.0, 0, 3.8, 0.22), (0.1, 0, 5.4, 0.10)]
     if loin:
         tronc(m, [t[2], t[4]], 4, ECORCE_ROUSSE)
     else:
-        tronc(m, t, 10, ECORCE_ROUSSE)
-        for b in ((1.7, 0.4, 4.2), (-1.8, -0.4, 4.1), (0.3, -1.6, 4.4)):
-            branche(m, (0.2, 0, 1.9), b, 0.18, 0.09, 5, lambda p, i: (*lin(ECORCE_ROUSSE), 0.7))
-    feuillage(m, lobes, (0.13, 0.30, 0.11), (0.43, 0.60, 0.20), (23, 11), (1.24, 1.72), niv, 11, 0.22)
+        tronc(m, t, 8 if niv else 14, ECORCE_ROUSSE)
+        for k, b in enumerate(((1.7, 0.4, 4.2), (-1.8, -0.4, 4.1), (0.3, -1.6, 4.4))):
+            branche(m, (0.2, 0, 1.75 + 0.2 * k), b, 0.18, 0.09, 6, ECORCE_ROUSSE, niv, 11 + 4 * k)
+    feuillage(m, lobes, (0.13, 0.30, 0.11), (0.43, 0.60, 0.20), (23, 11), (1.24, 1.72), niv, 11, 0.22, forme='chene')
     return m, 8.6
 
 
@@ -481,19 +564,14 @@ def tremble(niv):
     loin = niv == 2
     lobes = [(0, 0, 8.6, 1.05, 1.15), (0.5, 0.3, 7.2, 1.15, 0.9), (-0.65, -0.1, 6.6, 1.15, 0.9), (0.1, -0.6, 5.8, 1.2, 0.85),
              (0.75, 0.2, 5.2, 1.15, 0.8), (-0.6, 0.55, 4.7, 1.15, 0.8), (0, 0, 6.6, 1.2, 1.6)]
-    t = [(0, 0, -0.5, 0.36), (0, 0, 0.10, 0.27)]
-    for z, r in ((0.55, 0.205), (1.15, 0.19), (1.6, 0.18), (2.3, 0.165), (2.9, 0.15), (3.5, 0.14)):  # marques sombres de l'écorce
-        x = 0.05 * math.sin(z)
-        t += [(x, 0, z - 0.09, r), (x, 0, z, r * 1.03), (x, 0, z + 0.09, r)]
-    # une rangée sur trois (k % 3 == 2) est la marque : on décale d'une rangée
-    t.insert(1, (0, 0, 0.0, 0.31))
-    t.pop(2)
-    t.append((0, 0, 4.6, 0.12))
+    t = [(0, 0, -0.5, 0.36), (0, 0, 0.0, 0.30), (0, 0, 0.5, 0.21), (0.06, 0, 1.6, 0.18), (0.0, 0.03, 3.1, 0.145), (0, 0, 4.6, 0.12), (0, 0, 6.4, 0.06)]
     if loin:
         tronc(m, [t[1], t[-1]], 4, mix(BOULEAU, (0.16, 0.14, 0.13), 0.2))
     else:
-        tronc(m, t, 9, BOULEAU, True)
-    feuillage(m, lobes, (0.25, 0.35, 0.11), (0.58, 0.62, 0.21), (20, 10), (0.93, 1.25), niv, 5, 0.18, (15, 10), 0.33)
+        tronc(m, t, 8 if niv else 12, BOULEAU, True)
+        for k, b in enumerate(((0.55, 0.3, 4.3), (-0.5, 0.2, 4.1))):
+            branche(m, (0.0, 0, 3.0 + 0.3 * k), b, 0.07, 0.04, 5, (0.62, 0.57, 0.50), niv, 31 + 4 * k)
+    feuillage(m, lobes, (0.25, 0.35, 0.11), (0.58, 0.62, 0.21), (20, 10), (0.93, 1.25), niv, 5, 0.18, (15, 10), 0.33, 'ronde')
     return m, 10.0
 
 
@@ -502,14 +580,14 @@ def erable(niv):
     loin = niv == 2
     lobes = [(0, 0, 5.9, 2.2, 1.0), (1.6, 0.6, 4.7, 1.5, 0.8), (-1.6, 0.5, 4.8, 1.5, 0.8), (0.1, -1.7, 4.7, 1.5, 0.8),
              (-0.2, 1.7, 5.1, 1.35, 0.8), (0.4, -0.2, 7.5, 1.35, 0.95)]
-    t = [(0, 0, -0.5, 0.56), (0, 0, 0.12, 0.42), (0, 0, 0.45, 0.31), (-0.1, 0, 2.0, 0.24), (0, 0, 4.0, 0.2)]
+    t = [(0, 0, -0.5, 0.56), (0, 0, 0.12, 0.42), (0, 0, 0.45, 0.31), (-0.1, 0, 2.0, 0.24), (0, 0, 4.0, 0.19), (0, 0, 5.6, 0.09)]
     if loin:
         tronc(m, [t[2], t[4]], 4, ECORCE)
     else:
-        tronc(m, t, 10, ECORCE)
-        for b in ((1.4, 0.5, 4.3), (-1.4, 0.4, 4.3)):
-            branche(m, (-0.08, 0, 2.1), b, 0.15, 0.08, 5, lambda p, i: (*lin(ECORCE), 0.7))
-    feuillage(m, lobes, (0.45, 0.14, 0.09), (0.83, 0.42, 0.16), (22, 11), (1.22, 1.66), niv, 8, 0.22)
+        tronc(m, t, 8 if niv else 14, ECORCE_ERABLE)
+        for k, b in enumerate(((1.4, 0.5, 4.3), (-1.4, 0.4, 4.3), (0.1, -1.3, 4.5))):
+            branche(m, (-0.08, 0, 2.0 + 0.25 * k), b, 0.15, 0.08, 6, ECORCE_ERABLE, niv, 23 + 4 * k)
+    feuillage(m, lobes, (0.45, 0.14, 0.09), (0.83, 0.42, 0.16), (22, 11), (1.22, 1.66), niv, 8, 0.22, (16, 12), 0.36, 'erable')
     return m, 8.8
 
 
@@ -529,7 +607,7 @@ def conifere(h, r, base, etages, pointes, graine, bas, haut):
         if loin:
             tronc(m, [(0, 0, 0, 0.026 * h), (0, 0, base + 0.1 * h, 0.018 * h)], 4, ECORCE)
         else:
-            tronc(m, [(0, 0, -0.5, 0.050 * h), (0, 0, 0.12, 0.038 * h), (0, 0, 0.5, 0.028 * h), (0, 0, base + 0.12 * h, 0.018 * h)], 8, ECORCE)
+            tronc(m, [(0, 0, -0.5, 0.050 * h), (0, 0, 0.12, 0.038 * h), (0, 0, 0.5, 0.028 * h), (0, 0, base + 0.12 * h, 0.018 * h)], 8 if niv else 12, ECORCE_SAPIN)
         sapin(m, h, r, base, max(3, etages - 3) if loin else etages, pointes, graine, bas, haut, niv)
         return m, h
     return f
@@ -544,44 +622,9 @@ MODELES = [
 ]
 
 
-def image_feuilles():
-    """Feuilles peintes en gris, répétables dans les deux sens : le grain du feuillage (game/world/
-    tree_dessin.gdshader). Dessinées une à une, du fond vers le dessus."""
-    import numpy as np
-    n = 256
-    rnd = random.Random(4)
-    img = np.full((n, n), 0.18, np.float32)
-    jj, ii = np.mgrid[0:n, 0:n].astype(np.float32)
-    total = 520
-    for k in range(total):
-        cx, cy = rnd.uniform(0, n), rnd.uniform(0, n)
-        a = rnd.uniform(0, 2 * math.pi)
-        lo = rnd.uniform(13, 19)
-        la = lo * rnd.uniform(0.42, 0.55)
-        dx = (ii - cx + n / 2) % n - n / 2
-        dy = (jj - cy + n / 2) % n - n / 2
-        u = (dx * math.cos(a) + dy * math.sin(a)) / lo
-        v = (-dx * math.sin(a) + dy * math.cos(a)) / la
-        bord = np.clip(1 - u * u, 0, 1) ** 0.8 * np.where(u > 0, 1 - 0.25 * u, 1)
-        dedans = np.clip((bord - np.abs(v)) * la * 0.8, 0, 1) * (np.abs(u) < 1)
-        ton = 0.28 + 0.50 * k / total + rnd.uniform(-0.08, 0.08)
-        val = ton + 0.16 * u + 0.07 * np.sign(v) - 0.10 * (np.abs(v) < 0.10)
-        img = img * (1 - dedans) + val * dedans
-    img = (img - img.mean()) / img.std() * 0.19 + 0.5
-    px = np.ones((n, n, 4), np.float32)
-    px[..., :3] = np.clip(img, 0, 1)[..., None]
-    im = bpy.data.images.new('feuilles', n, n, alpha=False)
-    im.colorspace_settings.name = 'Non-Color'
-    im.pixels.foreach_set(px.reshape(-1))
-    im.filepath_raw = os.path.join(os.path.dirname(SORTIE), 'feuilles.png')
-    im.file_format = 'PNG'
-    im.save()
-
-
 def faire():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
-    image_feuilles()
     for nom, f in MODELES:
         niveaux = [f(q) for q in range(3)]
         for q, suf in enumerate(('pres', 'moyen', 'loin')):

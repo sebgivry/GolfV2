@@ -129,12 +129,16 @@ void fragment() {
 	float near_f = 1.0 - smoothstep(35.0, 120.0, dist);
 	// Tout près (sous le golfeur, autour de la balle) : le même scan, tourné et plus fin, par-dessus
 	float close_f = 1.0 - smoothstep(3.0, 20.0, dist);
-	vec4 ph2 = texture(photo, vec2(p.y, -p.x) / (photo_m * 0.37) + 0.31) * 2.0 - 1.0;
+	// (style vif : coups de pinceau étirés dans le sens de la tonte)
+	vec2 sens = normalize(axis_dir);
+	vec2 uv2 = vif > 0.5 ? vec2(dot(p, vec2(-sens.y, sens.x)), dot(p, sens) * 0.20) / (photo_m * 0.34) : vec2(p.y, -p.x) / (photo_m * 0.37);
+	vec4 ph2 = texture(photo, uv2 + 0.31) * 2.0 - 1.0;
+	close_f = mix(close_f, 1.0 - smoothstep(6.0, 42.0, dist), vif);
 	// Relief du scan (normale), au soleil : brins, creux, mottes
 	vec4 pn = texture(photo_n, p / photo_m) * 2.0 - 1.0;
 	// Style vif : gazon peint (sol_dessin.py) ; herbe rase très douce, touffes franches dans le rough
-	ph *= mix(vec4(1.0), vec4(0.45, 1.0, 0.9, 0.35), vif);
-	ph2 *= mix(vec4(1.0), vec4(0.20, 0.15, 0.4, 0.3), vif);
+	ph *= mix(vec4(1.0), vec4(0.60, 1.0, 1.0, 0.35), vif);
+	ph2 *= mix(vec4(1.0), vec4(0.62, 0.0, 0.4, 0.3), vif);
 	pn *= mix(vec4(1.0), vec4(0.35, 0.35, 1.0, 1.0), vif);
 
 	// ---- les surfaces, de la plus large à la plus fine
@@ -154,6 +158,8 @@ void fragment() {
 	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.8, -rd)) * near_play;
 	float rough_tex = 1.0 + (ph.g * 1.1 + ph.a * 0.8) * near_f;
 	c *= rough_tex;
+	// Style vif : pointes dorées, pieds bleutés
+	c *= mix(vec3(1.0), clamp(vec3(1.0 + ph.g * 0.6, 1.0 + ph.g * 0.1, 1.0 - ph.g * 0.8), 0.5, 1.5), vif * near_f);
 	// 1re coupe : bande un peu plus claire autour de l'allée
 	// Lignes de tonte nettes (vraie tondeuse), mais pas tirées au cordeau : quelques brins dépassent
 	float cut1 = inside(fw - 1.7 + ph2.g * 0.05 * close_f, 0.08);
@@ -237,7 +243,7 @@ void fragment() {
 	float grass = 1.0 - inside(sand, 0.05);
 	c *= mix(1.0, 1.0 + ((big - 0.5) * 0.65 + (big2 - 0.5) * 0.3) * mix(1.0, mix(0.55, 0.15, max(fair, tee_in)), vif), grass * (1.0 - on_green * 0.7));
 	float blades = ph2.r * 1.3 + ph2.g * 0.6;
-	c *= 1.0 + blades * close_f * grass * (1.0 - on_green * 0.6);
+	c *= 1.0 + blades * close_f * grass * (1.0 - on_green * mix(0.6, 0.75, vif));
 	// Pointes plus jaunes, creux plus bleutés : l'herbe n'est jamais d'un seul vert
 	c *= mix(vec3(1.0), vec3(1.0 + blades * 0.25, 1.0, 1.0 - blades * 0.35), close_f * grass);
 	// Sable : bord de la fosse irrégulier (l'herbe déborde en touffes de quelques cm), du sable
@@ -251,7 +257,15 @@ void fragment() {
 	float in_sand = inside(sand, 0.04);
 	// Sous la lèvre, le sable est dans l'ombre de la bordure (côté soleil surtout) : la fosse a du creux
 	float under = 1.0 - smoothstep(0.0, 1.4, -sand);
-	vec3 sand_c = srgb(mix(SAND, vec3(0.93, 0.86, 0.68), vif)) * (1.0 + ph.b * 1.0 * near_f) * (1.0 - 0.28 * under * under);
+	vec3 sand_c = srgb(mix(SAND, vec3(0.87, 0.775, 0.585), vif)) * (1.0 + ph.b * 1.0 * near_f) * (1.0 - 0.28 * under * under);
+	if (vif > 0.0) {
+		// Râteau : sillons qui suivent le bord de la fosse, crêtes chaudes, creux plus froids ; puis la coupe de terre sous la lèvre
+		float r = (sd.g + (big - 0.5) * 1.6) / 0.24;
+		float net = (1.0 - smoothstep(0.22, 0.55, fwidth(r))) * smoothstep(0.25, 0.7, -sand);
+		float s1 = sin(r * 6.2832) + 0.35 * sin(r * 12.566 + 0.9);
+		sand_c *= 1.0 + vif * net * s1 * vec3(0.095, 0.107, 0.135);
+		sand_c = mix(sand_c, srgb(vec3(0.60, 0.46, 0.29)) * (1.0 + ph.b), vif * 0.75 * (1.0 - smoothstep(0.04, 0.17, -sand)));
+	}
 	c = mix(c, sand_c, in_sand);
 	// Fond de l'eau : vase sombre (l'eau, transparente au bord, est un plan au-dessus)
 	// Berge : une lisière nette d'herbe sombre et mouillée le long de l'eau (on voit exactement où

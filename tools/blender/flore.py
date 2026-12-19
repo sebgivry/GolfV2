@@ -83,9 +83,13 @@ def hautes(nom):
         b = lin((0.47, 0.58, 0.22)); e = lin((0.86, 0.74, 0.42))
         pts = [Vector((x, y, 0)), Vector((x, y, h * 0.75)) + d * 0.04]
         o.ruban(pts, [0.005, 0.004], cote, [b, b], 0.0, 1.0)
-        ep = [pts[1], pts[1] + d * 0.02 + Vector((0, 0, 0.06)), pts[1] + d * 0.07 + Vector((0, 0, 0.15))]
-        for c2 in (cote, d):
-            o.ruban(ep, [0.008, 0.026, 0.0], c2, [e, e, e], 0.0, 1.0)
+        # Épi : grains en chevrons le long d'une tige qui ploie
+        fo = tuple(v * 0.62 for v in e)
+        for k in range(5):
+            q = pts[1] + d * 0.011 * k * (1 + 0.3 * k) + Vector((0, 0, 0.030 * k))
+            for s in (-1, 1):
+                v = (cote if k % 2 else d) * 0.020 * s * (1 - 0.12 * k)
+                o.ruban([q, q + v + Vector((0, 0, 0.022)), q + v * 1.15 + Vector((0, 0, 0.058))], [0.003, 0.0085, 0.0], (d if k % 2 else cote), [fo, e, e], 0.0, 1.0)
     return o
 
 
@@ -93,12 +97,12 @@ def ourlet(nom, graine, h, long):
     """Petite frange d'herbe le long d'un bord (axe X), penchée vers -Y (le côté ras)."""
     o = Plante(nom)
     r = random.Random(graine)
-    n = 9
+    n = 17
     for i in range(n):
-        x = (i / (n - 1) - 0.5) * long
-        hh = h * r.uniform(0.65, 1.2)
+        x = (i / (n - 1) - 0.5) * long * 1.1 + r.uniform(-0.01, 0.01)
+        hh = h * (r.uniform(0.35, 0.75) if i % 2 else r.uniform(0.75, 1.3))
         t = r.uniform(0.9, 1.12)
-        o.brin(x, r.uniform(-0.01, 0.05), hh, hh * r.uniform(0.25, 0.75), -math.pi / 2 + r.uniform(-.8, .8), 0.022 * r.uniform(0.8, 1.25),
+        o.brin(x, r.uniform(-0.01, 0.05), hh, hh * r.uniform(0.25, 0.75), -math.pi / 2 + r.uniform(-1.2, 1.2), 0.015 * r.uniform(0.8, 1.3),
                0.34 * t, 0.78 * t, (1.05, 1.0, 0.92), 0.6)
     return o
 
@@ -115,19 +119,7 @@ def fleurs(nom, graine, petale, coeur, n, np, tp):
         inc.normalize()
         o.ruban([Vector((q * math.cos(a), q * math.sin(a), 0)), c], [0.005, 0.004], Vector((-math.sin(a), math.cos(a), 0)),
                 [lin(VERT), lin(VERT_C)], 0.0, 1.0)
-        e1 = inc.orthogonal().normalized()
-        e2 = inc.cross(e1)
-        b = len(o.verts)
-        o.verts.append(c + inc * 0.008); o.cols.append(lin(coeur))
-        for k in range(2 * np):
-            u = math.pi * k / np
-            rr = tp * (1.0 if k % 2 else 0.66) * r.uniform(0.9, 1.1)
-            o.verts.append(c + (e1 * math.cos(u) + e2 * math.sin(u)) * rr + inc * (0.016 if k % 2 else 0.0))
-            o.cols.append(lin(petale if k % 2 else tuple(v * 0.86 for v in petale)))
-        for k in range(2 * np):
-            o.faces.append([b, b + 1 + k, b + 1 + (k + 1) % (2 * np)])
-        o.suivre(0.0, 1.0)
-        o.galet(c + inc * 0.012, (tp * 0.30, tp * 0.30, tp * 0.22), coeur, i, 1, 0.0, 0.0)
+        o.fleur(c, inc, tp, petale, coeur, np)
         o.suivre(0.0, 1.0)
     return o
 

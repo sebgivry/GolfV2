@@ -220,8 +220,9 @@ func _far_mesh(list: Array) -> MeshInstance3D:
 		norms.append_array(Transform3D(t.basis.inverse().transposed(), Vector3.ZERO) * (md.far[Mesh.ARRAY_NORMAL] as PackedVector3Array))
 		cols.append_array(md.far[Mesh.ARRAY_COLOR])
 		uv2.append_array(md.far[Mesh.ARRAY_TEX_UV2])
+		var conif := 10.0 if e[1] in [TreeModels.SAPIN_A, TreeModels.SAPIN_B, TreeModels.SAPIN_C] else 0.0 ## aiguilles
 		for q in (md.far[Mesh.ARRAY_TEX_UV] as PackedVector2Array):
-			uv.append(Vector2(e[2] if q.x > 0.5 else -1.0, md.lod1))
+			uv.append(Vector2(e[2] + conif if q.x > 0.5 else -1.0, md.lod1))
 			pied.append(t.origin.x)
 			pied.append(t.origin.y)
 			pied.append(t.origin.z)

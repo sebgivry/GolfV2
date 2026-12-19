@@ -1,6 +1,6 @@
 shader_type spatial;
 // Arbres du style dessin, de près et à moyenne distance (game/world/forest.gd) : volumes pleins modelés et peints par sommet dans
-// Blender (tools/blender/arbres.py), occlusion dans l'alpha. Une seule petite image grise pour le grain des feuilles, aucune transparence : chaque
+// Blender (tools/blender/arbres.py), occlusion dans l'alpha. Une seule petite image par modèle (tools/blender/grains.py) pour le grain des feuilles et l'écorce, aucune transparence : chaque
 // pixel n'est dessiné qu'une fois. Même soleil et même ciel que le sol et les objets du départ.
 // UV.x : 1 = feuillage, 2 = petite feuille détachée, 0 = bois ; UV.y : hauteur 0..1. INSTANCE_CUSTOM : teinte.
 // CUSTOM0 à 2 : où va chaque sommet (écart, normale, couleur, occlusion) dans le maillage suivant. Avant la
@@ -16,12 +16,15 @@ uniform float height = 10.0;
 uniform vec3 crown_c;
 uniform vec3 crown_r = vec3(3.0);
 
-uniform sampler2D feuilles : filter_linear_mipmap_anisotropic, repeat_enable; // grain du feuillage (gris)
+uniform sampler2D feuilles : filter_linear_mipmap_anisotropic, repeat_enable; // R feuillage, V écorce, B seconde teinte de l'écorce
+uniform vec3 teinte2 = vec3(0.10, 0.16, 0.035); // mousse ou lichen ; marques noires du bouleau
+uniform float pied = 1.0; // 1 : la seconde teinte reste vers le pied (mousse), 0 : sur tout le tronc
 
 varying vec3 w_n;
 varying float leaf;
 varying vec3 w_p;
 varying vec3 tint;
+varying float haut; // m au-dessus du pied
 varying float grain; // le grain des feuilles s'adoucit au loin
 
 void vertex() {
@@ -50,15 +53,20 @@ void vertex() {
 	}
 	w_n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	w_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	haut = w_p.y - foot.y;
 	tint = mix(vec3(1.0), INSTANCE_CUSTOM.rgb, leaf);
 	grain = mix(1.0, 0.60, smoothstep(80.0, 160.0, dist));
 }
 
 void fragment() {
 	vec3 n = normalize(w_n);
-	float t = texture(feuilles, UV2).r - 0.5;
-	float g = 1.0 + t * mix(1.5, 1.0 * grain, leaf);
+	vec3 im = texture(feuilles, UV2).rgb;
+	float t = im.r - 0.5;
+	float g = 1.0 + t * grain;
+	// Écorce : crevasses sombres et chaudes, crêtes claires, puis mousse, lichen ou marques
+	vec3 ecorce = COLOR.rgb * mix(vec3(0.16, 0.11, 0.09), vec3(1.75, 1.72, 1.66), im.g);
+	ecorce = mix(ecorce, teinte2 * (0.5 + im.g), im.b * mix(0.95, 0.85 * (1.0 - smoothstep(0.3, 2.6, haut)), pied));
 	// Feuilles plus ou moins tournées vers le soleil : taches de lumière franches du côté éclairé
 	vec3 nf = normalize(n + SUN_DIR * t * 1.5 * leaf * grain);
-	ALBEDO = COLOR.rgb * tint * g * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a);
+	ALBEDO = mix(ecorce, COLOR.rgb * tint * g, leaf) * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a);
 }

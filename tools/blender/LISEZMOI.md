@@ -36,7 +36,8 @@ Tout est fait par des scripts, sans ressource externe, sans transparence. Avec B
 
 | Script | Produit | Utilisé par |
 |---|---|---|
-| `arbres.py` | `objets/arbres.glb` (8 modèles, 3 niveaux qui glissent l'un vers l'autre), `objets/feuilles.png` | `tree_models.gd`, `forest.gd`, `tree_dessin*.gdshader` |
+| `grains.py` | `objets/grain_*.png` (écorce et feuillage de chaque arbre ; pierre et bois), `objets/feuilles.png` (arbres lointains). Importer avec mipmaps | `tree_models.gd`, `tee_props.gd`, `bank_props.gd` |
+| `arbres.py` | `objets/arbres.glb` (8 modèles, 3 niveaux qui glissent l'un vers l'autre) | `tree_models.gd`, `forest.gd`, `tree_dessin*.gdshader` |
 | `flore.py` | `objets/flore.glb` (herbes, fleurs, fougères, souches, canard, papillon, oiseau) | `flore.gd`, `flore.gdshader`, `vie.gdshader` |
 | `berges.py` | `objets/berges.glb` (roseaux, pierres, nénuphars) | `bank_props.gd` |
 | `sol_dessin.py` | `assets/sol/dessin_sol.png`, `dessin_normales.png` | `terrain.gdshader` |

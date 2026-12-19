@@ -73,13 +73,12 @@ hs = np.zeros((N, N), np.float32)
 for _ in range(15000):
     brins(ras, hs, rnd.uniform(0, N), rnd.uniform(0, N), rnd.uniform(0, 6.28), rnd.uniform(5, 11), rnd.uniform(1.0, 1.7),
           rnd.uniform(0.4, 1.0), rnd.uniform(-.3, .3))
-ras = norme(ras - flou(ras, 25), 0.05) + norme(flou(rng.standard_normal((N, N)), 16), 0.022)
+ras = norme(ras - flou(ras, 25), 0.066) + norme(flou(rng.standard_normal((N, N)), 16), 0.022)
 
-# Sable : sillons du râteau, ondulés, et grains clairs
-jj, ii = np.mgrid[0:N, 0:N].astype(np.float32)
-onde = norme(flou(rng.standard_normal((N, N)), 60), 9.0)
-sillon = np.sin((jj + onde) * 2 * math.pi * 36 / N)
-sable = 0.060 * sillon + norme(flou(rng.standard_normal((N, N)), 1.2), 0.022) + norme(flou(rng.standard_normal((N, N)), 24), 0.02)
+# Sable : grains, petits cailloux et creux doux (les sillons du râteau, qui suivent le bord, sont dans terrain.gdshader)
+grains = norme(flou(rng.standard_normal((N, N)), 1.1), 1.0)
+bosses = flou(rng.standard_normal((N, N)), 9)
+sable = 0.030 * grains - 0.10 * (grains > 2.3) + 0.09 * (grains < -2.4) + norme(bosses - np.roll(bosses, 3, 1), 0.026) + norme(flou(rng.standard_normal((N, N)), 24), 0.02)
 
 
 def pente(h, force):
