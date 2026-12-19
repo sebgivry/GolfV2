@@ -697,7 +697,9 @@ func _update_trail(points: PackedVector3Array) -> void:
 		side = side.normalized() if side.length() > 0.05 * p.distance_to(cam) else Vector3(-dir.z, 0, dir.x).normalized()
 		var t := float(i) / float(n - 1)
 		var w := clampf(p.distance_to(cam) * 0.0055, 0.08, 1.8) * (0.55 + 0.45 * t)
-		var col := Color(1, 1, 1, (0.12 + 0.8 * t * t) * _trail_fade)
+		# Près de la caméra, la trace s'efface : sinon elle barre l'écran d'un gros trait (« V » au rebond)
+		var near := smoothstep(6.0, 22.0, p.distance_to(cam))
+		var col := Color(1, 1, 1, (0.12 + 0.8 * t * t) * _trail_fade * near)
 		trail_mesh.surface_set_color(col)
 		trail_mesh.surface_set_uv(Vector2(0, t))
 		trail_mesh.surface_add_vertex(p - side * w)
@@ -789,7 +791,9 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
 		pos = rig.clear_address(ballp, pos)
 		var hole_y := course.height(course.hole_x, course.hole_y)
-		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 2.7, vk), lerpf(ballp.y, hole_y, 0.7) - 1.2, near)
+		# Drapeau plus bas que la balle (coup en descente) : on ne plonge pas le regard, sinon le golfeur
+		# remonte dans l'image et cache le drapeau
+		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 2.7, vk), lerpf(ballp.y, maxf(hole_y, ballp.y - 0.5), 0.7) - 1.2, near)
 		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
 		if golfer.visible:
 			# On se décale un peu vers le golfeur (il se tient plus loin de la balle avec le bois 1)
@@ -799,6 +803,10 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 			lat.y = 0.0
 			pos += lat * 0.2
 			look += lat * 0.2
+			# Coup court (chip, approche) : le golfeur est tout près de la balle et cachait le drapeau.
+			# La caméra s'écarte du côté opposé au golfeur et monte un peu : il passe sur le côté de l'image.
+			if near > 0.0 and lat.length() > 0.01:
+				pos += lat.normalized() * 0.6 * near
 		_swing_k = move_toward(_swing_k, 1.0 if swing_view else 0.0, delta / SWING_S)
 		if _swing_k > 0.0:
 			# Vue d'élan : plus loin et plus haut, on voit la balle, la visée et la zone d'arrivée.

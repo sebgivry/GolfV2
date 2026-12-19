@@ -340,7 +340,12 @@ func _build_stage(st: Control) -> void:
 	continue_btn.focus_mode = Control.FOCUS_NONE
 	continue_btn.visible = false
 	continue_btn.theme_type_variation = "NextButton"
-	continue_btn.add_theme_font_size_override("font_size", 36)
+	continue_btn.add_theme_font_override("font", MenuStyle.font("titre"))
+	continue_btn.add_theme_font_size_override("font_size", 44)
+	continue_btn.add_theme_color_override("font_outline_color", Color("#0d4a1e"))
+	continue_btn.add_theme_constant_override("outline_size", 10)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color"]:
+		continue_btn.add_theme_color_override(c, Color.WHITE)
 	continue_btn.custom_minimum_size = Vector2(420, 104)
 	rrow.add_child(continue_btn)
 	# Bannière du score (balle dans le trou)
@@ -1359,7 +1364,8 @@ func set_result(title: String, sub: String, swing: String) -> void:
 			continue
 		var col := Color(1, 1, 1, 0.14)
 		var fg := INK
-		if t == "parfait" or t.ends_with("square") or t.ends_with("excellent") or t.ends_with("parfait"):
+		var ms_err := t.contains(" ms trop") and int(t.get_slice(" ", 0)) <= PowerMeter.PERFECT_MS
+		if t == "parfait" or ms_err or t.ends_with("square") or t.ends_with("excellent") or t.ends_with("parfait"):
 			col = Color("#2fbf55")
 		elif t.contains("trop tôt") or t.contains("trop tard") or t.contains("ouverte") or t.contains("fermée") or t.contains("raté"):
 			col = Color("#e8743b")

@@ -96,6 +96,14 @@ func _setup(s: String) -> void:
 			main.play.x = c.hole_x + dx * 130.0 / L
 			main.play.y = c.hole_y + dy * 130.0 / L
 			main._prepare_next_shot()
+		"chip":
+			var c4: Course = main.play.course
+			var ex: float = c4.tee_x - c4.hole_x
+			var ey: float = c4.tee_y - c4.hole_y
+			var L4 := sqrt(ex * ex + ey * ey)
+			main.play.x = c4.hole_x + ex * 32.0 / L4
+			main.play.y = c4.hole_y + ey * 32.0 / L4
+			main._prepare_next_shot()
 		"green":
 			var c2: Course = main.play.course
 			main.play.x = c2.hole_x - 5.0
