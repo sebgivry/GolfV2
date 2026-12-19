@@ -254,13 +254,13 @@ def icosphere(sub):
     return v, f
 
 
-def leaf_card_material(name):
+def leaf_card_material(name, dossier='arbres'):
     """Cartes de feuillage du modèle : l'image des feuilles (alpha) découpe l'ombre, comme dans le jeu."""
     m = bpy.data.materials.new('Feuilles_' + name)
     nt = m.node_tree
     nt.nodes.clear()
     out = node(nt, 'ShaderNodeOutputMaterial', (600, 0))
-    img = bpy.data.images.load(os.path.join(commun.RACINE, 'assets', 'arbres', 'feuilles_%s.png' % name), check_existing=True)
+    img = bpy.data.images.load(os.path.join(commun.RACINE, 'assets', dossier, 'feuilles_%s.png' % name), check_existing=True)
     tex = node(nt, 'ShaderNodeTexImage', (-300, 0), image=img)
     uv = node(nt, 'ShaderNodeUVMap', (-500, 0), uv_map='feuilles')
     nt.links.new(uv.outputs['UV'], tex.inputs['Vector'])
@@ -292,39 +292,23 @@ def tri_mesh(name, v, uv=None, uv_name='uv'):
     return me
 
 
-def toon_protos():
-    """Arbres stylisés (assets/arbres_stylises/, tools/blender/arbres_stylises.py) : volumes pleins, maillage proche."""
-    with open(os.path.join(commun.RACINE, 'assets', 'arbres_stylises', 'modeles.json')) as f:
-        variants = json.load(f)['variants']
-    mat = plain_material('Arbre_stylise', (0.15, 0.3, 0.1, 1))
-    protos = []
-    for v in variants:
-        p = np.array(v['near']['v'], np.float32).reshape(-1, 3)[:, [0, 2, 1]]
-        t = np.array(v['near']['i'], np.int64).reshape(-1, 3)
-        me = bpy.data.meshes.new('stylise_' + v['name'])
-        me.from_pydata(p.tolist(), [], t.tolist())
-        me.update()
-        me.materials.append(mat)
-        protos.append((me,))
-    return protos
-
-
 def trees_mesh(info):
     """Les arbres du trou : les mêmes modèles 3D que le jeu (assets/arbres/modeles.json, game/world/
     tree_models.gd), placés comme game/world/forest.gd, feuilles découpées par leur image ; arbustes en boules.
-    Trou au style « dessin » (info['dessin']) : arbres et arbustes stylisés."""
+    Trou au style « dessin » (info['dessin']) : arbres et arbustes stylisés (assets/arbres_stylises/)."""
     toon = info.get('dessin', False)
-    with open(os.path.join(commun.RACINE, 'assets', 'arbres', 'modeles.json')) as f:
-        variants = [] if toon else json.load(f)['variants']
+    dossier = 'arbres_stylises' if toon else 'arbres'
+    with open(os.path.join(commun.RACINE, 'assets', dossier, 'modeles.json')) as f:
+        variants = json.load(f)['variants']
     bark = plain_material('Ecorce', (0.2, 0.15, 0.1, 1))
-    protos = toon_protos() if toon else []
+    protos = []
     for k, v in enumerate(variants):
         wood = tri_mesh('bois_' + v['name'], v['wood']['v'])
         wood.materials.append(bark)
         uv = np.array(v['cards']['uv'], np.float32).reshape(-1, 2)
         uv[:, 1] = 1.0 - uv[:, 1]  # UV Godot (v vers le bas) -> Blender
         cards = tri_mesh('feuilles_' + v['name'], v['cards']['v'], uv, 'feuilles')
-        cards.materials.append(leaf_card_material(v['name']))
+        cards.materials.append(leaf_card_material(v['name'], dossier))
         protos.append((wood, cards))
     coll = bpy.data.collections.new('Arbres')
     bpy.context.scene.collection.children.link(coll)

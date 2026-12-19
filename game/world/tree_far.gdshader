@@ -14,6 +14,7 @@ uniform float rows = 5.0;
 uniform float views = 8.0;
 uniform float lod0 = 120.0;
 uniform float lod1 = 140.0;
+uniform bool painted = false; // arbres stylisés (assets/arbres_stylises/)
 
 varying float yaw;
 varying float tint_k;
@@ -63,7 +64,10 @@ void fragment() {
 	float ao = mix(0.78, 1.0, smoothstep(0.85, 0.3, hgt));
 	vec3 light = sky_light(n) * ao * 1.25 + SUN_COL * (wrap * wrap * 1.15 + back) * mix(0.45, 1.0, ao);
 	vec3 alb = col.rgb * tint_k;
-	alb = max(mix(vec3(dot(alb, vec3(0.3, 0.59, 0.11))), alb, 1.4) * vec3(0.95, 1.12, 0.8), 0.0);
+	// Arbres photo : couleurs ravivées. Arbres stylisés (peints) : leurs couleurs telles quelles
+	if (!painted) {
+		alb = max(mix(vec3(dot(alb, vec3(0.3, 0.59, 0.11))), alb, 1.4) * vec3(0.95, 1.12, 0.8), 0.0);
+	}
 	ALBEDO = alb * light;
 	ALPHA = col.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;

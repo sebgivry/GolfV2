@@ -27,7 +27,23 @@ VIEWS = 8
 os.makedirs(outdir, exist_ok=True)
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-bpy.ops.import_scene.gltf(filepath=src, directory=os.path.dirname(src) + '/', files=[{'name': os.path.basename(src)}])
+if src.lower().endswith('.fbx'):
+    # Modèles Quaternius (FBX) : les textures sont à part, une par matériau (<matériau>.png), dans
+    # le dossier ARBRES_TEX ; feuillage en cartes à transparence
+    bpy.ops.import_scene.fbx(filepath=src)
+    texdir = os.environ['ARBRES_TEX']
+    for m in bpy.data.materials:
+        f = os.path.join(texdir, m.name + '.png')
+        if not os.path.exists(f):
+            continue
+        m.use_nodes = True
+        nt = m.node_tree; nt.nodes.clear()
+        t = nt.nodes.new('ShaderNodeTexImage'); t.image = bpy.data.images.load(f); t.image.name = 'diff_' + m.name
+        b = nt.nodes.new('ShaderNodeBsdfPrincipled'); o = nt.nodes.new('ShaderNodeOutputMaterial')
+        nt.links.new(t.outputs[0], b.inputs['Base Color']); nt.links.new(t.outputs[1], b.inputs['Alpha'])
+        nt.links.new(b.outputs[0], o.inputs[0])
+else:
+    bpy.ops.import_scene.gltf(filepath=src, directory=os.path.dirname(src) + '/', files=[{'name': os.path.basename(src)}])
 sc = bpy.context.scene
 objs = [o for o in sc.objects if o.type == 'MESH']
 if only:
@@ -39,6 +55,12 @@ assert len(objs) == 1, [o.name for o in objs]
 src_obj = objs[0]
 src_obj.data.transform(src_obj.matrix_world)
 src_obj.matrix_world = Matrix.Identity(4)
+if src.lower().endswith('.fbx'):
+    # La plupart de ces FBX ont la hauteur vers -Y une fois importés : on remet l'arbre debout (Z)
+    _c = np.array([v.co[:] for v in src_obj.data.vertices])
+    _ext = _c.max(0) - _c.min(0)
+    if _ext[1] > _ext[2] and abs(_c[:, 1].min()) > abs(_c[:, 1].max()):
+        src_obj.data.transform(Matrix.Rotation(-math.pi / 2, 4, 'X'))
 me = src_obj.data
 
 LEAF_WORDS = ('leaves', 'twig', 'leaf')
@@ -180,13 +202,24 @@ def tex_of(mat):
             return n.image
     return None
 
-def emission_mat(name, image=None, normal=False):
+def emission_mat(name, image=None, normal=False, alpha=None):
     m = bpy.data.materials.new(name)
     m.use_nodes = True
     nt = m.node_tree; nt.nodes.clear()
     out = nt.nodes.new('ShaderNodeOutputMaterial')
     em = nt.nodes.new('ShaderNodeEmission')
-    nt.links.new(em.outputs[0], out.inputs[0])
+    # Feuillage en cartes à transparence (Quaternius) : découpé par l'alpha de son image
+    cut_img = alpha if alpha is not None else (image if image is not None and src.lower().endswith('.fbx') else None)
+    if cut_img is not None:
+        ta = nt.nodes.new('ShaderNodeTexImage'); ta.image = cut_img
+        gt = nt.nodes.new('ShaderNodeMath'); gt.operation = 'GREATER_THAN'; gt.inputs[1].default_value = 0.5
+        nt.links.new(ta.outputs[1], gt.inputs[0])
+        tr = nt.nodes.new('ShaderNodeBsdfTransparent')
+        mx = nt.nodes.new('ShaderNodeMixShader')
+        nt.links.new(gt.outputs[0], mx.inputs[0]); nt.links.new(tr.outputs[0], mx.inputs[1]); nt.links.new(em.outputs[0], mx.inputs[2])
+        nt.links.new(mx.outputs[0], out.inputs[0])
+    else:
+        nt.links.new(em.outputs[0], out.inputs[0])
     if normal:
         geo = nt.nodes.new('ShaderNodeNewGeometry')
         # normale tournée vers la caméra (feuilles à deux faces)
@@ -206,7 +239,7 @@ def emission_mat(name, image=None, normal=False):
 
 leaf_img = tex_of(leaf_mat_src)
 col_mat = emission_mat('col', leaf_img)
-nrm_mat = emission_mat('nrm', normal=True)
+nrm_mat = emission_mat('nrm', normal=True, alpha=leaf_img if src.lower().endswith('.fbx') else None)
 ao = bpy.data.objects.new('atlas', am)
 sc.collection.objects.link(ao)
 am.materials.append(col_mat)
@@ -293,6 +326,9 @@ cols = []
 for m in orig:
     img = tex_of(m)
     cols.append(emission_mat('c_' + m.name, img))
+fbx = src.lower().endswith('.fbx')
+nrm_mats = [emission_mat('n_' + m.name, normal=True, alpha=tex_of(m) if (fbx and i in leaf_mats) else None)
+            for i, m in enumerate(orig)]
 mn = co.min(0); mx = co.max(0)
 half = float(max(np.abs(mn[:2]).max(), np.abs(mx[:2]).max(), height / 2)) * 1.03
 frame = 2 * half
@@ -301,7 +337,7 @@ camd.clip_start = 0.1; camd.clip_end = 400
 rows = []
 for pass_n in (False, True):
     for i, m in enumerate(cols):
-        me.materials[i] = nrm_mat if pass_n else m
+        me.materials[i] = nrm_mats[i] if pass_n else m
     for v in range(VIEWS):
         a = 2 * math.pi * v / VIEWS
         d = Vector((math.sin(a), -math.cos(a), 0))

@@ -19,6 +19,7 @@ Le golfeur est fabriqué par `tools/golfeur2/build_swing.py` (voir le `README.md
 | Fichiers | Source | Licence |
 |---|---|---|
 | `assets/arbres/` (modèles allégés, écorces, cartes de feuillage, images lointaines; voir `assets/arbres/SOURCES.md`) | Poly Haven (<https://polyhaven.com>) : jacaranda_tree, tree_small_02, fir_tree_01 | CC0 1.0 (domaine public) |
+| `assets/arbres_stylises/` (arbres des trous au style « dessin » ; voir `assets/arbres_stylises/SOURCES.md`) | Quaternius (<https://quaternius.com>) : Ultimate Stylized Nature | CC0 1.0 (domaine public) |
 
 ## Sol (grain photo)
 

@@ -13,6 +13,7 @@ uniform sampler2D atlas_n : filter_linear_mipmap, repeat_disable;
 uniform float height = 15.0;
 uniform float lod0 = 120.0;
 uniform float lod1 = 140.0;
+uniform bool painted = false; // arbres stylisés (assets/arbres_stylises/)
 
 varying vec3 w_n;
 varying vec3 w_t;
@@ -67,8 +68,15 @@ void fragment() {
 	float back = pow(clamp(dot(view_w, SUN_DIR), 0.0, 1.0), 4.0) * 0.4 * (1.0 - wrap);
 	// Ombre interne : cœur et bas de la couronne plus sombres
 	float ao = mix(0.6, 1.0, smoothstep(0.25, 1.0, depth)) * mix(0.75, 1.0, smoothstep(0.2, 0.8, hgt));
+	// Arbres peints : cœur de la couronne plus sombre, bouts éclairés (volume net, comme dessiné)
+	if (painted) {
+		ao = mix(0.4, 1.0, smoothstep(0.2, 1.0, depth)) * mix(0.7, 1.0, smoothstep(0.2, 0.8, hgt));
+	}
 	vec3 alb = col.rgb * tint;
-	alb = max(mix(vec3(dot(alb, vec3(0.3, 0.59, 0.11))), alb, 1.4) * vec3(0.95, 1.12, 0.8), 0.0);
+	// Arbres photo : couleurs ravivées. Arbres stylisés (peints) : leurs couleurs telles quelles
+	if (!painted) {
+		alb = max(mix(vec3(dot(alb, vec3(0.3, 0.59, 0.11))), alb, 1.4) * vec3(0.95, 1.12, 0.8), 0.0);
+	}
 	vec3 light = sky_light(n) * ao * 1.25 + SUN_COL * (wrap * wrap * 1.15 + back) * mix(0.45, 1.0, ao);
 	ALBEDO = alb * light;
 	ALPHA = col.a;

@@ -32,9 +32,5 @@ Avec l'argument `dessin`, `hauteurs.gd` place les arbres stylisés et `cuire_tro
 franches, ombres claires et bleutées, halo et lumière chaude (`game/world/golf_world.gd`, `_set_style`), et arbres
 stylisés à la place des modèles photo (`game/world/forest.gd`, `tree_toon.gdshader`).
 
-Les arbres stylisés viennent de `arbres_stylises.py` (feuillu, tremble, trois sapins, buisson ; proche et lointain),
-écrits dans `assets/arbres_stylises/modeles.json`. Les refaire, puis recuire les trous au style dessin :
-
-```sh
-python tools/blender/arbres_stylises.py      # quelques secondes
-```
+Les arbres stylisés sont les modèles Quaternius (CC0) de `assets/arbres_stylises/` (voir son SOURCES.md),
+allégés par `tools/arbres/make_trees.py` comme les arbres photo.

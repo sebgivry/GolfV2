@@ -43,7 +43,7 @@ func _initialize() -> void:
 		var z := c.height(x, y)
 		trees.append([x, y, z, int(tr[2]), h, r])
 		var rnd := TreeField.hash01(roundi(x * 10.0), roundi(y * 10.0), 7)
-		var mi := Forest.pick(int(tr[2]), rnd)
+		var mi := Forest.pick(int(tr[2]), rnd, toon)
 		var tf := Forest.placement(mi, Vector3(x, z, y), h, r, rnd, toon)
 		var bs := tf.basis
 		var p := tf.origin

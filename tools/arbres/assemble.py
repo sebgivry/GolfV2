@@ -101,6 +101,8 @@ for row, name in enumerate(names):
     tang = quads[:, 1] - quads[:, 0]
     tang /= np.linalg.norm(tang, axis=-1, keepdims=True) + 1e-6
     tang = np.repeat(tang, 6, 0)
+    if not d['wood']['v']:  # buisson : pas de bois, un triangle vide (une surface ne peut pas être vide)
+        d['wood'] = dict(v=[[0, 0, 0]] * 3, n=[[0, 0, 1]] * 3, uv=[[0, 0]] * 3)
     wv = b2g(d['wood']['v']); wn = b2g(d['wood']['n'])
     cr = b2g(np.asarray(d['crown_r'])); cr = np.abs(cr)
     out['variants'].append(dict(
