@@ -19,6 +19,13 @@ const TOON_PATH := "res://assets/arbres_stylises/"
 ## Proche : vrai maillage jusqu'à LOD0 ; de LOD0 à LOD1, fondu vers l'image lointaine.
 const LOD0 := 120.0
 const LOD1 := 140.0
+## Arbres stylisés : mêmes distances (le feuillage en cartes coûte cher au départ : 38 FPS mesurés)
+const TOON_LOD0 := 120.0
+const TOON_LOD1 := 140.0
+
+
+static func lod1(toon: bool) -> float:
+	return TOON_LOD1 if toon else LOD1
 
 static var _models: Array = []
 static var _toon: Array = [] ## arbres stylisés (allure « dessin ») : modèles Quaternius (CC0)
@@ -66,6 +73,8 @@ static func far_material(toon: bool) -> ShaderMaterial:
 
 
 static func _load(dir: String, into: Array) -> ShaderMaterial:
+	var l0 := TOON_LOD0 if dir == TOON_PATH else LOD0
+	var l1 := TOON_LOD1 if dir == TOON_PATH else LOD1
 	var txt := FileAccess.get_file_as_string(dir + "modeles.json")
 	var data: Dictionary = JSON.parse_string(txt)
 	views = int(data.get("far_views", 8))
@@ -94,8 +103,8 @@ static func _load(dir: String, into: Array) -> ShaderMaterial:
 		wm.set_shader_parameter("bark", load(dir + "ecorce_%s.jpg" % m.name))
 		wm.set_shader_parameter("height", m.height)
 		wm.set_shader_parameter("crown_base", m.crown_c.y - m.crown_r.y)
-		wm.set_shader_parameter("lod0", LOD0)
-		wm.set_shader_parameter("lod1", LOD1)
+		wm.set_shader_parameter("lod0", l0)
+		wm.set_shader_parameter("lod1", l1)
 		mesh.surface_set_material(0, wm)
 		# Feuillage : cartes
 		var c: Dictionary = v["cards"]
@@ -127,8 +136,8 @@ static func _load(dir: String, into: Array) -> ShaderMaterial:
 		lm.set_shader_parameter("atlas", load(dir + "feuilles_%s.png" % m.name))
 		lm.set_shader_parameter("atlas_n", load(dir + "feuilles_%s_n.png" % m.name))
 		lm.set_shader_parameter("height", m.height)
-		lm.set_shader_parameter("lod0", LOD0)
-		lm.set_shader_parameter("lod1", LOD1)
+		lm.set_shader_parameter("lod0", l0)
+		lm.set_shader_parameter("lod1", l1)
 		lm.set_shader_parameter("painted", dir == TOON_PATH)
 		mesh.surface_set_material(1, lm)
 		m.mesh = mesh
@@ -139,8 +148,8 @@ static func _load(dir: String, into: Array) -> ShaderMaterial:
 	fm.set_shader_parameter("atlas_n", load(dir + "loin_n.png"))
 	fm.set_shader_parameter("rows", float(vs.size()))
 	fm.set_shader_parameter("views", float(views))
-	fm.set_shader_parameter("lod0", LOD0)
-	fm.set_shader_parameter("lod1", LOD1)
+	fm.set_shader_parameter("lod0", l0)
+	fm.set_shader_parameter("lod1", l1)
 	fm.set_shader_parameter("painted", dir == TOON_PATH)
 	return fm
 

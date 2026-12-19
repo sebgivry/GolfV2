@@ -148,7 +148,7 @@ func _near_node(model: int, list: Array) -> MultiMeshInstance3D:
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Une zone entière plus loin que le fondu : rien à dessiner
-	mi.visibility_range_end = TreeModels.LOD1 + ZONE * 0.75
+	mi.visibility_range_end = TreeModels.lod1(_toon) + ZONE * 0.75
 	return mi
 
 

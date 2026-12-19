@@ -540,7 +540,10 @@ func _process(delta: float) -> void:
 			Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
 	else:
 		var ground := course.height(play.x, play.y)
-		var bz: float = g.ball_z if (play.flight != null and moving) else ground
+		# Pendant l'élan (_hold), le vol a commencé dans la physique mais la balle n'est pas encore
+		# frappée : ball_z n'est pas encore à jour (0, hauteur absolue). Sans ce test, là où le sol est
+		# sous l'altitude 0 (dès le 2e coup, souvent), la balle flottait au-dessus du sol pendant l'élan.
+		var bz: float = g.ball_z if (play.flight != null and moving and g._hold <= 0.0) else ground
 		bs = clampf(dist_cam / 25.0, 1.5, 12.0) if g.view3d else clampf(dist_cam / 25.0, 1.5, 40.0)
 		# Le creux affiché des bunkers : la balle au sol (ou qui y descend) s'y pose
 		var dip: float = self.ground.sand_dip(play.x, play.y) if self.ground != null else 0.0
@@ -560,7 +563,8 @@ func _process(delta: float) -> void:
 		cup.scale = Vector3.ONE * maxf(1.0, 16.0 / (PuttSim.HOLE_R * px))
 	# Le drapeau : on le retire du trou quand on putte (il monte doucement et disparaît), il reste
 	# planté pour les approches et les chips, et il revient pour le trou suivant
-	var want_out := 1.0 if putting and g.view3d else 0.0
+	# (la caméra de putting est basse : à l'adresse, le drapeau reste planté pour qu'on voie le trou)
+	var want_out := 1.0 if putting and g.view3d and (g.is_rolling() or holed) else 0.0
 	_pin_out = move_toward(_pin_out, want_out, get_process_delta_time() * (1.2 if want_out > _pin_out else 3.0))
 	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
@@ -834,9 +838,11 @@ func _putt_camera(g: Node, delta: float) -> void:
 	var a: float = g.shot_aim if rolling else g.aim
 	var dx := cos(a)
 	var dy := sin(a)
-	var cam_target := gp3(fx - dx * 1.6, fy - dy * 1.6, 0.75)
-	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.0, 6.0)
-	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead * 0.45, fy + dy * ahead * 0.45)
+	# À l'adresse : accroupi derrière la balle, l'œil bas dans l'axe balle-visée, le regard vers le
+	# trou : le green penche sous les yeux comme quand on lit un putt (la balle reste en bas de l'image)
+	var cam_target := gp3(fx - dx * 1.5, fy - dy * 1.5, 0.5)
+	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.5, 12.0)
+	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead, fy + dy * ahead, 0.02)
 	var to_hole := Vector2(green.hole_x - g.ball_x, green.hole_y - g.ball_y)
 	if not rolling and not holed and g._drop < 0.0:
 		_cup_cam = false

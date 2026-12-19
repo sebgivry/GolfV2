@@ -46,7 +46,18 @@ void fragment() {
 	if (lod_f > 0.0 && fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715)))) < lod_f) {
 		discard;
 	}
+	// Feuilles tout près de la caméra (caméra de vol qui passe dans une couronne) : effacées en
+	// pointillé plutôt que de remplir l'écran d'un coup
+	float near_fade = 1.0 - smoothstep(2.5, 7.0, length(VERTEX));
+	if (near_fade > 0.0 && fract(52.9829189 * fract(dot(FRAGCOORD.xy + 17.0, vec2(0.06711056, 0.00583715)))) < near_fade) {
+		discard;
+	}
 	vec4 col = texture(atlas, UV);
+	if (painted) {
+		// Découpe prise sur une image un peu plus floue : silhouettes de paquets de feuilles stables
+		// quand la caméra bouge (pas de feuilles fines qui scintillent, apparaissent et disparaissent)
+		col.a = texture(atlas, UV, 1.5).a;
+	}
 	// Comme textureQueryLod(atlas, UV * taille).y, mais aussi permis par le rendu Compatibilité (OpenGL)
 	// des téléphones sans Vulkan.
 	vec2 lod_t = UV * vec2(textureSize(atlas, 0)) * vec2(textureSize(atlas, 0));
