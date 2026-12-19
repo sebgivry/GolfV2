@@ -91,6 +91,24 @@ static func image(path: String) -> Image:
 	return img if err == OK else null
 
 
+## Contour du green arrondi (demande du 19 déc. : « lissé en rondeur, jamais en carré ») : les relevés
+## donnent des polygones aux coins pointus. La carte de distance est lissée (réduite puis agrandie en
+## bicubique) : les bords droits ne bougent pas (une distance y varie en ligne droite), les coins
+## s'arrondissent sur environ ROUND_PX pixels (1 m à 12,5 cm le pixel). Le jeu et le dessin lisent la même carte.
+const ROUND_PX := 8
+
+
+static func rounded_sdf(img: Image, k: int) -> Image:
+	if img == null or k <= 1:
+		return img
+	var w := img.get_width()
+	var h := img.get_height()
+	var r := img.duplicate() as Image
+	r.resize(maxi(w / k, 2), maxi(h / k, 2), Image.INTERPOLATE_BILINEAR)
+	r.resize(w, h, Image.INTERPOLATE_CUBIC)
+	return r
+
+
 func _load(h: Dictionary) -> void:
 	data = h
 	var dir := ROOT + course_name + "/"
@@ -137,7 +155,7 @@ func _load(h: Dictionary) -> void:
 	green_h = g.h
 	green_res = g.res
 	green_scale = g.echelle
-	green_img = image(dir + g.image)
+	green_img = rounded_sdf(image(dir + g.image), ROUND_PX)
 	pin = Vector2(g.drapeau[0], g.drapeau[1])
 	if g.has("pente"):
 		var p: Dictionary = g.pente

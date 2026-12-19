@@ -133,13 +133,61 @@ func is_swinging() -> bool:
 	return _swing_t >= 0.0
 
 
-## Lance l'élan; renvoie le temps avant l'impact (s).
-func swing() -> float:
+## Lance l'élan; renvoie le temps avant l'impact (s). k : ampleur (0,2 à 1), la force donnée à la jauge :
+## un petit chip ne fait plus un élan complet (vidéo du 19 déc.). La montée s'arrête plus bas, le bâton
+## redescend par le même chemin, puis le finish est raccourci d'autant.
+func swing(k := 1.0) -> float:
 	_at_address = false
 	_swing_t = 0.0
+	_k = clampf(k, 0.2, 1.0)
 	_anim.play("Elan")
 	_anim.seek(0.0, true)
-	return T_IMPACT
+	_anim.pause()
+	return _back_s() + _down_s()
+
+
+var _k := 1.0
+static var T_TOP: float = _info.top ## haut de l'élan complet (s)
+
+
+func _back_s() -> float:
+	return T_TOP * (0.45 + 0.55 * _k)
+
+
+func _down_s() -> float:
+	return (T_IMPACT - T_TOP) * (0.7 + 0.3 * _k)
+
+
+## Temps de l'animation pour un temps réel t depuis le début de l'élan.
+func _anim_time(t: float) -> float:
+	if _k >= 0.97:
+		return t
+	var b := _back_s()
+	var d := _down_s()
+	if t < b: # montée jusqu'à la hauteur voulue
+		var u := t / b
+		return _reach() * u * u * (3.0 - 2.0 * u)
+	if t < b + d: # redescente par le même chemin, plus vite en bas ; l'impact (bâton rapide) masque le raccord
+		var u := (t - b) / d
+		return _reach() * (1.0 - u * u)
+	# Chip et geste de putt : le bâton reste bas après la frappe (l'animation tourne vite le corps après
+	# l'impact, ce qui ressemblait encore à un plein élan)
+	if _k < 0.35:
+		return 0.0
+	# Finish raccourci : on suit l'animation depuis l'impact, puis on tient la pose
+	return minf(T_IMPACT + (t - b - d), _finish())
+
+
+## Hauteur de la montée (temps de l'animation) : le début de l'élan complet est lent, d'où la racine.
+func _reach() -> float:
+	return T_TOP * sqrt(_k)
+
+
+## Pose de fin tenue : bâton à l'horizontale pour un chip, finish complet pour un plein élan.
+func _finish() -> float:
+	# (l'animation tourne vite le corps après l'impact : un chip garde la pose de l'impact, à peine prolongée)
+	var u := clampf((_k - 0.35) / 0.65, 0.0, 1.0)
+	return T_IMPACT + 0.05 + (T_END - T_IMPACT - 0.05) * u * u
 
 
 ## Remet le golfeur à l'adresse.
@@ -159,9 +207,11 @@ func _process(delta: float) -> void:
 	if _swing_t < 0.0:
 		return
 	_swing_t += delta
-	_club_root.basis = _club_basis_at(_swing_t)
+	var a := _anim_time(_swing_t)
+	_anim.seek(a, true)
+	_club_root.basis = _club_basis_at(a)
 	_update_position()
-	if _swing_t >= T_END:
+	if _swing_t >= _back_s() + _down_s() + (_finish() - T_IMPACT):
 		_anim.pause() # la fin d'élan reste tenue jusqu'au coup suivant
 		_swing_t = -2.0
 
@@ -175,7 +225,9 @@ func place(ball: Vector3, aim: float) -> void:
 
 
 func _update_position() -> void:
-	var w := 1.0 - smoothstep(0.1, T_IMPACT * 0.7, _swing_t) if _swing_t >= 0.0 else (1.0 if _swing_t == -1.0 else 0.0)
+	var w := 1.0 - smoothstep(0.1, T_IMPACT * 0.7, _swing_t / (_back_s() + _down_s()) * T_IMPACT) if _swing_t >= 0.0 else (1.0 if _swing_t == -1.0 else 0.0)
+	if _k < 0.35 and _swing_t != -1.0:
+		w = 1.0 # petit geste : le golfeur reste placé comme à l'adresse
 	position = _ball_pos - basis * (ball_local - _addr_shift * w)
 
 

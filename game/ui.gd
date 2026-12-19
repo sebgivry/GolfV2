@@ -43,6 +43,7 @@ var hole_sub: Label
 var dist_big: Label
 var dist_sub: Label
 var wind_dial: WindDial
+var minimap: MiniMap ## carte du trou, en haut à gauche (coups complets, vue 3D)
 var green_speed: Label ## au putting : vitesse du green à la place du vent
 var b_view: Button
 var b_style: Button
@@ -114,6 +115,8 @@ var result_card: PanelContainer
 var result_title: Label
 var result_sub: Label
 var result_swing: Label
+var _result_tiles: HBoxContainer ## vol, total, reste
+var _result_chips: HFlowContainer ## force, timing, face, tracé
 var b_details: Button
 var continue_btn: Button
 var banner: PanelContainer
@@ -212,14 +215,15 @@ func _build_top(col: VBoxContainer) -> void:
 	hv.add_theme_constant_override("separation", 2)
 	hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(hv)
-	hole_title = _label(hv, "TROU –", 30, ACCENT)
-	hole_sub = _label(hv, "", 23, DIM)
+	hole_title = MenuStyle.title(hv, "TROU –", 38, ACCENT)
+	hole_sub = MenuStyle.label(hv, "", 24, DIM, "demi")
 	var dv := VBoxContainer.new()
 	dv.alignment = BoxContainer.ALIGNMENT_CENTER
 	dv.add_theme_constant_override("separation", 0)
 	dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(dv)
-	dist_big = _label(dv, "–", 52, INK)
+	dist_big = MenuStyle.title(dv, "–", 70, INK)
+	dv.add_theme_constant_override("separation", -10)
 	dist_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	dist_sub = _label(dv, "", 20, DIM)
 	dist_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -241,6 +245,11 @@ func _build_top(col: VBoxContainer) -> void:
 	legend = HBoxContainer.new()
 	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(legend)
+	minimap = MiniMap.new()
+	minimap.custom_minimum_size = Vector2(190, 330)
+	minimap.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	minimap.visible = false
+	left.add_child(minimap)
 	# À droite : le vent (ou la vitesse du green au putting)
 	var wv := VBoxContainer.new()
 	wv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -249,10 +258,15 @@ func _build_top(col: VBoxContainer) -> void:
 	wind_dial = WindDial.new()
 	wind_dial.custom_minimum_size = Vector2(150, 150)
 	wv.add_child(wind_dial)
-	green_speed = _label(wv, "", 22, INK)
+	green_speed = MenuStyle.label(wv, "", 24, INK, "gras")
 	green_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	green_speed.custom_minimum_size = Vector2(150, 0)
-	_outline(green_speed)
+	green_speed.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	green_speed.custom_minimum_size = Vector2(150, 110)
+	var gsb: StyleBox = MenuStyle.skin("bouton_p", "verre", false, 0.92)
+	if gsb != null:
+		green_speed.add_theme_stylebox_override("normal", gsb)
+	else:
+		_outline(green_speed)
 	green_speed.visible = false
 
 
@@ -301,12 +315,20 @@ func _build_stage(st: Control) -> void:
 	result_title = _label(rc, "", 40, INK)
 	result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	result_sub = _label(rc, "", 28, DIM)
+	_result_tiles = HBoxContainer.new()
+	_result_tiles.add_theme_constant_override("separation", 12)
+	rc.add_child(_result_tiles)
+	result_sub = MenuStyle.label(rc, "", 28, DIM, "demi")
 	result_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	result_swing = _label(rc, "", 23, Color(1, 1, 1, 0.65))
 	result_swing.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_swing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_chips = HFlowContainer.new()
+	_result_chips.alignment = FlowContainer.ALIGNMENT_CENTER
+	_result_chips.add_theme_constant_override("h_separation", 8)
+	_result_chips.add_theme_constant_override("v_separation", 8)
+	rc.add_child(_result_chips)
 	var rrow := HBoxContainer.new()
 	rrow.add_theme_constant_override("separation", 14)
 	rrow.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -324,7 +346,12 @@ func _build_stage(st: Control) -> void:
 	continue_btn.focus_mode = Control.FOCUS_NONE
 	continue_btn.visible = false
 	continue_btn.theme_type_variation = "NextButton"
-	continue_btn.add_theme_font_size_override("font_size", 36)
+	continue_btn.add_theme_font_override("font", MenuStyle.font("titre"))
+	continue_btn.add_theme_font_size_override("font_size", 44)
+	continue_btn.add_theme_color_override("font_outline_color", Color("#0d4a1e"))
+	continue_btn.add_theme_constant_override("outline_size", 10)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_disabled_color"]:
+		continue_btn.add_theme_color_override(c, Color.WHITE)
 	continue_btn.custom_minimum_size = Vector2(420, 104)
 	rrow.add_child(continue_btn)
 	# Bannière du score (balle dans le trou)
@@ -338,7 +365,8 @@ func _build_stage(st: Control) -> void:
 	var bb := VBoxContainer.new()
 	bb.add_theme_constant_override("separation", 0)
 	banner.add_child(bb)
-	banner_title = _label(bb, "", 64, ACCENT)
+	banner_title = MenuStyle.title(bb, "", 84, ACCENT)
+	MenuStyle.raised_text(banner_title, Color("#5a3a00"), 10)
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_sub = _label(bb, "", 28, DIM)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -375,38 +403,51 @@ func _build_bottom(col: VBoxContainer) -> void:
 	coach_step.add_theme_stylebox_override("normal", dot)
 	coach_text = _label(ch, "", 25, INK)
 	coach_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	# Le lie (sol sous la balle), sa pénalité, la pente; la visée à droite
-	var lrow0 := HBoxContainer.new()
-	lrow0.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(lrow0)
-	lie_badge = PanelContainer.new()
-	lie_badge.theme_type_variation = "LieBadge"
-	lie_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lie_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lie_badge.visible = false
-	lrow0.add_child(lie_badge)
-	var lb := VBoxContainer.new()
-	lb.add_theme_constant_override("separation", 0)
-	lie_badge.add_child(lb)
-	var lrow := HBoxContainer.new()
-	lrow.add_theme_constant_override("separation", 10)
-	lb.add_child(lrow)
-	lie_dot = _label(lrow, "●", 30, GOOD)
-	lie_name = _label(lrow, "", 29, INK)
-	lie_effect = _label(lrow, "", 25, GOOD)
-	lie_effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lie_effect.clip_text = true
-	lie_slope = _label(lb, "", 22, DIM)
-	aim_label = _small(box, "")
-	aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# La barre de réglage : bâton (le plus grand), type de coup, effet
+	# La barre de réglage, d'un seul bloc (vidéo du 19 déc. : moins de lignes en bas, plus de terrain à l'écran) :
+	# en haut, le lie (sol sous la balle), sa pénalité, la pente et la visée ; dessous, bâton, type de coup, effet
 	setup_bar = PanelContainer.new()
 	setup_bar.theme_type_variation = "SetupBar"
 	setup_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(setup_bar)
+	var sv0 := VBoxContainer.new()
+	sv0.add_theme_constant_override("separation", 2)
+	sv0.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	setup_bar.add_child(sv0)
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 0)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var im := MarginContainer.new()
+	im.add_theme_constant_override("margin_left", 14)
+	im.add_theme_constant_override("margin_right", 14)
+	im.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	im.add_child(info)
+	sv0.add_child(im)
+	lie_badge = PanelContainer.new()
+	lie_badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	lie_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lie_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lie_badge.visible = false
+	info.add_child(lie_badge)
+	var lrow := HBoxContainer.new()
+	lrow.add_theme_constant_override("separation", 10)
+	lie_badge.add_child(lrow)
+	lie_dot = _label(lrow, "●", 26, GOOD)
+	lie_name = _label(lrow, "", 27, INK)
+	lie_effect = _label(lrow, "", 23, GOOD)
+	lie_effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lie_effect.clip_text = true
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 12)
+	row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(row2)
+	lie_slope = _label(row2, "", 21, DIM)
+	lie_slope.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lie_slope.clip_text = true
+	aim_label = _label(row2, "", 21, DIM)
+	aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var sb := HBoxContainer.new()
 	sb.add_theme_constant_override("separation", 8)
-	setup_bar.add_child(sb)
+	sv0.add_child(sb)
 	club_row = HBoxContainer.new()
 	club_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	club_row.add_theme_constant_override("separation", 2)
@@ -536,11 +577,11 @@ func _build_bottom(col: VBoxContainer) -> void:
 	aimbox.add_child(arow)
 	b_left = _button(arow, "◀", false)
 	b_left.theme_type_variation = "RoundButton"
-	b_left.custom_minimum_size = Vector2(108, 108)
+	b_left.custom_minimum_size = Vector2(122, 122)
 	b_left.add_theme_font_size_override("font_size", 34)
 	b_right = _button(arow, "▶", false)
 	b_right.theme_type_variation = "RoundButton"
-	b_right.custom_minimum_size = Vector2(108, 108)
+	b_right.custom_minimum_size = Vector2(122, 122)
 	b_right.add_theme_font_size_override("font_size", 34)
 	var al := _small(aimbox, "Viser")
 	al.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -549,7 +590,7 @@ func _build_bottom(col: VBoxContainer) -> void:
 	tap_pad.text = "FRAPPER"
 	tap_pad.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	tap_pad.focus_mode = Control.FOCUS_NONE
-	tap_pad.custom_minimum_size = Vector2(250, 250)
+	tap_pad.custom_minimum_size = Vector2(288, 288)
 	tap_pad.add_theme_font_size_override("font_size", 38)
 	tap_pad.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	tap_pad.theme_type_variation = "TapPad"
@@ -558,12 +599,45 @@ func _build_bottom(col: VBoxContainer) -> void:
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
 			meter.tap(Time.get_ticks_usec())) # heure du toucher, lue tout de suite
 	tap_row.add_child(tap_pad)
+	_skin_tap_pad()
 	var lift := Control.new() # marge au-dessus de la barre de gestes
 	lift.custom_minimum_size = Vector2(0, 24)
 	lift.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(lift)
 	seed_label = _small(box, "")
 	seed_label.visible = false
+
+
+## FRAPPER : le disque doré en relief (image Blender), toujours rond quelle que soit la place du bouton.
+func _skin_tap_pad() -> void:
+	var up := MenuStyle.ui_tex("disque_or")
+	var dn := MenuStyle.ui_tex("disque_or_bas")
+	if up == null or dn == null:
+		return
+	for st in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
+		tap_pad.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	var disc := TextureRect.new()
+	disc.texture = up
+	disc.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	disc.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	disc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	disc.offset_left = -20
+	disc.offset_right = 20
+	disc.offset_top = -20
+	disc.offset_bottom = 12
+	disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	disc.show_behind_parent = true
+	tap_pad.add_child(disc)
+	tap_pad.button_down.connect(func(): disc.texture = dn)
+	tap_pad.button_up.connect(func(): disc.texture = up)
+	tap_pad.add_theme_font_override("font", MenuStyle.font("titre"))
+	tap_pad.add_theme_font_size_override("font_size", 50)
+	tap_pad.add_theme_color_override("font_outline_color", Color("#8a5200"))
+	tap_pad.add_theme_constant_override("outline_size", 10)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		tap_pad.add_theme_color_override(c, Color.WHITE)
+	tap_pad.add_theme_color_override("font_disabled_color", Color(1, 1, 1, 0.5))
+	tap_pad.draw.connect(func(): disc.modulate.a = 0.45 if tap_pad.disabled else 1.0)
 
 
 ## Bâton choisi dans la barre de réglage.
@@ -635,11 +709,12 @@ func _build_sheets() -> void:
 		var tag := _label(v, "", 17, BG)
 		tag.name = "Tag"
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var nm := _label(v, Clubs.LIST[i].name, 26, INK)
+		var nm := MenuStyle.label(v, Clubs.LIST[i].name, 26, INK, "gras")
 		nm.name = "Nom"
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var cy := _label(v, "", 30, ACCENT)
+		var cy := MenuStyle.title(v, "", 38, ACCENT)
+		cy.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
 		cy.name = "Vol"
 		cy.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		club_buttons.append(b)
@@ -675,10 +750,18 @@ func _build_sheets() -> void:
 
 	# --- L'effet : la balle en grand; on glisse le point là où le bâton va la frapper
 	var e := _sheet("effet", "Effet sur la balle", "Glisse le point rouge sur la balle, ou choisis un effet tout fait")
+	var eh := HBoxContainer.new()
+	eh.add_theme_constant_override("separation", 26)
+	eh.alignment = BoxContainer.ALIGNMENT_CENTER
+	e.add_child(eh)
 	spin_ball = SpinBall.new()
-	spin_ball.custom_minimum_size = Vector2(380, 380)
-	spin_ball.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	e.add_child(spin_ball)
+	spin_ball.custom_minimum_size = Vector2(400, 400)
+	spin_ball.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	eh.add_child(spin_ball)
+	var preview := SpinPreview.new()
+	preview.custom_minimum_size = Vector2(380, 440)
+	eh.add_child(preview)
+	spin_ball.on_values = func(sp: int, sd: int): preview.set_values(sp, sd)
 	spin_label = _label(e, "", 32, INK)
 	spin_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	spin_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -850,6 +933,10 @@ func set_club_card(i: int, carry: String, selected: bool, disabled: bool, tag: S
 	b.disabled = disabled
 	b.modulate = Color(1, 1, 1, 0.4 if disabled else 1.0)
 	(b.find_child("Vol", true, false) as Label).text = "—" if disabled else carry
+	# Sur le bouton doré (bâton choisi), texte foncé pour rester lisible
+	for lab in b.find_children("*", "Label", true, false):
+		if lab.name != "Tag":
+			(lab as Label).add_theme_color_override("font_color", BG if selected else (ACCENT if lab.name == "Vol" else INK))
 	var tl := b.find_child("Tag", true, false) as Label
 	tl.text = tag
 	tl.visible = tag != ""
@@ -1112,9 +1199,9 @@ func _process(_delta: float) -> void:
 			msg.visible = true
 			set_result("", "", "")
 	if show_card:
-		result_title.visible = result_title.text != ""
+		result_title.visible = result_title.text != "" and not _result_tiles.visible
 		result_sub.visible = result_sub.text != ""
-		result_swing.visible = result_swing.text != ""
+		result_swing.visible = result_swing.text != "" and not _result_chips.visible
 		b_details.visible = impact_inset.has_content
 		_update_details_label()
 
@@ -1173,7 +1260,7 @@ func set_lie(surface: int, ratio: float, slope: String, touchy: bool) -> void:
 	if touchy and not is_nan(ratio):
 		lie_effect.text += " · frappe délicate"
 	lie_slope.text = slope
-	lie_slope.visible = slope != ""
+	lie_slope.visible = true # garde la visée à droite
 
 
 ## Écran de chargement (nouveau parcours, trou suivant) : par-dessus tout, il bloque les touchers.
@@ -1271,6 +1358,52 @@ func set_result(title: String, sub: String, swing: String) -> void:
 	result_title.text = title
 	result_sub.text = sub
 	result_swing.text = swing
+	# Coup normal (« 152 v de vol · 168 v au total ») : en tuiles, comme les jeux de golf récents
+	for ch in _result_tiles.get_children():
+		ch.queue_free()
+	for ch in _result_chips.get_children():
+		ch.queue_free()
+	var parts := title.split(" · ")
+	var parsed := parts.size() == 2 and parts[0].ends_with(" de vol") and parts[1].ends_with(" au total")
+	_result_tiles.visible = parsed
+	_result_chips.visible = parsed
+	result_title.visible = not parsed
+	result_swing.visible = not parsed
+	if not parsed:
+		return
+	_result_tile("VOL", parts[0].trim_suffix(" de vol"), INK)
+	_result_tile("TOTAL", parts[1].trim_suffix(" au total"), ACCENT)
+	var sp := sub.split(" · reste ")
+	if sp.size() == 2:
+		_result_tile("RESTE", sp[1], INK)
+		result_sub.text = sp[0]
+	for bit in swing.split(" · "):
+		var t := bit.strip_edges()
+		if t == "":
+			continue
+		var col := Color(1, 1, 1, 0.14)
+		var fg := INK
+		var ms_err := t.contains(" ms trop") and int(t.get_slice(" ", 0)) <= PowerMeter.PERFECT_MS
+		if t == "parfait" or ms_err or t.ends_with("square") or t.ends_with("excellent") or t.ends_with("parfait"):
+			col = Color("#2fbf55")
+		elif t.contains("trop tôt") or t.contains("trop tard") or t.contains("ouverte") or t.contains("fermée") or t.contains("raté"):
+			col = Color("#e8743b")
+		_result_chips.add_child(MenuStyle.chip(null, t, col, fg))
+
+
+## Tuile de résultat : petite légende et grand chiffre.
+func _result_tile(caption: String, value: String, color: Color) -> void:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", MenuStyle.box(Color(1, 1, 1, 0.07), 22, Color(1, 1, 1, 0.08), 2, 10))
+	_result_tiles.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", -8)
+	p.add_child(v)
+	var c := MenuStyle.label(v, caption, 20, DIM, "gras")
+	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var l := MenuStyle.title(v, value, 56, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 ## Range les commandes du bas (en fondu) pendant le vol et le bilan, et les ramène ensuite.
@@ -1331,19 +1464,53 @@ var render_quality := 0
 const QUALITY_NAMES := ["Équilibrée", "Haute", "Économie"]
 
 
-func render_scale() -> float:
+## Pixels de l'écran par unité d'interface (1 = la 3D à la résolution exacte de l'écran).
+func native_scale() -> float:
 	var win := Vector2(DisplayServer.window_get_size())
 	var vis := get_viewport().get_visible_rect().size
 	if vis.x <= 0.0 or win.x <= 0.0:
 		return 1.0
-	var native := win.x / vis.x # pixels de l'écran par unité d'interface
+	return win.x / vis.x
+
+
+func render_scale() -> float:
+	var win := Vector2(DisplayServer.window_get_size())
+	var native := native_scale()
 	var q := 1.0
 	# Équilibrée : pleine résolution jusqu'à ~2,6 millions de pixels (1080×2340 inclus), anticrénelage 2x.
 	# (Une résolution réduite rendait l'image floue; le vrai coût était les ombres des arbres.)
 	match render_quality:
 		0: q = minf(1.0, sqrt(2.6e6 / maxf(win.x * win.y, 1.0)))
 		2: q = minf(1.0, sqrt(1.4e6 / maxf(win.x * win.y, 1.0)))
-	return maxf(native * q, 0.35)
+	# Équilibrée : 3D à 90 % ; Haute : pleine résolution (banc d'essai 2 : 60 images/s tenues) (quasi invisible sur un écran dense, donne de la marge pour
+	# tenir 60 images/s régulières), puis l'ajustement automatique si des images arrivent en retard.
+	if render_quality == 0:
+		q *= BASE_Q
+	return maxf(native * q * dyn_scale, 0.35)
+
+
+## Résolution de la 3D ajustée en jeu (1 = normale) : baissée par pas de 5 % quand des images
+## arrivent en retard, remontée quand tout est fluide. Jamais sous 75 %.
+const BASE_Q := 0.9
+const DYN_MIN := 0.75
+const DYN_STEP := 0.05
+var dyn_scale := 1.0
+
+
+func lower_dyn_scale() -> bool:
+	if dyn_scale <= DYN_MIN + 0.001:
+		return false
+	dyn_scale = maxf(dyn_scale - DYN_STEP, DYN_MIN)
+	apply_render_scale()
+	return true
+
+
+func raise_dyn_scale() -> bool:
+	if dyn_scale >= 0.999:
+		return false
+	dyn_scale = minf(dyn_scale + DYN_STEP, 1.0)
+	apply_render_scale()
+	return true
 
 
 func apply_render_scale() -> void:
@@ -1471,6 +1638,80 @@ func _variation(t: Theme, name: String, normal: StyleBox, down: StyleBox, fg := 
 
 
 func _make_theme() -> Theme:
+	var t := _make_flat_theme()
+	_apply_skins(t)
+	return t
+
+
+## Habillages en relief (rendus dans Blender, assets/ui/) par-dessus le thème de base.
+func _apply_skins(t: Theme) -> void:
+	var sk := func(shape: String, color: String, down := false, alpha := 1.0) -> StyleBox:
+		return MenuStyle.skin(shape, color, down, alpha)
+	if sk.call("bouton_p", "verre") == null:
+		return # images absentes : on garde le thème plat
+	var glass: StyleBox = sk.call("bouton_p", "verre", false, 0.92)
+	var glass_dn: StyleBox = sk.call("bouton_p", "verre", true, 0.95)
+	_variation(t, "Button", glass, glass_dn)
+	_variation(t, "ChipButton", glass, glass_dn)
+	var rnd: StyleBox = sk.call("rond", "verre", false, 0.92)
+	var rnd_dn: StyleBox = sk.call("rond", "verre", true, 0.95)
+	for x in [rnd, rnd_dn]:
+		x.content_margin_left = 4
+		x.content_margin_right = 4
+	_variation(t, "RoundButton", rnd, rnd_dn)
+	var hole: StyleBox = MenuStyle.panel_box(10, 0.9)
+	hole.content_margin_left = 22
+	hole.content_margin_right = 18
+	var hole_dn: StyleBox = MenuStyle.panel_box(10, 0.9, "clair")
+	hole_dn.content_margin_left = 22
+	hole_dn.content_margin_right = 18
+	_variation(t, "HoleCard", hole, hole_dn)
+	var on: StyleBox = sk.call("bouton_p", "or")
+	_variation(t, "ModeButton", glass, glass_dn, INK, on, BG)
+	var card: StyleBox = sk.call("bouton_p", "verre", false, 0.95)
+	var card_on: StyleBox = sk.call("bouton_p", "or")
+	for x in [card, card_on]:
+		x.content_margin_top = 8
+		x.content_margin_bottom = 14
+	_variation(t, "ClubCard", card, card_on, INK, card_on, BG)
+	_variation(t, "PrimaryButton", sk.call("bouton_p", "or"), sk.call("bouton_p", "or", true), BG)
+	_variation(t, "NextButton", sk.call("bouton_p", "vert"), sk.call("bouton_p", "vert", true))
+	var pad: StyleBox = sk.call("disque", "or")
+	var pad_dn: StyleBox = sk.call("disque", "or", true)
+	_variation(t, "TapPad", pad, pad_dn, BG)
+	var pad_off: StyleBox = sk.call("disque", "or", false, 0.4)
+	t.set_stylebox("disabled", "TapPad", pad_off)
+	# Panneaux en relief, un peu transparents au-dessus du parcours
+	var panel: StyleBox = MenuStyle.panel_box(14, 0.9)
+	panel.content_margin_left = 18
+	panel.content_margin_right = 18
+	t.set_stylebox("panel", "PanelContainer", panel)
+	var bar: StyleBox = MenuStyle.panel_box(6, 0.9)
+	bar.content_margin_left = 8
+	bar.content_margin_right = 8
+	bar.content_margin_bottom = 10
+	t.set_stylebox("panel", "SetupBar", bar)
+	var sheet: StyleBox = MenuStyle.panel_box(24, 0.98)
+	sheet.content_margin_left = 30
+	sheet.content_margin_right = 30
+	sheet.content_margin_top = 16
+	sheet.expand_margin_bottom = 60 # coins du bas sous le bord de l'écran
+	t.set_stylebox("panel", "Sheet", sheet)
+	var lbox: StyleBox = MenuStyle.panel_box(8, 0.82)
+	lbox.content_margin_left = 20
+	lbox.content_margin_right = 20
+	t.set_stylebox("panel", "LieBadge", lbox)
+	var rc: StyleBox = MenuStyle.panel_box(22, 0.92)
+	rc.content_margin_left = 26
+	rc.content_margin_right = 26
+	t.set_stylebox("panel", "ResultCard", rc)
+	var bn: StyleBox = MenuStyle.panel_box(18, 0.94, "clair")
+	bn.content_margin_left = 50
+	bn.content_margin_right = 50
+	t.set_stylebox("panel", "Banner", bn)
+
+
+func _make_flat_theme() -> Theme:
 	var t := Theme.new()
 	t.default_font_size = 26
 	t.set_color("font_color", "Label", INK)

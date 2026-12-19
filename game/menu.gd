@@ -18,6 +18,7 @@ signal putting_practice
 signal resume
 signal restart
 signal scorecard
+signal bench
 
 const TABS := [["accueil", "Jouer", "drapeau"], ["carriere", "Carrière", "carriere"], ["aide", "Aide", "aide"],
 	["reglages", "Réglages", "reglages"]]
@@ -137,7 +138,7 @@ func _build_topbar(parent: Control) -> void:
 	parent.add_child(_topbar)
 	# Profil : avatar rond, « Golfeur » et le niveau
 	var prof := PanelContainer.new()
-	var sb := MenuStyle.box(Color(MenuStyle.NIGHT, 0.7), 44, Color(1, 1, 1, 0.12), 2, 0)
+	var sb := _pill_box()
 	sb.content_margin_left = 8
 	sb.content_margin_right = 30
 	sb.content_margin_top = 8
@@ -148,7 +149,14 @@ func _build_topbar(parent: Control) -> void:
 	ph.add_theme_constant_override("separation", 16)
 	prof.add_child(ph)
 	var av := PanelContainer.new()
-	var avs := MenuStyle.box(MenuStyle.GOLD, 36, Color.WHITE, 3, 6)
+	var avs: StyleBox = MenuStyle.skin("rond", "or")
+	if avs == null:
+		avs = MenuStyle.box(MenuStyle.GOLD, 36, Color.WHITE, 3, 6)
+	else:
+		avs.content_margin_left = 6
+		avs.content_margin_right = 6
+		avs.content_margin_top = 4
+		avs.content_margin_bottom = 10
 	av.add_theme_stylebox_override("panel", avs)
 	av.custom_minimum_size = Vector2(72, 72)
 	ph.add_child(av)
@@ -165,7 +173,7 @@ func _build_topbar(parent: Control) -> void:
 	_topbar.add_child(sp)
 	# Record sur le parcours
 	var rec := PanelContainer.new()
-	var rs := MenuStyle.box(Color(MenuStyle.NIGHT, 0.7), 44, Color(1, 1, 1, 0.12), 2, 0)
+	var rs := _pill_box()
 	rs.content_margin_left = 20
 	rs.content_margin_right = 28
 	rs.content_margin_top = 10
@@ -182,6 +190,14 @@ func _build_topbar(parent: Control) -> void:
 	rh.add_child(rv)
 	MenuStyle.label(rv, "RECORD", 18, MenuStyle.DIM, "gras")
 	_record_chip = MenuStyle.title(rv, "—", 36)
+
+
+## Pastille en relief de la barre du haut (profil, record).
+func _pill_box() -> StyleBox:
+	var sb: StyleBox = MenuStyle.skin("bouton_p", "verre", false, 0.94)
+	if sb == null:
+		sb = MenuStyle.box(Color(MenuStyle.NIGHT, 0.7), 44, Color(1, 1, 1, 0.12), 2, 0)
+	return sb
 
 
 # ---------------------------------------------------------------- accueil
@@ -213,8 +229,8 @@ func _build_logo(parent: Control) -> Control:
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 4)
 	logo.add_child(h)
-	MenuStyle.title(h, "GOLF", 150)
-	MenuStyle.title(h, "PRO", 150, MenuStyle.GOLD)
+	MenuStyle.raised_text(MenuStyle.title(h, "GOLF", 150), Color("#0b1a3a"), 14)
+	MenuStyle.raised_text(MenuStyle.title(h, "PRO", 150, MenuStyle.GOLD), Color("#6b3d00"), 14)
 	var tag := MenuStyle.label(logo, "LE VRAI GOLF, DANS TA POCHE", 26, Color(1, 1, 1, 0.85), "gras")
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
@@ -238,14 +254,8 @@ func _build_home(holder: Control) -> void:
 ## Carte d'un parcours : texte à gauche, plan illustré du trou 1 à droite.
 func _course_card(parent: Control, home: bool) -> Dictionary:
 	var p := PanelContainer.new()
-	var sb := MenuStyle.box(MenuStyle.CARD, 34, MenuStyle.GOLD if not home else Color(1, 1, 1, 0.1), 3 if not home else 2, 0)
+	var sb := MenuStyle.panel_box(16, 0.96, "" if home else "clair")
 	sb.content_margin_left = 30
-	sb.content_margin_right = 16
-	sb.content_margin_top = 16
-	sb.content_margin_bottom = 16
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	sb.shadow_size = 16
-	sb.shadow_offset = Vector2(0, 8)
 	p.add_theme_stylebox_override("panel", sb)
 	parent.add_child(p)
 	var h := HBoxContainer.new()
@@ -416,10 +426,7 @@ func _build_pause(holder: Control) -> void:
 	_spacer(col)
 	# Le trou en cours : plan illustré et infos
 	var p := PanelContainer.new()
-	var sb := MenuStyle.box(MenuStyle.CARD, 34, Color(1, 1, 1, 0.1), 2, 18)
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	sb.shadow_size = 16
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel", MenuStyle.panel_box(18))
 	col.add_child(p)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 26)
@@ -623,7 +630,7 @@ func _fill_career(r: Dictionary) -> void:
 func _big_stat(parent: Control, value: String, caption: String, color: Color) -> void:
 	var p := PanelContainer.new()
 	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel", MenuStyle.box(MenuStyle.CARD, 28, Color(1, 1, 1, 0.08), 2, 20))
+	p.add_theme_stylebox_override("panel", MenuStyle.panel_box(20))
 	parent.add_child(p)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
@@ -673,11 +680,14 @@ func _build_options(holder: Control) -> void:
 	gfx.add_child(q)
 	MenuStyle.label(q, "Qualité 3D", 32, MenuStyle.INK, "demi")
 	_quality_buttons = _segmented(q, GameUI.QUALITY_NAMES, func(i: int): quality_chosen.emit(i))
-	var qd := MenuStyle.label(q, "Équilibrée : fluide partout. Haute : ombres des arbres en temps réel. Économie : si le jeu saccade.", 24, MenuStyle.DIM)
+	var qd := MenuStyle.label(q, "Équilibrée : bords lissés 2x. Haute : bords lissés 4x, pleine résolution, arbres détaillés plus loin et forêt plus dense (au trou suivant). Économie : si le jeu saccade.", 24, MenuStyle.DIM)
 	qd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_row_line(gfx)
 	b_grass = _toggle(gfx, "Herbe 3D", "Brins d'herbe dans le rough. Coupe-la si le jeu saccade.")
 	b_fps = _toggle(gfx, "Compteur FPS", "Images par seconde, en haut de l'écran.")
+	_row_line(gfx)
+	var bb := MenuStyle.big_button(gfx, "BANC D'ESSAI FPS", "Environ 1 minute, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)
+	bb.pressed.connect(func(): bench.emit())
 	var version := str(ProjectSettings.get_setting("application/config/version", ""))
 	var ver := MenuStyle.label(list, "GolfPro" + (" · version " + version if version != "" else ""), 24, MenuStyle.FAINT)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -836,10 +846,13 @@ func _style_tabs() -> void:
 	for k in _tab_buttons:
 		var b: Button = _tab_buttons[k]
 		var on: bool = k == _page
-		var sb := MenuStyle.box(Color(1, 1, 1, 0.08) if on else Color(0, 0, 0, 0), 26, Color(0, 0, 0, 0), 0, 0)
-		if on:
-			sb.border_color = MenuStyle.GOLD
-			sb.border_width_top = 5
+		var sb: StyleBox = MenuStyle.skin("bouton_p", "bleu") if on else null
+		if sb == null:
+			var f := MenuStyle.box(Color(1, 1, 1, 0.08) if on else Color(0, 0, 0, 0), 26, Color(0, 0, 0, 0), 0, 0)
+			if on:
+				f.border_color = MenuStyle.GOLD
+				f.border_width_top = 5
+			sb = f
 		for s in ["normal", "hover", "pressed", "hover_pressed"]:
 			b.add_theme_stylebox_override(s, sb)
 		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())

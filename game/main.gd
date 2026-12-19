@@ -64,6 +64,7 @@ var shot_aim := 0.0
 var holed := false
 var trail := PackedVector2Array() ## trace sur le green
 var flight_trail := PackedVector3Array() ## trace en vol
+var _trail_landed := false ## la balle a touché le sol : la trace ne s'allonge plus
 
 
 func _ready() -> void:
@@ -77,6 +78,7 @@ func _ready() -> void:
 	world = GolfWorld.new()
 	world.game = self
 	world.realtime_shadows = ui.render_quality == 1
+	TreeModels.set_detail(TreeModels.DETAIL_HAUTE if ui.render_quality == 1 else 1.0)
 	world.grass_enabled = grass_3d
 	green_view = world
 	course_view = world
@@ -156,7 +158,10 @@ func is_rolling() -> bool:
 
 ## Vrai quand on montre la vue de putting.
 func putting_view() -> bool:
-	return mode == "putting" or (play.on_green_area() and not chip and _green_timer < 0.0)
+	# Un coup d'approche qui roule encore sur le green reste filmé d'en haut : la vue de putting vient après
+	# l'arrêt (vidéo du 19 déc. : la caméra tombait au ras du sol pendant le roulé)
+	var approach_rolling := play.flight != null and play.putt == null and play.is_moving()
+	return mode == "putting" or (play.on_green_area() and not chip and _green_timer < 0.0 and not approach_rolling)
 
 
 ## Le prochain coup est-il un coup complet (bâton, tracé) ? Sinon, un putt.
@@ -253,9 +258,16 @@ func _load_hole(s: int) -> void:
 	green_view.set_green(play.green, style if view3d else "colors")
 	if mode == "parcours":
 		course_view.set_course(play.course)
+		ui.minimap.set_course(play.course)
+		# Le sol du trou suivant se calcule en arrière-plan pendant qu'on joue celui-ci
+		if hole_no < int(round_course.get("holes", 18)):
+			var nxt := CourseCatalog.make_hole(round_course, hole_no + 1, pin_seed)
+			if nxt != null:
+				course_view.prefetch(nxt.course)
 	holed = false
 	trail.clear()
 	flight_trail.clear()
+	_trail_landed = false
 	_green_timer = -1.0
 	ui.meter.cancel()
 	ui.meter.enabled = true
@@ -455,7 +467,8 @@ func _launch(up_us: int, down_us: int, line: PackedInt32Array, trace: PackedInt3
 		# 3e touche = angle de la face par rapport à ta visée (la cible); le tracé = le path
 		var face := rad_to_deg(shot.face_error())
 		var sw := HolePlay.swing_for(shot)
-		ui.pow_label.text = "%d %% · %s · face %s" % [roundi(shot.level() * 100.0), timing, _face_name(face)]
+		# La force et la distance qu'elle vise (sans vent ni pente) : la jauge est calibrée sur la portée
+		ui.pow_label.text = "%d %% = %s · %s · face %s" % [roundi(shot.level() * 100.0), Fmt.yards(_preview_carry() * shot.level()), timing, _face_name(face)]
 		if not shot.line.is_empty():
 			ui.pow_label.text += " · tracé : %s" % SwingTrace.grade_name(sw.quality).to_lower()
 		# L'analyse du coup attend que la balle soit arrêtée : elle ne doit pas cacher l'action
@@ -466,12 +479,19 @@ func _launch(up_us: int, down_us: int, line: PackedInt32Array, trace: PackedInt3
 		ui.pow_label.text = "Force : %s · %s (%s°)" % [Fmt.feet(shot.power_m()), timing,
 			Fmt.comma("%.1f" % rad_to_deg(shot.face_error()))]
 	# En vue 3D, la balle part quand le bâton la frappe (après la montée et la descente)
-	_hold = world.golfer.swing() if world.golfer.visible and full else 0.0
+	# L'ampleur de l'élan suit la jauge : petit chip = petit élan ; fer droit hors du green = geste de putt
+	var amp := shot.level()
+	if shot.style == Shot.Style.CHIP or shot.style == Shot.Style.BUMP:
+		amp *= 0.6
+	if shot.club == 0:
+		amp = 0.15 + 0.15 * amp
+	_hold = world.golfer.swing(amp) if world.golfer.visible and full else 0.0
 	if _hold <= 0.0:
 		sound.play("hit", 0.0 if full else -8.0)
 		_buzz(35 if full else 15, 0.6 if full else 0.3)
 	trail = PackedVector2Array([Vector2(ball_x, ball_y)])
 	flight_trail = PackedVector3Array()
+	_trail_landed = false
 	_acc = 0.0
 	ui.meter.enabled = false
 	say("")
@@ -523,9 +543,12 @@ func _process(delta: float) -> void:
 		if trail.is_empty() or Vector2(ball_x, ball_y).distance_to(trail[-1]) > 0.08:
 			trail.append(Vector2(ball_x, ball_y))
 	elif play.flight != null:
+		# La trace s'arrête au premier contact avec le sol : les rebonds dessinaient un « V » à l'écran
 		var p := Vector3(play.x, play.flight.z, play.y)
-		if flight_trail.is_empty() or p.distance_to(flight_trail[-1]) > 0.5:
+		if not _trail_landed and (flight_trail.is_empty() or p.distance_to(flight_trail[-1]) > 0.5):
 			flight_trail.append(p)
+		if play.flight.bounces > 0 or play.flight.phase != FlightSim.Phase.AIR:
+			_trail_landed = true
 	if not play.is_moving():
 		_finish()
 	_update_hud()
@@ -558,27 +581,54 @@ func _update_render_freeze() -> void:
 
 
 ## Cadence régulière (purement visuelle) : un écran à 120 Hz n'affiche bien que 120, 60, 40 ou 30 images/s.
-## Si le téléphone ne tient pas 60 (images de 17 à 33 ms mélangées : la balle et sa traînée avancent
-## par à-coups), on passe à 40 bien régulières (une image toutes les 3 rafraîchissements).
-## Toutes les 8 s, hors vol de balle, on réessaie 60 pendant une seconde.
+## Le jeu vise 60 images/s bien régulières. Le banc d'essai du 19 déc. (S24 Ultra) a montré que la carte
+## graphique tient ce budget (12 à 13 ms par image) : les 40 images/s venaient de l'ancien repli, qui
+## basculait à 40 dès quelques images lentes et y restait 8 s.
+## Maintenant, si des images arrivent en retard de façon soutenue, on baisse d'abord un peu la résolution
+## de la 3D (par pas de 5 %, jusqu'à 75 %), et on la remonte quand tout redevient fluide. Le repli à
+## 40 images/s ne sert qu'en dernier recours, quand la résolution est déjà au plus bas.
+const PACE_LATE_S := 0.0205 ## image en retard : un rafraîchissement de 120 Hz manqué au-delà de 60
+const PACE_WINDOW := 1.5 ## durée d'une fenêtre de mesure (s)
 var _pace := 60
-var _pace_dt := 1.0 / 60.0 ## durée moyenne récente d'une image (s)
-var _pace_t := 0.0 ## temps passé à la cadence actuelle (s)
+var _pace_t := 0.0 ## temps passé dans la fenêtre actuelle (s)
+var _pace_n := 0 ## images dans la fenêtre
+var _pace_late := 0 ## images en retard dans la fenêtre
+var _pace_calm := 0.0 ## temps passé sans retard notable (s)
+var bench_on := false ## banc d'essai : sans limite de cadence (jusqu'à 120 sur ton écran), pas d'adaptation
 
 
 func _pace_cap() -> int:
+	if bench_on:
+		return 0
 	var dt := get_process_delta_time()
 	if dt <= 0.0 or dt > 0.25: # chargement, retour d'arrière-plan : on ignore
 		return _pace
-	_pace_dt = lerpf(_pace_dt, dt, 0.06)
 	_pace_t += dt
-	if _pace == 60 and _pace_t > 0.6 and _pace_dt > 1.0 / 53.0:
-		_pace = 40
-		_pace_t = 0.0
-	elif _pace == 40 and _pace_t > 8.0 and not is_rolling():
-		_pace = 60
-		_pace_t = 0.0
-		_pace_dt = 1.0 / 60.0
+	_pace_n += 1
+	if dt > (1.0 / 30.0 if _pace == 40 else PACE_LATE_S):
+		_pace_late += 1
+	if _pace_t < PACE_WINDOW:
+		return _pace
+	var late := float(_pace_late) / maxf(_pace_n, 1)
+	_pace_t = 0.0
+	_pace_n = 0
+	_pace_late = 0
+	var moving := is_rolling()
+	if late > 0.2:
+		_pace_calm = 0.0
+		if _pace == 60:
+			# D'abord la résolution (jamais pendant un vol : le changement coûte une image)
+			if not moving and ui.lower_dyn_scale():
+				return _pace
+			if ui.dyn_scale <= GameUI.DYN_MIN + 0.001:
+				_pace = 40
+	elif late < 0.04:
+		_pace_calm += PACE_WINDOW
+		if _pace == 40 and _pace_calm >= 8.0 and not moving:
+			_pace = 60 # on réessaie 60
+			_pace_calm = 0.0
+		elif _pace == 60 and _pace_calm >= 6.0 and not moving and ui.raise_dyn_scale():
+			_pace_calm = 0.0
 	return _pace
 
 
@@ -978,7 +1028,7 @@ func aim_carry() -> float:
 
 
 ## Force conseillée (0 à 1) pour arriver au drapeau, en tenant compte du dénivelé (distance jouée).
-## La portée suit presque linéairement la jauge (vitesse ∝ niveau^0,625, distance ∝ vitesse^1,6).
+## La portée suit exactement la jauge (calibrée bâton par bâton : FlightSim.effort).
 func suggested_power() -> float:
 	var full := _preview_carry()
 	return clampf(play.plays_like() / maxf(full, 1.0), 0.0, 1.0) if full > 0.0 else 1.0
@@ -1003,6 +1053,16 @@ func _preview_carry(c := -1) -> float:
 
 
 ## Pastille du lie (game/ui.gd) : sol, pénalité moyenne avec le bâton choisi, pente et dénivelé.
+## Mini-carte : en parcours, en vue 3D, hors du green ; la balle, la visée et la portée du bâton.
+func _refresh_minimap() -> void:
+	var show := mode == "parcours" and view3d and not putting_view() and not play.holed
+	ui.minimap.visible = show
+	if show:
+		# Pendant le vol, seule la balle bouge : la visée s'efface
+		ui.minimap.set_state(Vector2(play.x, play.y), aim, 0.0 if play.is_moving() else _preview_carry(),
+			Vector2(play.course.hole_x, play.course.hole_y))
+
+
 func _refresh_lie() -> void:
 	if mode == "putting" or play == null or play.holed or play.on_green_area() and not (chip and play.can_chip()):
 		ui.set_lie(-1, 1.0, "", false)
@@ -1175,6 +1235,7 @@ func _update_hud() -> void:
 			ui.set_wind(0.0, 0.0, 0.0, "Green\n%s pi" % Fmt.comma(str(play.green.stimp)))
 		else:
 			ui.set_wind(play.course.wind_x, play.course.wind_y, aim)
+	_refresh_minimap()
 	_refresh_lie()
 	if play.holed:
 		ui.aim_label.text = ""
@@ -1229,11 +1290,19 @@ func _make_menu() -> void:
 		ui.fps_label.visible = show_fps
 		menu.set_fps_label(show_fps)
 		_save_settings())
+	menu.bench.connect(func():
+		sound.play("click")
+		_close_menu()
+		var b := Bench.new()
+		b.main = self
+		add_child(b))
 	menu.set_quality_label(ui.render_quality)
 	menu.quality_chosen.connect(func(q: int):
 		sound.play("click")
 		ui.render_quality = q
+		ui.dyn_scale = 1.0
 		ui.apply_render_scale()
+		TreeModels.set_detail(TreeModels.DETAIL_HAUTE if q == 1 else 1.0) # au prochain trou
 		course_view.realtime_shadows = ui.render_quality == 1
 		course_view.apply_shadows()
 		menu.set_quality_label(ui.render_quality)

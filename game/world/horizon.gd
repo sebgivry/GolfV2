@@ -5,7 +5,7 @@ extends RefCounted
 ## qui garde l'angle réel de la crête vue du parcours. Couleurs déjà fondues dans la brume.
 
 
-static func build(c: Course, parent: Node3D) -> void:
+static func build(c: Course, parent: Node3D, vif := false) -> void:
 	var hz: Dictionary = CourseMap.course_data(c.map.course_name).get("horizon", {})
 	if hz.is_empty():
 		return
@@ -18,6 +18,9 @@ static func build(c: Course, parent: Node3D) -> void:
 	var radii := [700.0, 950.0, 1250.0]
 	var haze := Color("#c4dbee")
 	var cols := [[Color("#2e5a2a"), 0.30], [Color("#3c6247"), 0.52], [Color("#5a7590"), 0.72]]
+	if vif: # style dessin : collines bleutées et claires, de la couleur du bas du ciel peint
+		haze = Color("#cce8f7")
+		cols = [[Color("#4f9a55"), 0.62], [Color("#5c9f8c"), 0.72], [Color("#6f9fcb"), 0.80]]
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for b in range(2, -1, -1):
