@@ -274,14 +274,15 @@ func _decor(c: Course, ground: Terrain) -> void:
 		a.size.y - 2.0 * (Terrain.BANK_END - 6.0))
 	var outer := a.grow(70.0)
 	var r := Mulberry32.new(c.seed_value * 17 + 5)
-	const STEP := 14.0 # 11 m avant le 19 déc. : un tiers d'arbres de décor en moins, la lisière reste fermée
+	# 14 m depuis le 19 déc. (un tiers d'arbres de décor en moins, la lisière reste fermée) ; 11 m en Haute
+	var step := 11.0 if TreeModels.detail > 1.0 else 14.0
 	_sparse = true
 	var y := outer.position.y
 	while y < outer.end.y:
 		var x := outer.position.x
 		while x < outer.end.x:
-			var px := x + (r.next() - 0.5) * STEP
-			var py := y + (r.next() - 0.5) * STEP
+			var px := x + (r.next() - 0.5) * step
+			var py := y + (r.next() - 0.5) * step
 			var rnd := r.next()
 			if not inner.has_point(Vector2(px, py)):
 				var h := 11.0 + rnd * 9.0
@@ -296,8 +297,8 @@ func _decor(c: Course, ground: Terrain) -> void:
 					_tree(foot, h, h * 0.28, 0, rnd)
 				else:
 					_tree(foot, h, h * (0.3 + 0.08 * rnd), 1 + int(rnd * 3.0) % 3, rnd)
-			x += STEP
-		y += STEP
+			x += step
+		y += step
 	_sparse = false
 
 

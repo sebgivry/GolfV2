@@ -1482,9 +1482,9 @@ func render_scale() -> float:
 	match render_quality:
 		0: q = minf(1.0, sqrt(2.6e6 / maxf(win.x * win.y, 1.0)))
 		2: q = minf(1.0, sqrt(1.4e6 / maxf(win.x * win.y, 1.0)))
-	# Équilibrée et Haute : 3D à 90 % (quasi invisible sur un écran dense, donne de la marge pour
+	# Équilibrée : 3D à 90 % ; Haute : pleine résolution (banc d'essai 2 : 60 images/s tenues) (quasi invisible sur un écran dense, donne de la marge pour
 	# tenir 60 images/s régulières), puis l'ajustement automatique si des images arrivent en retard.
-	if render_quality != 2:
+	if render_quality == 0:
 		q *= BASE_Q
 	return maxf(native * q * dyn_scale, 0.35)
 

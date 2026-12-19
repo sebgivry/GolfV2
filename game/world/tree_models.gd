@@ -26,6 +26,18 @@ const BUISSON_LOD0 := 32.0
 const BUISSON_LOD1 := 85.0
 
 
+## Niveau de détail des arbres : 1 = normal ; en qualité Haute, les arbres gardent leur forme détaillée
+## plus loin (distances de bascule multipliées). Pris en compte au chargement du trou suivant.
+const DETAIL_HAUTE := 1.5
+static var detail := 1.0
+
+
+static func set_detail(d: float) -> void:
+	if not is_equal_approx(d, detail):
+		detail = d
+		_toon.clear()
+
+
 static var _models: Array = []
 static var _toon: Array = [] ## arbres du style dessin, modelés dans Blender
 static var far_mat: ShaderMaterial
@@ -76,8 +88,8 @@ static func _load_dessin() -> void:
 	for nom: String in ["feuillu", "tremble", "sapin_a", "sapin_b", "sapin_c", "buisson", "erable", "feuillu_b"]:
 		var m := Model.new()
 		m.name = nom
-		m.lod0 = BUISSON_LOD0 if nom == "buisson" else TOON_LOD0
-		m.lod1 = BUISSON_LOD1 if nom == "buisson" else TOON_LOD1
+		m.lod0 = (BUISSON_LOD0 if nom == "buisson" else TOON_LOD0) * detail
+		m.lod1 = (BUISSON_LOD1 if nom == "buisson" else TOON_LOD1) * detail
 		var a := (scene.get_node(nom + "_pres") as MeshInstance3D).mesh.surface_get_arrays(0)
 		m.far = (scene.get_node(nom + "_loin") as MeshInstance3D).mesh.surface_get_arrays(0)
 		# Couronne : boîte du feuillage (UV.x = 1)

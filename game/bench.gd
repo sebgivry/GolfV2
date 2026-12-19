@@ -12,17 +12,16 @@ const VIEWS := ["Départ", "Vol", "Green"]
 ## [nom, lissage (0 = aucun, 2, 4), sol simple, sans arbres, sans flore, résolution (1 = celle de l'écran)]
 ## Cadence fixée à 60 images/s pendant le banc (sans le repli automatique, qui faussait la 1re version).
 ## ★ = réglage actuel du jeu.
+## Banc 3 (20 déc.) : deux passes, détails des arbres normaux puis ceux de la Haute (le trou est rechargé).
 const CONFIGS := [
-	["Équil. 2x 100 %", 2, false, false, false, 1.0],
-	["Équil. 2x 90 % ★", 2, false, false, false, 0.9],
+	["Équilibrée 2x 90 %", 2, false, false, false, 0.9],
 	["Haute 4x 100 %", 4, false, false, false, 1.0],
-	["Haute 4x 90 % ★", 4, false, false, false, 0.9],
-	["Sans lissage 100 %", 0, false, false, false, 1.0],
-	["2x 90 %, sol simple", 2, true, false, false, 0.9],
-	["2x 90 %, sans arbres", 2, false, true, false, 0.9],
+	["4x 100 %, sans arbres", 4, false, true, false, 1.0],
 ]
+const PASSES := [["arbres normaux", 1.0], ["arbres Haute", TreeModels.DETAIL_HAUTE]]
 
 var main: Node
+var _pi := 0
 var _vi := 0
 var _ci := 0
 var _t := 0.0
@@ -44,7 +43,7 @@ func _ready() -> void:
 	main.round_course = main.longchamp()
 	main.mode = "parcours"
 	main.pin_seed = 3
-	main._load_hole(int(main.round_course.get("first_seed", 1)))
+	_load_pass()
 	var vp: SubViewport = main.ui.viewport
 	_saved_msaa = vp.msaa_3d
 	main.bench_on = true
@@ -60,9 +59,14 @@ func _ready() -> void:
 	_label.add_theme_constant_override("outline_size", 8)
 	_label.position = Vector2(40, 480)
 	main.ui.add_child(_label)
+	_apply()
+
+
+func _load_pass() -> void:
+	TreeModels.set_detail(PASSES[_pi][1])
+	main._load_hole(int(main.round_course.get("first_seed", 1)))
 	main.world.set_process(false)
 	main.world.golfer.visible = false
-	_apply()
 
 
 func _process(delta: float) -> void:
@@ -84,15 +88,19 @@ func _process(delta: float) -> void:
 		_gpu_n += 1
 	if _t < WARM + MEASURE:
 		return
-	_rows.append([VIEWS[_vi], CONFIGS[_ci][0], _frames / MEASURE, _gpu_sum / maxf(_gpu_n, 1),
+	_rows.append([VIEWS[_vi] + " · " + PASSES[_pi][0], CONFIGS[_ci][0], _frames / MEASURE, _gpu_sum / maxf(_gpu_n, 1),
 		_cpu_sum / maxf(_frames, 1), _scr_sum / maxf(_frames, 1), 100.0 * _late / maxf(_frames, 1)])
 	_ci += 1
 	if _ci >= CONFIGS.size():
 		_ci = 0
 		_vi += 1
 	if _vi >= VIEWS.size():
-		_finish()
-		return
+		_vi = 0
+		_pi += 1
+		if _pi >= PASSES.size():
+			_finish()
+			return
+		_load_pass()
 	_apply()
 
 
@@ -107,7 +115,9 @@ func _apply() -> void:
 	_scr_sum = 0.0
 	_late = 0
 	var cfg: Array = CONFIGS[_ci]
-	_label.text = "Banc d'essai · %s · %s\n%d / %d" % [VIEWS[_vi], cfg[0], _vi * CONFIGS.size() + _ci + 1, VIEWS.size() * CONFIGS.size()]
+	var n := VIEWS.size() * CONFIGS.size()
+	_label.text = "Banc d'essai · %s · %s · %s\n%d / %d" % [VIEWS[_vi], PASSES[_pi][0], cfg[0],
+		_pi * n + _vi * CONFIGS.size() + _ci + 1, PASSES.size() * n]
 	var w: Node = main.world
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[cfg[1]]
@@ -157,11 +167,12 @@ func _finish() -> void:
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = _saved_msaa
 	main.bench_on = false
+	TreeModels.set_detail(TreeModels.DETAIL_HAUTE if main.ui.render_quality == 1 else 1.0)
 	main._pace = 60
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI 2 · %s · cadence 60\nGPU = carte graphique, CPU = préparation du rendu,\nscr = étape du jeu, attentes comprises (ms par image) ; retard = images > 20 ms\n\n" % OS.get_model_name()
+	var txt := "BANC D'ESSAI 3 · %s · cadence 60\nGPU = carte graphique, CPU = préparation du rendu,\nscr = étape du jeu, attentes comprises (ms par image) ; retard = images > 20 ms\n\n" % OS.get_model_name()
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:

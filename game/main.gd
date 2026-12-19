@@ -78,6 +78,7 @@ func _ready() -> void:
 	world = GolfWorld.new()
 	world.game = self
 	world.realtime_shadows = ui.render_quality == 1
+	TreeModels.set_detail(TreeModels.DETAIL_HAUTE if ui.render_quality == 1 else 1.0)
 	world.grass_enabled = grass_3d
 	green_view = world
 	course_view = world
@@ -1301,6 +1302,7 @@ func _make_menu() -> void:
 		ui.render_quality = q
 		ui.dyn_scale = 1.0
 		ui.apply_render_scale()
+		TreeModels.set_detail(TreeModels.DETAIL_HAUTE if q == 1 else 1.0) # au prochain trou
 		course_view.realtime_shadows = ui.render_quality == 1
 		course_view.apply_shadows()
 		menu.set_quality_label(ui.render_quality)

@@ -79,6 +79,12 @@ float inside(float d, float soft) {
 	return 1.0 - smoothstep(-e, e, d);
 }
 
+// Liseré de largeur w juste à l'extérieur (w > 0) ou à l'intérieur (w < 0) d'une limite de distance d,
+// bords nets des deux côtés (demande du 19 déc. : des limites de zones bien définies, jamais fondues).
+float edge_band(float d, float w, float soft) {
+	return w > 0.0 ? inside(d - w, soft) * (1.0 - inside(d, soft)) : inside(d, soft) * (1.0 - inside(d - w, soft));
+}
+
 // Bandes de tonte : 1 ou -1, fondu d'un pixel.
 float stripes(float u, float w) {
 	float e = max(fwidth(u / w) * 1.2, 0.002);
@@ -161,21 +167,23 @@ void fragment() {
 	float near_play = inside(rd, 0.05);
 	c = mix(c, srgb(ROUGH), near_play);
 	// Style vif : gros rough plus sombre, et l'herbe haute fait une ombre nette juste derrière la limite
-	c *= 1.0 - vif * (1.0 - near_play) * (0.10 + 0.16 * (1.0 - smoothstep(0.0, 0.6, rd)));
-	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.8, -rd)) * near_play;
+	// Liserés nets : ombre de l'herbe haute (40 cm) côté gros rough, filet clair côté rough
+	c *= 1.0 - vif * (1.0 - near_play) * (0.16 + 0.22 * edge_band(rd, 0.40, 0.02));
+	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.8, -rd)) * near_play * (1.0 - vif);
+	c *= 1.0 + vif * 0.10 * edge_band(rd, -0.14, 0.02);
 	float rough_tex = 1.0 + (ph.g * 1.1 + ph.a * 0.8) * near_f;
 	c *= rough_tex;
 	// Style vif : pointes dorées, pieds bleutés
 	c *= mix(vec3(1.0), clamp(vec3(1.0 + ph.g * 0.6, 1.0 + ph.g * 0.1, 1.0 - ph.g * 0.8), 0.5, 1.5), vif * near_f);
 	// 1re coupe : bande un peu plus claire autour de l'allée
 	// Lignes de tonte nettes (vraie tondeuse), mais pas tirées au cordeau : quelques brins dépassent
-	float cut1 = inside(fw - 1.7 + ph2.g * 0.05 * close_f, 0.08);
+	float cut1 = inside(fw - 1.7 + ph2.g * 0.05 * close_f * (1.0 - vif), mix(0.08, 0.02, vif));
 	vec3 cut_c = srgb(FIRST_CUT) * (1.0 + (ph.r * 1.1 + ph.g * 0.5) * near_f);
 	// Bord de tonte : l'herbe plus haute juste à l'extérieur fait une ombre (limite bien lisible)
-	c *= 1.0 - 0.16 * (1.0 - smoothstep(0.0, 0.7, fw - 1.7)) * step(1.7, fw);
+	c *= 1.0 - 0.16 * mix(1.0 - smoothstep(0.0, 0.7, fw - 1.7), edge_band(fw - 1.7, 0.30, 0.02), vif) * step(1.7, fw);
 	c = mix(c, cut_c, cut1);
 	// Allée : bandes de tonte le long du jeu
-	float fair = inside(fw, 0.06);
+	float fair = inside(fw, mix(0.06, 0.02, vif));
 	vec2 ax = normalize(axis_dir);
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
 	float st = stripes(across + 0.0, 9.0);
@@ -187,12 +195,12 @@ void fragment() {
 	float biais = stripes(dot(p - tee, ax) * 0.94 + across * 0.34, 12.0);
 	fair_c *= 1.0 + vif * 0.032 * biais;
 	fair_c *= 1.0 + ph.r * 1.15 * near_f;
-	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
-	// Style vif : rough nettement plus profond, première coupe entre les deux, bord d'allée franc
-	c *= 1.0 - vif * mix(0.20, 0.07, cut1);
+	c *= 1.0 - 0.12 * mix(1.0 - smoothstep(0.0, 0.45, fw), edge_band(fw, 0.22, 0.02), vif) * step(0.0, fw);
+	// Style vif : rough nettement plus profond, première coupe plus claire, bord d'allée franc
+	c *= 1.0 - vif * mix(0.17, -0.06, cut1);
 	fair_c *= 1.0 + 0.05 * vif;
 	// Style vif : un filet clair souligne le bord de l'allée (brins couchés par la tondeuse)
-	fair_c *= 1.0 + vif * 0.16 * (1.0 - smoothstep(0.05, 0.38, -fw));
+	fair_c *= 1.0 + vif * 0.16 * edge_band(fw, -0.22, 0.02);
 	c = mix(c, fair_c, fair);
 	// Départ : rectangle tondu ras, coins arrondis
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
@@ -202,6 +210,7 @@ void fragment() {
 	tee_c *= 1.0 + 0.07 * vif;
 	float tee_ring = inside(tee_d - 0.75, 0.05) * (1.0 - tee_in) * vif;
 	c = mix(c, srgb(FIRST_CUT) * 0.92, tee_ring * 0.85);
+	tee_c *= 1.0 + vif * 0.12 * edge_band(tee_d, -0.14, 0.02);
 	c = mix(c, tee_c, tee_in);
 	// Autres greens (autres trous) : comme un collet
 	c = mix(c, srgb(COLLAR) * (1.0 + ph.r * near_f), inside(other, 0.05));
@@ -209,16 +218,16 @@ void fragment() {
 	float collar = inside(gd - collar_m, 0.04);
 	float on_green = inside(gd, 0.03);
 	vec3 col_c = srgb(COLLAR) * (1.0 + ph.r * 1.2 * near_f);
-	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.5, gd - collar_m)) * step(collar_m, gd);
+	c *= 1.0 - mix(0.14 * (1.0 - smoothstep(0.0, 0.5, gd - collar_m)), 0.22 * edge_band(gd - collar_m, 0.26, 0.02), vif) * step(collar_m, gd);
 	c = mix(c, col_c, collar * (1.0 - on_green));
 	// Collet : tondu en couronne autour du green (fines bandes qui le suivent)
 	float ring_s = stripes(gd, 0.7);
 	c = mix(c, c * (1.0 + mix(0.05, 0.02, vif) * ring_s), collar * (1.0 - on_green));
 	// Style vif : collet net et plus profond, liseré clair de chaque côté ; le green ressort comme un tapis
 	float col_in = collar * (1.0 - on_green) * vif;
-	c *= 1.0 - 0.13 * col_in;
-	c *= 1.0 + col_in * 0.30 * (1.0 - smoothstep(0.02, 0.14, collar_m - gd));
-	c *= 1.0 - col_in * 0.28 * (1.0 - smoothstep(0.0, 0.22, gd));
+	c *= 1.0 - 0.04 * col_in;
+	c *= 1.0 + col_in * 0.22 * edge_band(gd - collar_m, -0.10, 0.02);
+	c *= 1.0 - col_in * 0.26 * edge_band(gd, 0.16, 0.02);
 	float gs = stripes(dot(p - hole_pos, ax), 1.6);
 	vec3 green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), gs * 0.5 + 0.5);
 	if (vif > 0.0) {
@@ -229,7 +238,7 @@ void fragment() {
 		float velours = clamp(dot(normalize(vue.xz + vec2(1e-4)), -ax), -1.0, 1.0);
 		green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), 0.5 + gs * (0.40 + 0.12 * velours) + gt * 0.30);
 		green_col *= vec3(1.10, 1.17, 1.02);
-		green_col *= 1.0 + 0.16 * (1.0 - smoothstep(0.02, 0.16, -gd));
+		green_col *= 1.0 + 0.16 * edge_band(gd, -0.12, 0.02);
 		// Gazon usé et un peu plus clair autour de la coupe, ombre fine au bord du trou
 		float dh = length(p - hole_pos);
 		green_col *= 1.0 + 0.05 * (1.0 - smoothstep(0.3, 1.6, dh));
