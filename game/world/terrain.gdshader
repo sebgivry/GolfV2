@@ -174,6 +174,10 @@ void fragment() {
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
 	float tee_in = inside(tee_d, 0.05);
 	vec3 tee_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), stripes(across, 1.5) * mix(0.4, 0.1, vif) + 0.5) * (1.0 + ph.r * 1.1 * near_f);
+	// Style vif : tertre plus clair, ceinturé d'une bande plus haute et plus foncée (bord net)
+	tee_c *= 1.0 + 0.07 * vif;
+	float tee_ring = inside(tee_d - 0.75, 0.05) * (1.0 - tee_in) * vif;
+	c = mix(c, srgb(FIRST_CUT) * 0.92, tee_ring * 0.85);
 	c = mix(c, tee_c, tee_in);
 	// Autres greens (autres trous) : comme un collet
 	c = mix(c, srgb(COLLAR) * (1.0 + ph.r * near_f), inside(other, 0.05));

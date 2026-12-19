@@ -18,6 +18,7 @@ from PIL import Image
 from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import abords  # noqa: E402
 import commun  # noqa: E402
 
 STEP = 1.0
@@ -70,6 +71,7 @@ def main(n):
     level = float(np.mean(z[pad])) + TEE_RAISE
     w_tee = 1.0 - smoothstep(0.0, TEE_BANK, out)
     z = z + (level - z) * w_tee
+    z = z + abords.buttes(n, lx, ly)  # buttes de chaque côté du départ
     print('trou %d : relief %dx%d à %.0f m, plateau de départ à %+.2f m' % (n, nx, ny, STEP, level))
 
     lo = float(np.floor(z.min() * 100) / 100)
@@ -80,6 +82,8 @@ def main(n):
     Image.fromarray(rgb, 'RGB').save(os.path.join(commun.DATA, r['image']), 'PNG')
     h['relief'] = {'x0': r['x0'], 'y0': r['y0'], 'pas': STEP, 'nx': nx, 'ny': ny, 'image': r['image'],
                    'min': lo, 'sculpte': 'tools/blender/sculpter_relief.py'}
+    if n in abords.BUTTES:
+        h['relief']['abords'] = abords.MARQUE
     commun.save_course(d)
 
 

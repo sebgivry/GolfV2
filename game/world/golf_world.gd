@@ -431,6 +431,9 @@ func _make_water() -> void:
 
 func _add_tee_markers() -> void:
 	var c := course
+	# Trou fini dans Blender : bornes, panneau, banc et massifs (game/world/tee_props.gd)
+	if _vif and TeeProps.build(c, ground, _hole, _terrain_mat):
+		return
 	for sx in [-3.0, 3.0]:
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
