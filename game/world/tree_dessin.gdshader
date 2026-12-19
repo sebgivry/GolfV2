@@ -5,7 +5,8 @@ shader_type spatial;
 // UV.x : 1 = feuillage, 2 = petite feuille détachée, 0 = bois ; UV.y : hauteur 0..1. INSTANCE_CUSTOM : teinte.
 // CUSTOM0 à 2 : où va chaque sommet (écart, normale, couleur, occlusion) dans le maillage suivant. Avant la
 // bascule, l'arbre glisse vers cette forme : le changement de maillage ne se voit pas.
-render_mode unshaded, shadows_disabled;
+// Deux faces (cull_disabled) : les petites feuilles n'ont qu'un côté dans le maillage, la lumière vient du sommet.
+render_mode unshaded, shadows_disabled, cull_disabled;
 
 #include "res://game/world/look.gdshaderinc"
 
@@ -26,13 +27,13 @@ varying float grain; // le grain des feuilles s'adoucit au loin
 void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
 	vec3 cc = (MODEL_MATRIX * vec4(crown_c, 1.0)).xyz;
-	float dist = distance(foot.xz, CAMERA_POSITION_WORLD.xz);
+	float dist = distance(foot, CAMERA_POSITION_WORLD);
 	leaf = min(UV.x, 1.0);
 	if (dist < lod0 || dist >= lod1) {
 		VERTEX = vec3(0.0, -1.0e6, 0.0);
 	} else {
 		// Glissement vers le maillage suivant, sur le dernier quart de la distance
-		float m = smoothstep(lod1 * 0.70, lod1 * 0.985, dist);
+		float m = smoothstep(lod1 * 0.76, lod1 * 0.985, dist);
 		VERTEX += CUSTOM0.xyz * m;
 		NORMAL = mix(NORMAL, CUSTOM1.xyz, m);
 		COLOR = mix(COLOR, vec4(CUSTOM2.rgb, CUSTOM0.w), m);
@@ -50,11 +51,14 @@ void vertex() {
 	w_n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	w_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	tint = mix(vec3(1.0), INSTANCE_CUSTOM.rgb, leaf);
-	grain = mix(1.0, 0.45, smoothstep(80.0, 160.0, dist));
+	grain = mix(1.0, 0.60, smoothstep(80.0, 160.0, dist));
 }
 
 void fragment() {
 	vec3 n = normalize(w_n);
-	float g = 1.0 + (texture(feuilles, UV2).r - 0.5) * mix(1.5, 1.2 * grain, leaf);
-	ALBEDO = COLOR.rgb * tint * g * foliage_light(n, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a);
+	float t = texture(feuilles, UV2).r - 0.5;
+	float g = 1.0 + t * mix(1.5, 1.0 * grain, leaf);
+	// Feuilles plus ou moins tournées vers le soleil : taches de lumière franches du côté éclairé
+	vec3 nf = normalize(n + SUN_DIR * t * 1.5 * leaf * grain);
+	ALBEDO = COLOR.rgb * tint * g * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a);
 }

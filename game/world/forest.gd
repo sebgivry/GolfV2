@@ -155,9 +155,15 @@ func _near_node(model: int, list: Array, mid := false) -> MultiMeshInstance3D:
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Une zone entière plus loin que le fondu : rien à dessiner
-	# Style dessin : la distance de Godot va au centre de la zone et compte la hauteur de la caméra. Marge large :
-	# avec une marge juste, les arbres d'un coin de zone disparaissaient pendant le survol.
-	mi.visibility_range_end = (md.lod1 if mid else md.lod0) + TOON_ZONE + 40.0 if _toon else TreeModels.LOD1 + ZONE * 0.75
+	if _toon:
+		# Godot mesure jusqu'au centre de la boîte ; les shaders, jusqu'au pied de chaque arbre (même distance 3D).
+		# La demi-diagonale est donc la marge exacte : aucun arbre ne manque, aucune zone inutile n'est dessinée.
+		var marge := box.size.length() * 0.5 + 1.0
+		mi.visibility_range_end = (md.lod1 if mid else md.lod0) + marge
+		if mid:
+			mi.visibility_range_begin = maxf(md.lod0 - marge, 0.0)
+	else:
+		mi.visibility_range_end = TreeModels.LOD1 + ZONE * 0.75
 	return mi
 
 
@@ -217,6 +223,7 @@ func _far_mesh(list: Array) -> MeshInstance3D:
 		for q in (md.far[Mesh.ARRAY_TEX_UV] as PackedVector2Array):
 			uv.append(Vector2(e[2] if q.x > 0.5 else -1.0, md.lod1))
 			pied.append(t.origin.x)
+			pied.append(t.origin.y)
 			pied.append(t.origin.z)
 		for i in (md.far[Mesh.ARRAY_INDEX] as PackedInt32Array):
 			idx.append(base + i)
@@ -232,7 +239,7 @@ func _far_mesh(list: Array) -> MeshInstance3D:
 	arr[Mesh.ARRAY_CUSTOM0] = pied
 	arr[Mesh.ARRAY_INDEX] = idx
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	var mat := ShaderMaterial.new()

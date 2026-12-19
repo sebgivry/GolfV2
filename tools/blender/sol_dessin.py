@@ -47,7 +47,8 @@ def brins(img, haut, x, y, cap, lo, la, ton, courbe):
 rnd = random.Random(12)
 rng = np.random.default_rng(12)
 
-# Rough : touffes en rosace, du fond vers le dessus
+# Rough : mèches d'herbe couchées, chacune dans son sens, du fond vers le dessus
+sens = norme(flou(rng.standard_normal((N, N)), 42), 1.5)
 rough = np.full((N, N), 0.22, np.float32)
 hr = np.zeros((N, N), np.float32)
 pas = 0.155 * PX
@@ -57,14 +58,14 @@ pts += [(rnd.uniform(0, N), rnd.uniform(0, N)) for _ in range(len(pts) // 2)]
 rnd.shuffle(pts)
 for k, (x, y) in enumerate(pts):
     ton = rnd.uniform(0.50, 1.05) * (0.75 + 0.25 * k / len(pts))
-    t0 = rnd.uniform(0, 6.28)
+    t0 = float(sens[int(y) % N, int(x) % N]) + rnd.uniform(-0.7, 0.7)
     q = rnd.randint(7, 12)
     for b in range(q):
-        brins(rough, hr, x, y, t0 + b * 6.28 / q + rnd.uniform(-.3, .3), rnd.uniform(0.07, 0.15) * PX, rnd.uniform(1.5, 2.7),
+        brins(rough, hr, x + rnd.gauss(0, 5), y + rnd.gauss(0, 5), t0 + (b / (q - 1) - 0.5) * 2.0, rnd.uniform(0.10, 0.20) * PX, rnd.uniform(1.8, 3.2),
               ton * rnd.uniform(0.8, 1.2), rnd.uniform(-.35, .35))
 grand = norme(flou(rng.standard_normal((N, N)), 34), 1.0)
 touffe = norme(flou(rough, 13), 1.0)
-rough = norme(flou(rough, 0.9) - flou(rough, 40) * 0.7, 0.075)
+rough = norme(flou(rough, 0.9) - flou(rough, 40) * 0.6, 0.085)
 
 # Herbe rase : petits coups de pinceau courts
 ras = np.zeros((N, N), np.float32)

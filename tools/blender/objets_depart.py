@@ -436,7 +436,7 @@ def faire():
                    ('sac', sac()), ('cloture', cloture()), ('tonneau', tonneau()), ('voiturette', voiturette())):
         modeles[nom] = o.finir(mat)
     tris = 0
-    for nom, mod, x, y, ang in DISPOSITION[TROU]:
+    for nom, mod, x, y, ang in DISPOSITION.get(TROU, DISPOSITION[2 - TROU % 2]):
         ob = bpy.data.objects.new(nom, modeles[mod])
         ob.modifiers.new('Normales', 'WEIGHTED_NORMAL').keep_sharp = True
         ob.location = (x, -y, z(x, y))

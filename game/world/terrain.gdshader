@@ -166,8 +166,10 @@ void fragment() {
 	vec2 ax = normalize(axis_dir);
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
 	float st = stripes(across + 0.0, 9.0);
+	// Style vif : comme du velours, les bandes s'éclairent ou s'assombrissent avec l'angle du regard
+	float velours_a = clamp(dot(normalize(CAMERA_POSITION_WORLD.xz - p + vec2(1e-4)), -ax), -1.0, 1.0);
 	// Bandes de tonte un peu moins marquées (lumière rasante sur l'herbe couchée, pas deux peintures)
-	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.22, vif) + 0.5);
+	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.38 + 0.16 * velours_a, vif) + 0.5);
 	// Style vif : tonte croisée (bandes en biais, plus discrètes), comme un allée soignée
 	float biais = stripes(dot(p - tee, ax) * 0.94 + across * 0.34, 12.0);
 	fair_c *= 1.0 + vif * 0.032 * biais;
@@ -225,6 +227,8 @@ void fragment() {
 		vec2 suv = (p - green_origin) / green_size;
 		float h = texture(slope_h, suv).r;
 		green_col = ramp((floor(h / 0.0254) - n0) / nb) * mix(0.93, 1.0, gs * 0.5 + 0.5);
+		// Style vif : lumière plus forte, donc couleurs posées plus profondes (sinon elles pâlissent et les paliers se confondent)
+		green_col = mix(green_col, srgb(green_col) * 0.85, vif);
 	} else if (green_mode == 2) {
 		green_col *= texture(slope_shade, (p - green_origin) / green_size).r * 1.5;
 	}
@@ -247,7 +251,7 @@ void fragment() {
 	float in_sand = inside(sand, 0.04);
 	// Sous la lèvre, le sable est dans l'ombre de la bordure (côté soleil surtout) : la fosse a du creux
 	float under = 1.0 - smoothstep(0.0, 1.4, -sand);
-	vec3 sand_c = srgb(SAND) * (1.0 + ph.b * 1.0 * near_f) * (1.0 - 0.28 * under * under);
+	vec3 sand_c = srgb(mix(SAND, vec3(0.93, 0.86, 0.68), vif)) * (1.0 + ph.b * 1.0 * near_f) * (1.0 - 0.28 * under * under);
 	c = mix(c, sand_c, in_sand);
 	// Fond de l'eau : vase sombre (l'eau, transparente au bord, est un plan au-dessus)
 	// Berge : une lisière nette d'herbe sombre et mouillée le long de l'eau (on voit exactement où
@@ -276,6 +280,12 @@ void fragment() {
 		float gw = grass * vif;
 		vec3 vc = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.05) * vec3(0.93, 0.99, 0.95);
 		vc *= 1.0 + ((big - 0.5) * 0.35 + (big2 - 0.5) * 0.12) * mix(1.0, 0.35, fair);
+		// Rough : larges plages plus dorées ou plus bleutées, comme des coups de pinceau
+		vec3 plage = mix(vec3(0.90, 1.0, 1.10), vec3(1.16, 1.05, 0.80), smoothstep(0.30, 0.70, texture(detail, p / 23.0 + 0.11).a));
+		vc *= mix(plage, vec3(1.0), max(max(fair, tee_in), max(on_green, collar)));
+		// Velours de l'herbe : elle s'éclaire au ras du regard et sur la crête des bosses
+		float ras = 1.0 - max(dot(normalize(wnrm), normalize(CAMERA_POSITION_WORLD - wpos)), 0.0);
+		vc *= 1.0 + vec3(0.30, 0.26, 0.10) * pow(ras, 4.0) * (1.0 - smoothstep(60.0, 220.0, dist)) * (green_mode == 0 ? 1.0 : 1.0 - on_green); // couleurs de lecture intactes
 		c = mix(c, max(vc, vec3(0.0)), gw);
 	}
 
@@ -320,7 +330,12 @@ void fragment() {
 	// Style vif : l'ombre reste claire et bleutée (ciel plus fort), jamais un trou noir
 	// Style vif : soleil franc et ciel plus faible (ombres nettes, golfeur compris), ombre bleutée
 	base *= mix(vec3(1.0), vec3(0.62, 0.68, 0.86), vif);
+	// Sable à l'ombre : beige chaud (le sable clair se renvoie la lumière), pas gris
+	base *= mix(vec3(1.0), vec3(1.34, 1.16, 0.92), vif * in_sand);
 	sun_part *= 1.0 + 0.3 * vif;
+	// Ombres de nuages, très douces, qui traversent lentement le trou (presque rien sur le green : on y lit les pentes)
+	float nuage = smoothstep(0.50, 0.72, texture(detail, p / 310.0 + vec2(TIME * 0.0035, TIME * 0.0016)).a);
+	sun_part *= 1.0 - vif * 0.24 * nuage * (1.0 - 0.75 * on_green);
 	ALBEDO = c;
 	EMISSION = c * base;
 	ROUGHNESS = 1.0;

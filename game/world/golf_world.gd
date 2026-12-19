@@ -31,6 +31,8 @@ var grass_enabled := true
 var style := "shade"
 
 var _env: Environment
+var _ciel_photo: ShaderMaterial
+var _ciel_dessin: ShaderMaterial ## style « vif » (tools/blender/ciel_dessin.py)
 var _hole := Node3D.new() ## terrain, arbres, eau du trou (refaits à chaque trou)
 var _terrain_mat := ShaderMaterial.new()
 var _vif := false ## trou au style « vif » (dessin) : arbres stylisés, étalonnage chaud
@@ -121,6 +123,10 @@ func _make_environment() -> void:
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = preload("res://game/world/sky.gdshader")
 	sky_mat.set_shader_parameter("sky_tex", preload("res://assets/ciel/ciel.jpg"))
+	_ciel_photo = sky_mat
+	_ciel_dessin = ShaderMaterial.new()
+	_ciel_dessin.shader = preload("res://game/world/sky_dessin.gdshader")
+	_ciel_dessin.set_shader_parameter("nuages", preload("res://assets/ciel/nuages_dessin.png"))
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
@@ -296,7 +302,7 @@ func set_course(c: Course) -> void:
 	ground = Terrain.build(c, _hole, _terrain_mat)
 	Forest.build(c, ground, _hole, _leaf_mat, _vif)
 	_make_water()
-	Horizon.build(c, _hole)
+	Horizon.build(c, _hole, _vif)
 	_add_tee_markers()
 	var hp := p3(c.hole_x, c.hole_y)
 	cup.position = hp + Vector3(0, 0.006, 0)
@@ -343,6 +349,7 @@ func _set_style(vif: bool) -> void:
 	_terrain_mat.set_shader_parameter("photo", load("res://assets/sol/dessin_sol.png") if vif else _photo)
 	_terrain_mat.set_shader_parameter("photo_n", load("res://assets/sol/dessin_normales.png") if vif else _photo_n)
 	_terrain_mat.set_shader_parameter("photo_m", 5.0 if vif else 2.0)
+	_env.sky.sky_material = _ciel_dessin if vif else _ciel_photo
 	_env.glow_enabled = vif
 	_env.glow_intensity = 0.4
 	_env.glow_strength = 1.0

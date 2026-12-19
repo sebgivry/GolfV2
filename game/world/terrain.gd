@@ -436,7 +436,10 @@ func _build_sand_tile(k: int, hs: PackedFloat32Array, w: int) -> void:
 	for cj in nc:
 		for ci in nc:
 			var sd := course.map.sdf(CourseMap.Ch.SAND, x0 + ci + 0.5, y0 + cj + 0.5)
-			fine[cj * nc + ci] = 1 if (sd > -2.9 and sd < 0.9) else 0
+			# Une case du rectangle du green n'est pas fine : le bord du green suit des droites de 1 m, la tuile aussi
+			# (sinon, une fente laissait voir le ciel dans une fosse à cheval sur ce bord)
+			var au_green := cut.size.x > 0.0 and cut.has_point(Vector2(x0 + ci + 0.5, y0 + cj + 0.5))
+			fine[cj * nc + ci] = 1 if (sd > -2.9 and sd < 0.9 and not au_green) else 0
 	# Milieux d'arêtes qui ne sont pas entre deux cases fines : sur la droite
 	for j in n + 1:
 		for i in n + 1:

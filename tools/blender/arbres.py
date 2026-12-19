@@ -159,10 +159,11 @@ def tronc(ma, pts, seg, couleur, bouleau=False):
             ma.f += [(a[i], a[j], b[j]), (a[i], b[j], b[i])]
 
 
-def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=20, tfeu=0.42):
+def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=(16, 12), tfeu=0.42):
     """Couronne en bouquets : des boules bosselées posées sur la forme d'ensemble (lobes), serrées l'une contre
     l'autre, sur un cœur sombre. nb et rayon = (près et moyen, loin). Les bouquets lointains sont les premiers des
-    bouquets proches, en plus gros. De près, nfeu petites feuilles dépassent de chaque bouquet (tfeu : longueur)."""
+    bouquets proches, en plus gros. nfeu = (grandes, petites) feuilles qui dépassent de chaque
+    bouquet (tfeu : longueur) : les grandes restent à moyenne distance, les petites ne sont dessinées que de près."""
     me = noyau(lobes, 700, graine, grain)
     loin = niv == 2
     rnd = random.Random(graine)
@@ -201,7 +202,7 @@ def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=20, tfeu
             pieces.append((pts, [tuple(v.index for v in f.verts) for f in bm.faces]))
             bm.free()
         return boules, pieces
-    boules, pieces = bouquets(nb[1] if loin else nb[0], rayon[1] if loin else rayon[0], (3, 2, 1)[niv])
+    boules, pieces = bouquets(nb[1] if loin else nb[0], rayon[1] if loin else rayon[0], (2, 2, 1)[niv])
     # Occlusion : toujours celle des bouquets moyens, pour que les niveaux aient les mêmes ombres
     _, ombre = (None, pieces) if niv else bouquets(nb[0], rayon[0], 2)
     # Cœur sombre, rentré sous les bouquets
@@ -252,28 +253,39 @@ def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=20, tfeu
             ao = occlusion(arbre, p, (d * 0.5 + ens * 0.5).normalized(), portee)
             num[i] = ma.sommet(p, no, peint(p, d, ao, teinte), 1.0, image(d), q)
         ma.f += [tuple(num[i] for i in x) for x in f]
-        if niv == 0:
-            # Petites feuilles qui dépassent, visibles des deux côtés
-            lib = [i for i in garde if not enfoui(pts[i][0], 1.02) and pts[i][1].dot(axe) > -0.25]
-            rnd2 = random.Random(graine * 100 + q)
-            for i in rnd2.sample(lib, min(nfeu, len(lib))):
-                p, d = pts[i]
+        if True:
+            # Feuilles qui dépassent, visibles des deux côtés ; mêmes places pour les niveaux proche et moyen. De loin,
+            # les premières seulement, plus grosses : la silhouette reste découpée au lieu de montrer ses facettes
+            for no_feuille in range((sum(nfeu), nfeu[0], 6)[niv]):
+                rnd2 = random.Random(graine * 10000 + q * 100 + no_feuille)
+                grande = no_feuille < nfeu[0]
+                for _ in range(12):
+                    d = Vector((rnd2.gauss(0, 1), rnd2.gauss(0, 1), rnd2.gauss(0, 1))).normalized()
+                    if d.dot(axe) > -0.15:
+                        p = c + Vector((d.x, d.y, d.z * 0.90)) * r * (1.0 + (0.30 * noise.noise(d * 2.1 + c * 3.0 + g) if not loin else -0.06))
+                        if not enfoui(p, 1.02):
+                            break
+                else:
+                    continue
                 tg = Vector((rnd2.uniform(-1, 1), rnd2.uniform(-1, 1), rnd2.uniform(-1.0, 0.5)))
                 tg = (tg - d * tg.dot(d)).normalized()
                 av_ = (tg * 0.80 + d * rnd2.uniform(0.35, 0.95)).normalized()
                 co = av_.cross(d).normalized()
-                lo = tfeu * rnd2.uniform(0.75, 1.25)
-                p0 = p - d * 0.05 * tfeu
-                col = list(ma.c[num[i]])
+                lo = tfeu * rnd2.uniform(0.80, 1.25) * ((3.0 if loin else 1.6) if grande else 1.0)
+                p0 = p - d * 0.22 * lo
+                ens = (p - centre).normalized()
+                no = (d * 0.68 + ens * 0.45).normalized()
+                cb = peint(p, d, occlusion(arbre, p, (d * 0.5 + ens * 0.5).normalized(), portee), teinte)
+                col = list(cb)
                 kt = rnd2.uniform(0.92, 1.45)
                 col = (*(min(1.0, x * kt) for x in col[:3]), min(1.0, col[3] * 1.05))
-                no = ma.n[num[i]]
-                w = [p0, p0 + av_ * lo * 0.48 + co * lo * 0.27, p0 + av_ * lo - d * lo * 0.15, p0 + av_ * lo * 0.48 - co * lo * 0.27]
+                la = 0.30 if loin else 0.215  # demi-largeur : feuille effilée, pas un losange
+                w = [p0, p0 + av_ * lo * 0.42 + co * lo * la, p0 + av_ * lo - d * lo * 0.15, p0 + av_ * lo * 0.42 - co * lo * la]
                 ix = []
                 for x in w:
                     ix.append(ma.sommet(x, no, col, 2.0, image(d), -4))
-                    ma.base[ix[-1]] = (p0, num[i])
-                ma.f += [(ix[0], ix[1], ix[2]), (ix[0], ix[2], ix[3]), (ix[2], ix[1], ix[0]), (ix[3], ix[2], ix[0])]
+                    ma.base[ix[-1]] = (p0, no, cb, (q, no_feuille, len(ix)) if grande else None)
+                ma.f += [(ix[0], ix[1], ix[2]), (ix[0], ix[2], ix[3])]  # deux côtés : cull_disabled dans le shader
 
 
 def sapin(ma, h, r, base, etages, pointes, graine, bas, haut, niv=0):
@@ -309,14 +321,14 @@ def sapin(ma, h, r, base, etages, pointes, graine, bas, haut, niv=0):
                 mil.append(ma.sommet(pm, no + Vector((0, 0, 0.15)), coul(0.30 if dent else 0.16, 0.72), 1.0, (tu * i / (2 * n), 0.5 * re / TUILE), -3))
             pb = Vector((cx, cy, 0)) + d * rr + Vector((0, 0, zz))
             bord.append(ma.sommet(pb, no, coul(0.85 if dent else 0.40, 1.0 if dent else 0.72), 1.0, (tu * i / (2 * n), re / TUILE), -3))
-        cen = ma.sommet((cx, cy, z + 0.22 * ht), (0, 0, -1), coul(-0.1, 0.40), 1.0, (0, 0), -3)
+        cen = ma.sommet((cx, cy, z + 0.22 * ht), (0, 0, -1), coul(0.0, 0.50), 1.0, (0, 0), -3)
         for i in range(2 * n):
             j = i + 1
             if niv:
                 ma.f.append((som, bord[i], bord[j]))
             else:
                 ma.f += [(som, mil[i], mil[j]), (mil[i], bord[i], bord[j]), (mil[i], bord[j], mil[j])]
-        dessous = [ma.sommet(ma.v[b], (ma.n[b].x * 0.4, ma.n[b].y * 0.4, -0.9), coul(0.0, 0.55), 1.0, (0, 0), -3) for b in bord]
+        dessous = [ma.sommet(ma.v[b], (ma.n[b].x * 0.4, ma.n[b].y * 0.4, -0.9), coul(0.22, 0.85), 1.0, (0, 0), -3) for b in bord]
         if e < (2 if loin else etages):
             for i in range(2 * n):
                 ma.f.append((cen, dessous[i + 1], dessous[i]))
@@ -342,6 +354,7 @@ def viser(ma, sv):
         w = barycentrique(p, *(sv.v[i] for i in x))
         n = sum((sv.n[i] * q for i, q in zip(x, w)), Vector())
         return p, n.normalized() if n.length > 1e-6 else sv.n[x[0]], tuple(sum(sv.c[i][j] * q for i, q in zip(x, w)) for j in range(4))
+    cles = {v[3]: i for i, v in sv.base.items() if v[3]} if sv else {}
     cache = {}
 
     def par_piece(q):
@@ -355,8 +368,10 @@ def viser(ma, sv):
     feuil = arbre(lambda z: z >= 0)
     for i, (p, n, c, q) in enumerate(zip(ma.v, ma.n, ma.c, ma.piece)):
         if q == -4:
-            b, r = ma.base[i]
-            ma.cible.append((b, ma.n[r], ma.c[r]))
+            b, nb, cb, cle = ma.base[i]
+            # Grande feuille : la même au niveau suivant ; petite, ou dernier niveau : elle rentre dans le bouquet
+            j = cles.get(cle)
+            ma.cible.append((sv.v[j], sv.n[j], sv.c[j]) if j is not None else (b, nb, cb))
         elif q == -2:
             ma.cible.append((p, n, c) if memes else (ma.centre + (p - ma.centre) * 0.8, n, c))
         elif q >= 0 and not memes:
@@ -478,7 +493,7 @@ def tremble(niv):
         tronc(m, [t[1], t[-1]], 4, mix(BOULEAU, (0.16, 0.14, 0.13), 0.2))
     else:
         tronc(m, t, 9, BOULEAU, True)
-    feuillage(m, lobes, (0.25, 0.35, 0.11), (0.58, 0.62, 0.21), (20, 10), (0.93, 1.25), niv, 5, 0.18, 20, 0.34)
+    feuillage(m, lobes, (0.25, 0.35, 0.11), (0.58, 0.62, 0.21), (20, 10), (0.93, 1.25), niv, 5, 0.18, (15, 10), 0.33)
     return m, 10.0
 
 
@@ -503,7 +518,7 @@ def buisson(niv):
     loin = niv == 2
     lobes = [(0, 0, 0.55, 0.60, 0.95), (0.55, 0.1, 0.38, 0.42, 0.9), (-0.5, 0.15, 0.40, 0.45, 0.9), (0.05, -0.5, 0.36, 0.42, 0.9),
              (-0.05, 0.5, 0.36, 0.40, 0.9)]
-    feuillage(m, lobes, (0.12, 0.29, 0.12), (0.38, 0.59, 0.20), (9, 3), (0.32, 0.47), niv, 21, 0.07, 14, 0.15)
+    feuillage(m, lobes, (0.12, 0.29, 0.12), (0.38, 0.59, 0.20), (9, 3), (0.32, 0.47), niv, 21, 0.07, (12, 6), 0.13)
     return m, 1.12
 
 

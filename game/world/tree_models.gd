@@ -21,7 +21,7 @@ const LOD0 := 120.0
 const LOD1 := 140.0
 ## Arbres du style dessin (volumes pleins) : chaque maillage glisse vers la forme du suivant avant la bascule
 const TOON_LOD0 := 55.0
-const TOON_LOD1 := 165.0
+const TOON_LOD1 := 185.0
 const BUISSON_LOD0 := 32.0
 const BUISSON_LOD1 := 85.0
 

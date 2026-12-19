@@ -2,8 +2,8 @@ shader_type spatial;
 // Arbres du style dessin, de loin : versions très légères (une centaine de triangles), tous les arbres d'une
 // zone fondus en un seul maillage (un seul appel de dessin), éclairées par sommet.
 // UV : teinte (négative pour le bois), distance de bascule ; UV2 : place dans l'image des feuilles ;
-// CUSTOM0 : pied de l'arbre (x, z).
-render_mode unshaded, shadows_disabled;
+// CUSTOM0 : pied de l'arbre.
+render_mode unshaded, shadows_disabled, cull_disabled;
 
 #include "res://game/world/look.gdshaderinc"
 
@@ -13,7 +13,7 @@ varying vec3 col;
 varying float leaf;
 
 void vertex() {
-	if (distance(CUSTOM0.xy, CAMERA_POSITION_WORLD.xz) < UV.y) {
+	if (distance(CUSTOM0.xyz, CAMERA_POSITION_WORLD) < UV.y) {
 		VERTEX = vec3(0.0, -1.0e6, 0.0);
 	}
 	leaf = step(0.0, UV.x);
@@ -21,5 +21,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = col * mix(1.0, 1.0 + 0.54 * (texture(feuilles, UV2).r - 0.5), leaf);
+	ALBEDO = col * mix(1.0, 1.0 + 0.85 * (texture(feuilles, UV2).r - 0.5), leaf);
 }

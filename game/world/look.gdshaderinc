@@ -36,6 +36,8 @@ vec3 foliage_light(vec3 n, vec3 v, float ao) {
 	float back = pow(clamp(dot(-v, SUN_DIR), 0.0, 1.0), 3.0) * 0.35 * (1.0 - ndl);
 	vec3 light = sky_light(n) * vec3(0.80, 0.86, 1.02) * ao + SUN_COL * (ndl * 1.22 + back) * mix(0.35, 1.0, ao);
 	float bord = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+	// Les parties au soleil tirent vers le jaune, les creux vers le bleu-vert
+	light *= mix(vec3(0.86, 0.97, 1.12), vec3(1.10, 1.04, 0.86), ndl * ao);
 	return light + vec3(0.22, 0.25, 0.24) * bord * max(n.y * 0.6 + 0.4, 0.0) * ao;
 }
 

@@ -25,22 +25,37 @@ godot --headless --path . --import
 main : le matériau « Sol » a un nœud par couche (couleur, texture, échelle, force de la photo).
 Les textures Poly Haven sont téléchargées au premier lancement dans `tools/blender/textures/` (hors du dépôt).
 
-## Style « dessin » (trous 2 et 3)
+## Style « dessin » (trous 1, 2 et 3)
 
-Avec l'argument `dessin`, `hauteurs.gd` place les arbres sculptés et `cuire_trou.py` écrit
-`"style": "vif"` dans `cuisson.json`. Le jeu passe alors ce trou en allure « dessin » : gazon propre aux couleurs
-franches, ombres claires et bleutées, halo et lumière chaude (`game/world/golf_world.gd`, `_set_style`), arbres
-sculptés à la place des modèles photo, berges garnies et eau calme.
+`"style": "vif"` dans `cuisson.json` passe un trou en allure « dessin » (`game/world/golf_world.gd`, `_set_style`) :
+gazon, green et sable peints, ciel peint, arbres sculptés, flore et petites bêtes, berges garnies, halo et lumière chaude.
+Tout est fait par des scripts, sans ressource externe, sans transparence. Avec Blender installé (toujours
+`--background --factory-startup`, variable `PROJET` = dossier du projet) :
 
-Tout est modelé par des scripts, sans ressource externe, peint par sommet, sans transparence. Avec Blender
-installé (toujours en arrière-plan : `--background --factory-startup`, variable `PROJET` = dossier du projet) :
+### Communs à tous les trous
 
 | Script | Produit | Utilisé par |
 |---|---|---|
-| `arbres.py` | `objets/arbres.glb` (8 modèles, 3 niveaux de détail), `objets/feuilles.png` (grain) | `forest.gd`, `tree_dessin*.gdshader` |
-| `berges.py` | `objets/berges.glb` (roseaux, pierres, herbes, nénuphars) | `bank_props.gd` |
-| `objets_depart.py` | `objets/depart_02.glb` | `tee_props.gd` |
-| `abords.py` (`TROU`) | buttes du départ et le long de l'allée, dans le relief partagé avec la physique | `data/longchamp/` |
-| `cuire_lumiere.py` (`PREFIXE`) | `lumiere.png` seulement, en quelques secondes sur carte graphique | `terrain.gdshader` |
+| `arbres.py` | `objets/arbres.glb` (8 modèles, 3 niveaux qui glissent l'un vers l'autre), `objets/feuilles.png` | `tree_models.gd`, `forest.gd`, `tree_dessin*.gdshader` |
+| `flore.py` | `objets/flore.glb` (herbes, fleurs, fougères, souches, canard, papillon, oiseau) | `flore.gd`, `flore.gdshader`, `vie.gdshader` |
+| `berges.py` | `objets/berges.glb` (roseaux, pierres, nénuphars) | `bank_props.gd` |
+| `sol_dessin.py` | `assets/sol/dessin_sol.png`, `dessin_normales.png` | `terrain.gdshader` |
+| `ciel_dessin.py` | `assets/ciel/nuages_dessin.png` (carte graphique, 40 s) | `sky_dessin.gdshader` |
 
-Après un changement d'arbres ou de relief : `hauteurs.gd … dessin`, puis `cuire_lumiere.py`, puis `--import`.
+### Passer un trou NN dans ce style
+
+1. Relief à 1 m, une seule fois : `sculpter_relief.py` si on a le LiDAR, sinon `affiner_relief.py` (`TROU`).
+2. `abords.py` (`TROU`), une seule fois : buttes du départ (liste `BUTTES`, par trou) et le long de l'allée.
+3. `assets/parcours/trou_NN/cuisson.json` (emprise de la carte du trou, `"style": "vif"`) et `sol.png` (un gris 128 uni suffit).
+4. `objets_depart.py` (`TROU`) : `objets/depart_NN.glb`. Placement dans `DISPOSITION` ; un trou sans liste reprend celle du trou 1 ou 2.
+5. `godot --headless --path . --script res://tools/blender/hauteurs.gd -- NN <prefixe> dessin`
+6. `cuire_lumiere.py` (`PREFIXE`) : `lumiere.png`.
+7. `godot --headless --path . --script res://tools/blender/semer_flore.gd -- NN` : `data/longchamp/trou_NN_flore.bin`.
+8. `godot --headless --path . --import`
+
+Après un changement d'arbres ou de relief : étapes 5 à 8.
+
+### Contrôler
+
+`tools/rendu/vues.gd` (captures), `fps_depart.gd` (triangles et temps GPU), `survol.gd` (cherche les sauts d'image
+pendant le survol du green au départ).

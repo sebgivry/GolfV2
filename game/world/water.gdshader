@@ -46,6 +46,9 @@ void fragment() {
 		float nappe = a1 + a2;
 		float w = max(fwidth(nappe), 0.02);
 		col = mix(col, srgb(vec3(0.66, 0.87, 0.92)), 0.11 * smoothstep(1.16 - w, 1.16 + w, nappe) * (1.0 - smoothstep(70.0, 180.0, dist)));
+		// Paillettes : de petits éclats qui s'allument et s'éteignent, plus nombreux vers le large
+		float pa = texture(detail, p / 2.7 + vec2(TIME * 0.013, TIME * 0.006)).r * texture(detail, qv / 2.1 - vec2(TIME * 0.011, 0.0)).r;
+		col += vec3(1.0, 0.98, 0.90) * 0.55 * smoothstep(0.40, 0.50, pa) * prof * (1.0 - smoothstep(25.0, 90.0, dist));
 		col += SUN_COL * 0.7 * pow(max(dot(reflect(-SUN_DIR, nv), vv), 0.0), 90.0);
 		// Filet d'écume qui respire le long de la rive
 		float rive = -d - 0.16 - 0.10 * sin(TIME * 0.8 + a1 * 9.0);
