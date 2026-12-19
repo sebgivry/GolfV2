@@ -1,0 +1,260 @@
+class_name TreeModels
+extends RefCounted
+## Les arbres du jeu, tirés de vrais modèles 3D (Poly Haven, CC0) par tools/arbres/ : pour chacun, le
+## bois allégé et une centaine de cartes de feuillage (assets/arbres/modeles.json, feuilles_*.png),
+## et ses images lointaines vues de 8 côtés (loin.png, loin_n.png : une rangée par arbre).
+## Chargés une fois ; chaque arbre a son maillage (2 surfaces : bois, feuillage) et ses matériaux.
+
+const PATH := "res://assets/arbres/"
+const FEUILLU := 0
+const TREMBLE := 1
+const SAPIN_A := 2
+const SAPIN_B := 3
+const SAPIN_C := 4
+## Arbres du style dessin seulement (tools/blender/arbres.py, mêmes cinq premiers rôles) :
+const BUISSON := 5
+const ERABLE := 6
+const FEUILLU_B := 7
+const DESSIN := "res://assets/parcours/objets/arbres.glb"
+## Proche : vrai maillage jusqu'à LOD0 ; de LOD0 à LOD1, fondu vers l'image lointaine.
+const LOD0 := 120.0
+const LOD1 := 140.0
+## Arbres du style dessin (volumes pleins) : chaque maillage glisse vers la forme du suivant avant la bascule
+const TOON_LOD0 := 55.0
+const TOON_LOD1 := 185.0
+const BUISSON_LOD0 := 32.0
+const BUISSON_LOD1 := 85.0
+
+
+## Niveau de détail des arbres : 1 = normal ; en qualité Haute, les arbres gardent leur forme détaillée
+## plus loin (distances de bascule multipliées). Pris en compte au chargement du trou suivant.
+const DETAIL_HAUTE := 2.0 # banc d'essai 3 (19 déc.) : 1,5 tenait 60 images/s sans retard, on pousse
+static var detail := 1.0
+
+
+## Haute : fleurs et touffes visibles 1,6 fois plus loin, herbe 3D sur un plus grand rayon.
+static func flore_reach() -> float:
+	return 1.6 if detail > 1.0 else 1.0
+
+
+static func grass_radius() -> float:
+	return 8.0 if detail > 1.0 else 5.0
+
+
+static func set_detail(d: float) -> void:
+	if not is_equal_approx(d, detail):
+		detail = d
+		_toon.clear()
+
+
+static var _models: Array = []
+static var _toon: Array = [] ## arbres du style dessin, modelés dans Blender
+static var far_mat: ShaderMaterial
+static var views := 8
+
+
+class Model:
+	var name: String
+	var height: float
+	var frame: float
+	var crown_c: Vector3
+	var crown_r: Vector3
+	var mesh: ArrayMesh
+	var far: Array ## style dessin : tableaux du maillage lointain (sommets, normales, couleurs, indices)
+	var mid: ArrayMesh ## style dessin : maillage de moyenne distance
+	var lod0: float ## style dessin : distances de bascule, de près à moyen, de moyen à lointain (m)
+	var lod1: float
+
+
+static func models() -> Array:
+	if _models.is_empty():
+		far_mat = _load(PATH, _models)
+	return _models
+
+
+## Arbres du style dessin : un maillage plein de près, un très léger de loin.
+static func toon_models() -> Array:
+	if _toon.is_empty():
+		_load_dessin()
+	return _toon
+
+
+static func count() -> int:
+	return models().size()
+
+
+static func get_model(i: int, toon := false) -> Model:
+	return toon_models()[i] if toon else models()[i]
+
+
+static func far_material() -> ShaderMaterial:
+	models()
+	return far_mat
+
+
+static func _load_dessin() -> void:
+	var scene := (load(DESSIN) as PackedScene).instantiate()
+	for nom: String in ["feuillu", "tremble", "sapin_a", "sapin_b", "sapin_c", "buisson", "erable", "feuillu_b"]:
+		var m := Model.new()
+		m.name = nom
+		m.lod0 = (BUISSON_LOD0 if nom == "buisson" else TOON_LOD0) * detail
+		m.lod1 = (BUISSON_LOD1 if nom == "buisson" else TOON_LOD1) * detail
+		var a := (scene.get_node(nom + "_pres") as MeshInstance3D).mesh.surface_get_arrays(0)
+		m.far = (scene.get_node(nom + "_loin") as MeshInstance3D).mesh.surface_get_arrays(0)
+		# Couronne : boîte du feuillage (UV.x = 1)
+		var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+		var lo := Vector3.INF
+		var hi := -Vector3.INF
+		for i in vs.size():
+			if uv[i].x > 0.5 and uv[i].x < 1.5: # sans les petites feuilles détachées (2)
+				lo = lo.min(vs[i])
+				hi = hi.max(vs[i])
+		m.height = hi.y
+		m.frame = hi.y
+		m.crown_c = (lo + hi) * 0.5
+		m.crown_r = (hi - lo) * 0.5
+		m.mesh = _dessin(m, a, 0.0, m.lod0)
+		if m.lod1 > m.lod0:
+			m.mid = _dessin(m, (scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0), m.lod0, m.lod1)
+		_toon.append(m)
+	scene.free()
+
+
+static func _dessin(m: Model, a: Array, d0: float, d1: float) -> ArrayMesh:
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	for k: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_INDEX]:
+		arr[k] = a[k]
+	# Cibles du fondu (arbres.py) : écart + occlusion, puis normale et couleur sur 8 bits
+	var n: int = (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	arr[Mesh.ARRAY_CUSTOM0] = a[Mesh.ARRAY_CUSTOM0]
+	var c1: PackedFloat32Array = a[Mesh.ARRAY_CUSTOM1]
+	var c2: PackedFloat32Array = a[Mesh.ARRAY_CUSTOM2]
+	var b1 := PackedByteArray()
+	var b2 := PackedByteArray()
+	b1.resize(n * 4)
+	b2.resize(n * 4)
+	for i in n * 4:
+		b1.encode_s8(i, roundi(clampf(c1[i], -1.0, 1.0) * 127.0))
+		b2[i] = roundi(clampf(c2[i], 0.0, 1.0) * 255.0)
+	arr[Mesh.ARRAY_CUSTOM1] = b1
+	arr[Mesh.ARRAY_CUSTOM2] = b2
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {},
+		(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT) | (Mesh.ARRAY_CUSTOM_RGBA8_SNORM << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT)
+		| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT))
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://game/world/tree_dessin.gdshader")
+	var grain := "sapin" if m.name.begins_with("sapin") else ("feuillu" if m.name == "buisson" else m.name)
+	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/grain_%s.png" % grain))
+	if m.name == "tremble":
+		mat.set_shader_parameter("teinte2", Vector3(0.035, 0.028, 0.024))
+		mat.set_shader_parameter("pied", 0.0)
+	mat.set_shader_parameter("lod0", d0)
+	mat.set_shader_parameter("lod1", d1)
+	mat.set_shader_parameter("height", m.height)
+	mat.set_shader_parameter("crown_c", m.crown_c)
+	mat.set_shader_parameter("crown_r", m.crown_r)
+	mesh.surface_set_material(0, mat)
+	return mesh
+
+
+static func _load(dir: String, into: Array) -> ShaderMaterial:
+	var l0 := LOD0
+	var l1 := LOD1
+	var txt := FileAccess.get_file_as_string(dir + "modeles.json")
+	var data: Dictionary = JSON.parse_string(txt)
+	views = int(data.get("far_views", 8))
+	var vs: Array = data["variants"]
+	var leaf_shader := preload("res://game/world/tree_leaf.gdshader")
+	var wood_shader := preload("res://game/world/tree_wood.gdshader")
+	for i in vs.size():
+		var v: Dictionary = vs[i]
+		var m := Model.new()
+		m.name = v["name"]
+		m.height = v["height"]
+		m.frame = v["frame"]
+		m.crown_c = _v3(v["crown_c"], 0)
+		m.crown_r = _v3(v["crown_r"], 0)
+		var mesh := ArrayMesh.new()
+		# Bois
+		var w: Dictionary = v["wood"]
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = _pv3(w["v"])
+		arr[Mesh.ARRAY_NORMAL] = _pv3(w["n"])
+		arr[Mesh.ARRAY_TEX_UV] = _pv2(w["uv"], true)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var wm := ShaderMaterial.new()
+		wm.shader = wood_shader
+		wm.set_shader_parameter("bark", load(dir + "ecorce_%s.jpg" % m.name))
+		wm.set_shader_parameter("height", m.height)
+		wm.set_shader_parameter("crown_base", m.crown_c.y - m.crown_r.y)
+		wm.set_shader_parameter("lod0", l0)
+		wm.set_shader_parameter("lod1", l1)
+		mesh.surface_set_material(0, wm)
+		# Feuillage : cartes
+		var c: Dictionary = v["cards"]
+		var arr2 := []
+		arr2.resize(Mesh.ARRAY_MAX)
+		arr2[Mesh.ARRAY_VERTEX] = _pv3(c["v"])
+		arr2[Mesh.ARRAY_NORMAL] = _pv3(c["n"])
+		var t := _pv3(c["t"])
+		var tang := PackedFloat32Array()
+		tang.resize(t.size() * 4)
+		for k in t.size():
+			tang[k * 4] = t[k].x
+			tang[k * 4 + 1] = t[k].y
+			tang[k * 4 + 2] = t[k].z
+			tang[k * 4 + 3] = 1.0
+		arr2[Mesh.ARRAY_TANGENT] = tang
+		arr2[Mesh.ARRAY_TEX_UV] = _pv2(c["uv"], false)
+		# Couleur : direction depuis le centre de la couronne (0..1) ; alpha : profondeur (0 au cœur, 1 au bord)
+		var cc: Array = c["c"]
+		var cols := PackedColorArray()
+		cols.resize(cc.size() / 4)
+		for k in cols.size():
+			cols[k] = Color(cc[k * 4] * 0.5 + 0.5, cc[k * 4 + 1] * 0.5 + 0.5, cc[k * 4 + 2] * 0.5 + 0.5,
+				clampf(cc[k * 4 + 3], 0.0, 1.0))
+		arr2[Mesh.ARRAY_COLOR] = cols
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr2)
+		var lm := ShaderMaterial.new()
+		lm.shader = leaf_shader
+		lm.set_shader_parameter("atlas", load(dir + "feuilles_%s.png" % m.name))
+		lm.set_shader_parameter("atlas_n", load(dir + "feuilles_%s_n.png" % m.name))
+		lm.set_shader_parameter("height", m.height)
+		lm.set_shader_parameter("lod0", l0)
+		lm.set_shader_parameter("lod1", l1)
+		mesh.surface_set_material(1, lm)
+		m.mesh = mesh
+		into.append(m)
+	var fm := ShaderMaterial.new()
+	fm.shader = preload("res://game/world/tree_far.gdshader")
+	fm.set_shader_parameter("atlas", load(dir + "loin.png"))
+	fm.set_shader_parameter("atlas_n", load(dir + "loin_n.png"))
+	fm.set_shader_parameter("rows", float(vs.size()))
+	fm.set_shader_parameter("views", float(views))
+	fm.set_shader_parameter("lod0", l0)
+	fm.set_shader_parameter("lod1", l1)
+	return fm
+
+
+static func _v3(a: Array, i: int) -> Vector3:
+	return Vector3(a[i], a[i + 1], a[i + 2])
+
+
+static func _pv3(a: Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	out.resize(a.size() / 3)
+	for k in out.size():
+		out[k] = Vector3(a[k * 3], a[k * 3 + 1], a[k * 3 + 2])
+	return out
+
+
+static func _pv2(a: Array, flip: bool) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	out.resize(a.size() / 2)
+	for k in out.size():
+		out[k] = Vector2(a[k * 2], (1.0 - a[k * 2 + 1]) if flip else a[k * 2 + 1])
+	return out

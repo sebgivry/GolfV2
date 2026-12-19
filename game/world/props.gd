@@ -64,8 +64,9 @@ static func make_ball_shadow() -> MeshInstance3D:
 
 ## Trou : fond noir, paroi qui s'assombrit, liner blanc sur le bord intérieur.
 static func make_cup() -> MeshInstance3D:
-	return flat_decal(0.108, radial([[0.0, Color("#020403")], [0.6, Color("#0b0f0c")], [0.8, Color("#2a2d2a")],
-		[0.84, Color.WHITE], [0.97, Color("#e6e6dc")], [1.0, Color(0.23, 0.35, 0.2, 0.0)]]))
+	# Liner blanc fin et un peu cassé, juste sous le bord (épais et blanc pur, il faisait un « pot » en relief)
+	return flat_decal(0.108, radial([[0.0, Color("#010201")], [0.7, Color("#060807")], [0.86, Color("#1c201c")],
+		[0.89, Color("#cfd0c4")], [0.93, Color("#b9bbae")], [0.95, Color("#2b3a24")], [1.0, Color(0.23, 0.35, 0.2, 0.0)]]))
 
 
 ## Le trou en 3D (le gazon est découpé au-dessus par le shader) : paroi et fond, pour voir la balle tomber.
@@ -132,6 +133,9 @@ static func make_pin() -> Node3D:
 	pin.add_child(flag)
 	for mi: MeshInstance3D in [stick, top, flag]:
 		mi.layers = 1 | 2 # couche 2 : projette l'ombre du soleil sur le green
+	# Le mât ne projette pas d'ombre : vue de près, elle faisait une grosse barre noire sur le green
+	stick.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return pin
 
 ## La balle roule : elle tourne sur elle-même d'autant qu'elle a avancé au sol (purement visuel).

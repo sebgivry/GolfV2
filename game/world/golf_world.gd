@@ -21,6 +21,7 @@ const SWING_UP := 4.2 ## hauteur au-dessus de la balle (m)
 const SWING_TILT := 6.0 ## la balle est à ce nombre de degrés sous le centre de l'image
 const SWING_S := 0.35 ## durée du passage à la vue d'élan (s)
 const CUP_CAM_DIST := 1.0
+const PUTT_BALL_DEG := 4.0 ## putting, à l'adresse : la balle est à ce nombre de degrés sous le centre de l'image
 
 var game: Node
 var course: Course
@@ -31,17 +32,19 @@ var grass_enabled := true
 var style := "shade"
 
 var _env: Environment
+var _ciel_photo: ShaderMaterial
+var _ciel_dessin: ShaderMaterial ## style « vif » (tools/blender/ciel_dessin.py)
 var _hole := Node3D.new() ## terrain, arbres, eau du trou (refaits à chaque trou)
 var _terrain_mat := ShaderMaterial.new()
-var _leaf_mat := ShaderMaterial.new()
-var _bark_mat := ShaderMaterial.new()
+var _vif := false ## trou au style « vif » (dessin) : arbres stylisés, étalonnage chaud
+var _leaf_mat := ShaderMaterial.new() ## bouquets des arbustes
 var _water_mat := ShaderMaterial.new()
-var _far_mat := ShaderMaterial.new()
-var _core_mat := ShaderMaterial.new()
 var _ponds: Array = [] ## polygones des étangs
 var ground: Terrain
 var _slope: Dictionary = {}
 var _detail: Texture2D = preload("res://assets/sol/detail.png")
+var _photo: Texture2D = preload("res://assets/sol/photo_sol.png")
+var _photo_n: Texture2D = preload("res://assets/sol/photo_normales.png")
 
 var ball: MeshInstance3D
 var ball_shadow: MeshInstance3D
@@ -98,15 +101,11 @@ func _ready() -> void:
 	add_child(_hole)
 	_terrain_mat.shader = preload("res://game/world/terrain.gdshader")
 	_terrain_mat.set_shader_parameter("detail", _detail)
+	_terrain_mat.set_shader_parameter("photo", _photo)
+	_terrain_mat.set_shader_parameter("photo_n", _photo_n)
 	_leaf_mat.shader = preload("res://game/world/foliage.gdshader")
 	_leaf_mat.set_shader_parameter("atlas", preload("res://assets/arbres/feuillage.png"))
 	_leaf_mat.set_shader_parameter("atlas_n", preload("res://assets/arbres/feuillage_n.png"))
-	_far_mat.shader = preload("res://game/world/tree_far.gdshader")
-	_far_mat.set_shader_parameter("atlas", preload("res://assets/arbres/lointains.png"))
-	_core_mat.shader = preload("res://game/world/crown.gdshader")
-	_core_mat.set_shader_parameter("detail", _detail)
-	_bark_mat.shader = preload("res://game/world/bark.gdshader")
-	_bark_mat.set_shader_parameter("detail", _detail)
 	_water_mat.shader = preload("res://game/world/water.gdshader")
 	_water_mat.set_shader_parameter("detail", _detail)
 	_trail_mat.shader = preload("res://game/world/trail.gdshader")
@@ -124,7 +123,11 @@ func _ready() -> void:
 func _make_environment() -> void:
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = preload("res://game/world/sky.gdshader")
-	sky_mat.set_shader_parameter("clouds", _detail)
+	sky_mat.set_shader_parameter("sky_tex", preload("res://assets/ciel/ciel.jpg"))
+	_ciel_photo = sky_mat
+	_ciel_dessin = ShaderMaterial.new()
+	_ciel_dessin.shader = preload("res://game/world/sky_dessin.gdshader")
+	_ciel_dessin.set_shader_parameter("nuages", preload("res://assets/ciel/nuages_dessin.png"))
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
 	sky.radiance_size = Sky.RADIANCE_SIZE_32
@@ -141,15 +144,18 @@ func _make_environment() -> void:
 	_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	_env.tonemap_exposure = 1.0
 	_env.adjustment_enabled = true
-	_env.adjustment_contrast = 1.1
-	_env.adjustment_saturation = 1.0
+	# Étalonnage « photo » : couleurs moins saturées (le vert fluo faisait jeu vidéo), un peu plus de
+	# contraste pour garder du relief
+	_env.adjustment_contrast = 1.14
+	_env.adjustment_saturation = 0.88
+	_env.adjustment_brightness = 1.0
 	# Perspective aérienne : le loin se fond dans le bleu pâle de l'horizon
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_DEPTH
-	_env.fog_light_color = Color("#c4dbee")
+	_env.fog_light_color = Color("#cfdbe6")
 	_env.fog_light_energy = 1.0
-	_env.fog_depth_begin = 90.0
-	_env.fog_depth_end = 1400.0
+	_env.fog_depth_begin = 45.0
+	_env.fog_depth_end = 900.0
 	_env.fog_depth_curve = 1.6
 	_env.fog_density = 0.75
 	_env.fog_sky_affect = 0.0
@@ -172,7 +178,7 @@ func _make_environment() -> void:
 	sun.shadow_blur = 1.4
 	sun.shadow_opacity = 1.0
 	add_child(sun)
-	sun.look_at_from_position(Vector3(-0.6659, 0.4994, -0.5549), Vector3.ZERO)
+	sun.look_at_from_position(Vector3(-0.7018, 0.4067, -0.5848), Vector3.ZERO)
 
 
 func _make_props() -> void:
@@ -283,6 +289,8 @@ func set_course(c: Course) -> void:
 		tp.call("shade_tex", ImageTexture.create_from_image(_with_mips(shade)))
 		tp.call("shade_origin", Vector2(sd.x0, sd.y0))
 		tp.call("shade_size", Vector2(sd.nx, sd.ny) * float(sd.res))
+		grass.set_shade(_terrain_mat.get_shader_parameter("shade_tex"), Vector2(sd.x0, sd.y0), Vector2(sd.nx, sd.ny) * float(sd.res))
+	_set_baked(c, tp)
 	tp.call("tee", Vector2(c.tee_x, c.tee_y))
 	tp.call("green_c", Vector2(c.green_cx, c.green_cy))
 	tp.call("hole_pos", Vector2(c.hole_x, c.hole_y))
@@ -292,10 +300,10 @@ func set_course(c: Course) -> void:
 	tp.call("slope_shade", ImageTexture.create_from_image(_slope.shade))
 	tp.call("n0", _slope.n0)
 	tp.call("nb", _slope.nb)
-	ground = Terrain.build(c, _hole, _terrain_mat)
-	Forest.build(c, ground, _hole, _leaf_mat, _bark_mat, _far_mat, _core_mat)
+	ground = Terrain.attach(_take_prefetch(c), c, _hole, _terrain_mat)
+	Forest.build(c, ground, _hole, _leaf_mat, _vif)
 	_make_water()
-	Horizon.build(c, _hole)
+	Horizon.build(c, _hole, _vif)
 	_add_tee_markers()
 	var hp := p3(c.hole_x, c.hole_y)
 	cup.position = hp + Vector3(0, 0.006, 0)
@@ -312,6 +320,102 @@ func set_course(c: Course) -> void:
 	_cup_cam = false
 	flyover_t = 0.0
 	_arrow_key = Vector4(INF, 0, 0, 0)
+
+
+## Le sol du trou suivant, calculé en arrière-plan pendant qu'on joue (le chargement d'un trou à
+## l'autre passait de longues secondes à construire le maillage du sol).
+var _pf_thread: Thread
+var _pf_key := ""
+var _pf_result: Terrain
+
+
+static func _course_key(c: Course) -> String:
+	return "%s:%d" % [c.map.course_name if c.map != null else "", c.hole_number]
+
+
+## Commence à calculer le sol de ce trou en arrière-plan (deux fils de calcul : le jeu reste fluide).
+func prefetch(c: Course) -> void:
+	if c == null or c.map == null:
+		return
+	var key := _course_key(c)
+	if key == _pf_key:
+		return
+	_finish_prefetch()
+	_pf_key = key
+	_pf_result = null
+	_pf_thread = Thread.new()
+	_pf_thread.start(func() -> Terrain: return Terrain.prepare(c, 2), Thread.PRIORITY_LOW)
+
+
+func _finish_prefetch() -> void:
+	if _pf_thread != null:
+		_pf_result = _pf_thread.wait_to_finish()
+		_pf_thread = null
+
+
+## Le sol préparé pour ce trou (attend la fin du calcul s'il tourne encore), sinon calculé tout de suite.
+func _take_prefetch(c: Course) -> Terrain:
+	var key := _course_key(c)
+	# Le même trou recommencé (menu de pause) : le sol déjà calculé resservira tel quel
+	if ground != null and ground.course != null and ground.course.map != null and _course_key(ground.course) == key \
+			and ground.course.green_origin_x() == c.green_origin_x() and ground.course.green_origin_y() == c.green_origin_y():
+		return ground
+	if key == _pf_key:
+		_finish_prefetch()
+		var t := _pf_result
+		_pf_key = ""
+		_pf_result = null
+		if t != null:
+			return t
+	return Terrain.prepare(c)
+
+
+func _exit_tree() -> void:
+	_finish_prefetch()
+
+
+## Finition Blender du trou (assets/parcours/trou_NN/, faite par tools/blender/cuire_trou.py) : sol
+## en textures photo et lumière précalculée. Sans elle, le sol est entièrement peint par le shader.
+func _set_baked(c: Course, tp: Callable) -> void:
+	var dir := "res://assets/parcours/trou_%02d/" % c.hole_number # Longchamp, seul parcours réel
+	var meta_path := dir + "cuisson.json"
+	if c.map == null or not FileAccess.file_exists(meta_path) or not ResourceLoader.exists(dir + "sol.png"):
+		tp.call("use_baked", false)
+		_set_style(false)
+		return
+	var meta: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(meta_path))
+	tp.call("baked_tint", load(dir + "sol.png"))
+	tp.call("baked_light", load(dir + "lumiere.png"))
+	tp.call("baked_origin", Vector2(meta.x0, meta.y0))
+	tp.call("baked_size", Vector2(meta.w, meta.h))
+	tp.call("use_baked", true)
+	_set_style(String(meta.get("style", "")) == "vif")
+
+
+## Style « vif » : lumière chaude, halo autour des parties claires, couleurs franches, brume légère.
+## Sinon, l'étalonnage « photo » de _make_environment.
+func _set_style(vif: bool) -> void:
+	_vif = vif
+	grass.short_off = vif
+	_terrain_mat.set_shader_parameter("vif", 1.0 if vif else 0.0)
+	# Gazon peint (tools/blender/sol_dessin.py) à la place des scans photo
+	_terrain_mat.set_shader_parameter("photo", load("res://assets/sol/dessin_sol.png") if vif else _photo)
+	_terrain_mat.set_shader_parameter("photo_n", load("res://assets/sol/dessin_normales.png") if vif else _photo_n)
+	_terrain_mat.set_shader_parameter("photo_m", 5.0 if vif else 2.0)
+	_env.sky.sky_material = _ciel_dessin if vif else _ciel_photo
+	_env.glow_enabled = vif
+	_env.glow_intensity = 0.4
+	_env.glow_strength = 1.0
+	_env.glow_bloom = 0.12
+	_env.glow_hdr_threshold = 0.85
+	_env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SOFTLIGHT
+	_env.tonemap_mode = Environment.TONE_MAPPER_FILMIC if vif else Environment.TONE_MAPPER_LINEAR
+	_env.tonemap_exposure = 1.04 if vif else 1.0
+	_env.adjustment_contrast = 1.06 if vif else 1.14
+	_env.adjustment_saturation = 1.06 if vif else 0.88
+	_env.fog_light_color = Color("#d9e6f2") if vif else Color("#cfdbe6")
+	_env.fog_depth_begin = 70.0 if vif else 45.0
+	_env.fog_density = 0.6 if vif else 0.75
 
 
 ## Cartes de distance en demi-flottants : le filtre bilinéaire d'une image 8 bits rend souvent un
@@ -380,6 +484,10 @@ func _make_water() -> void:
 	_water_mat.set_shader_parameter("map_origin", Vector2(m.mx0, m.my0))
 	_water_mat.set_shader_parameter("map_size", Vector2(m.mnx, m.mny) * m.mres)
 	_water_mat.set_shader_parameter("map_scale", m.mscale)
+	_water_mat.set_shader_parameter("vif", _vif)
+	if _vif:
+		BankProps.build(course, ground, _hole, _terrain_mat)
+		Flore.build(course, _hole, _terrain_mat)
 	for mesh in ground.water_meshes():
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
@@ -391,6 +499,9 @@ func _make_water() -> void:
 
 func _add_tee_markers() -> void:
 	var c := course
+	# Trou fini dans Blender : bornes, panneau, banc et massifs (game/world/tee_props.gd)
+	if _vif and TeeProps.build(c, ground, _hole, _terrain_mat):
+		return
 	for sx in [-3.0, 3.0]:
 		var mi := MeshInstance3D.new()
 		var sm := SphereMesh.new()
@@ -398,7 +509,7 @@ func _add_tee_markers() -> void:
 		sm.height = 0.22
 		mi.mesh = sm
 		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("#1f6fe0")
+		m.albedo_color = Color("#f4f2ea") # blancs partout pour l'instant (les bornes des trous finis sont blanches)
 		m.roughness = 0.35
 		mi.material_override = m
 		mi.position = p3(c.tee_x + sx, c.tee_y + 1.5, 0.1)
@@ -500,7 +611,10 @@ func _process(delta: float) -> void:
 			Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
 	else:
 		var ground := course.height(play.x, play.y)
-		var bz: float = g.ball_z if (play.flight != null and moving) else ground
+		# Pendant l'élan (_hold), le vol a commencé dans la physique mais la balle n'est pas encore
+		# frappée : ball_z n'est pas encore à jour (0, hauteur absolue). Sans ce test, là où le sol est
+		# sous l'altitude 0 (dès le 2e coup, souvent), la balle flottait au-dessus du sol pendant l'élan.
+		var bz: float = g.ball_z if (play.flight != null and moving and g._hold <= 0.0) else ground
 		bs = clampf(dist_cam / 25.0, 1.5, 12.0) if g.view3d else clampf(dist_cam / 25.0, 1.5, 40.0)
 		# Le creux affiché des bunkers : la balle au sol (ou qui y descend) s'y pose
 		var dip: float = self.ground.sand_dip(play.x, play.y) if self.ground != null else 0.0
@@ -514,13 +628,16 @@ func _process(delta: float) -> void:
 	ball.position = bp
 	ball_shadow.scale = Vector3.ONE * minf(bs, 1.5)
 	ball.visible = not holed or g.view3d
+	if _vif and not moving:
+		Flore.degager(bp) # l'herbe s'écarte de la balle
 	cup.visible = not g.view3d
 	if not g.view3d:
 		var px := get_viewport().get_visible_rect().size.y / maxf(camera.size, 0.01)
 		cup.scale = Vector3.ONE * maxf(1.0, 16.0 / (PuttSim.HOLE_R * px))
 	# Le drapeau : on le retire du trou quand on putte (il monte doucement et disparaît), il reste
 	# planté pour les approches et les chips, et il revient pour le trou suivant
-	var want_out := 1.0 if putting and g.view3d else 0.0
+	# (la caméra de putting est basse : à l'adresse, le drapeau reste planté pour qu'on voie le trou)
+	var want_out := 1.0 if putting and g.view3d and (g.is_rolling() or holed) else 0.0
 	_pin_out = move_toward(_pin_out, want_out, get_process_delta_time() * (1.2 if want_out > _pin_out else 3.0))
 	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
@@ -575,7 +692,7 @@ func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed:
 	var show: bool = g.view3d and not putting and not holed and flyover_t < 0.0 and play.putt == null
 	grass.visible = false
 	if show and not moving and course != null:
-		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height)
+		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height, course.surface_at)
 	if not show:
 		golfer.visible = false
 		return
@@ -633,7 +750,9 @@ func _update_trail(points: PackedVector3Array) -> void:
 		side = side.normalized() if side.length() > 0.05 * p.distance_to(cam) else Vector3(-dir.z, 0, dir.x).normalized()
 		var t := float(i) / float(n - 1)
 		var w := clampf(p.distance_to(cam) * 0.0055, 0.08, 1.8) * (0.55 + 0.45 * t)
-		var col := Color(1, 1, 1, (0.12 + 0.8 * t * t) * _trail_fade)
+		# Près de la caméra, la trace s'efface : sinon elle barre l'écran d'un gros trait (« V » au rebond)
+		var near := smoothstep(6.0, 22.0, p.distance_to(cam))
+		var col := Color(1, 1, 1, (0.12 + 0.8 * t * t) * _trail_fade * near)
 		trail_mesh.surface_set_color(col)
 		trail_mesh.surface_set_uv(Vector2(0, t))
 		trail_mesh.surface_add_vertex(p - side * w)
@@ -717,13 +836,18 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var ahead := lerpf(22.0, clampf(to_hole * 0.8, 6.0, 22.0), near)
 		# Avec le golfeur à côté de la balle, la caméra recule et monte un peu pour le voir en entier
 		var gk := 1.0 if golfer.visible else 0.0
-		var addr_back := lerpf(lerpf(ADDR_BACK, ADDR_BACK_GOLFER, gk), 3.6 + gk, near)
-		var addr_up := lerpf(lerpf(ADDR_UP, ADDR_UP_GOLFER, gk), 1.9, near)
+		# Style vif : caméra un peu plus haute et regard plongeant : en portrait, le ciel prenait la moitié de
+		# l'écran (vidéo du 19 déc.) ; l'allée et le green occupent maintenant le centre
+		var vk := 1.0 if _vif else 0.0
+		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 5.5, vk), gk), 3.6 + gk, near)
+		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 2.5, vk), gk), 1.9, near)
 		pos = ballp - d * addr_back + Vector3(0, addr_up, 0)
 		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
 		pos = rig.clear_address(ballp, pos)
 		var hole_y := course.height(course.hole_x, course.hole_y)
-		var look_y := lerpf(ballp.y - ADDR_DROP, lerpf(ballp.y, hole_y, 0.7) - 1.2, near)
+		# Drapeau plus bas que la balle (coup en descente) : on ne plonge pas le regard, sinon le golfeur
+		# remonte dans l'image et cache le drapeau
+		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 5.0, vk), lerpf(ballp.y, maxf(hole_y, ballp.y - 0.5), 0.7) - 1.2, near)
 		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
 		if golfer.visible:
 			# On se décale un peu vers le golfeur (il se tient plus loin de la balle avec le bois 1)
@@ -733,6 +857,10 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 			lat.y = 0.0
 			pos += lat * 0.2
 			look += lat * 0.2
+			# Coup court (chip, approche) : le golfeur est tout près de la balle et cachait le drapeau.
+			# La caméra s'écarte du côté opposé au golfeur et monte un peu : il passe sur le côté de l'image.
+			if near > 0.0 and lat.length() > 0.01:
+				pos += lat.normalized() * 0.6 * near
 		_swing_k = move_toward(_swing_k, 1.0 if swing_view else 0.0, delta / SWING_S)
 		if _swing_k > 0.0:
 			# Vue d'élan : plus loin et plus haut, on voit la balle, la visée et la zone d'arrivée.
@@ -792,9 +920,18 @@ func _putt_camera(g: Node, delta: float) -> void:
 	var a: float = g.shot_aim if rolling else g.aim
 	var dx := cos(a)
 	var dy := sin(a)
-	var cam_target := gp3(fx - dx * 1.6, fy - dy * 1.6, 0.75)
-	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.0, 6.0)
-	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead * 0.45, fy + dy * ahead * 0.45)
+	# À l'adresse : accroupi derrière la balle, l'œil bas dans l'axe balle-visée, le regard vers le
+	# trou : le green penche sous les yeux comme quand on lit un putt (la balle reste en bas de l'image)
+	var cam_target := gp3(fx - dx * 1.4, fy - dy * 1.4, 0.36) # œil plus bas (demande du 19 déc.) : on lit mieux la pente
+	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.5, 12.0)
+	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead, fy + dy * ahead, 0.02)
+	if not rolling and not holed:
+		# Œil bas : le regard plonge juste assez pour que la balle reste au-dessus des commandes du bas
+		# (PUTT_BALL_DEG sous le centre de l'image) ; le trou et la pente remontent dans l'image
+		var bp := gp3(fx, fy)
+		var dep := atan2(cam_target.y - bp.y, Vector2(bp.x - cam_target.x, bp.z - cam_target.z).length())
+		var pitch := dep - deg_to_rad(PUTT_BALL_DEG)
+		target = cam_target + (Vector3(dx, 0.0, dy) * cos(pitch) - Vector3(0.0, sin(pitch), 0.0)) * (ahead + 1.4)
 	var to_hole := Vector2(green.hole_x - g.ball_x, green.hole_y - g.ball_y)
 	if not rolling and not holed and g._drop < 0.0:
 		_cup_cam = false
@@ -807,7 +944,7 @@ func _putt_camera(g: Node, delta: float) -> void:
 		var v := Vector2(g.play.putt.vx, g.play.putt.vy)
 		if v.length() > 0.02:
 			_follow_dir = _follow_dir.lerp(v.normalized(), 1.0 - pow(0.9, delta * 60.0)).normalized()
-		cam_target = gp3(g.ball_x - _follow_dir.x * 2.2, g.ball_y - _follow_dir.y * 2.2, 1.3)
+		cam_target = gp3(g.ball_x - _follow_dir.x * 2.2, g.ball_y - _follow_dir.y * 2.2, 1.0)
 		target = gp3(g.ball_x + _follow_dir.x * 0.6, g.ball_y + _follow_dir.y * 0.6)
 	elif not rolling:
 		_follow_dir = Vector2(dx, dy)

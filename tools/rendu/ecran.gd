@@ -33,6 +33,12 @@ func _process(_delta: float) -> bool:
 	var s: String = scenes[idx]
 	if f == 0:
 		_setup(s)
+	if s == "verdict" and f == per - 8:
+		var n := Time.get_ticks_usec()
+		var m: PowerMeter = main.ui.meter
+		m.tap(n - 3_000_000)
+		m.tap(n - 3_000_000 + 1_400_000)
+		m.tap(n - 3_000_000 + 1_400_000 + m.down_us + 8_000)
 	if f == per - 20 and s == "jauge":
 		main.ui.meter.tap(Time.get_ticks_usec())
 	if f == per - 1:
@@ -43,7 +49,7 @@ func _process(_delta: float) -> bool:
 
 
 func _setup(s: String) -> void:
-	if main.has_method("_close_menu") and s != "menu" and s != "parcours":
+	if main.has_method("_close_menu") and s not in ["menu", "parcours", "accueil", "carriere", "reglages"]:
 		main._close_menu()
 	main.world.skip_flyover()
 	main.ui.meter.cancel()
@@ -52,6 +58,13 @@ func _setup(s: String) -> void:
 	match s:
 		"menu":
 			main.open_menu()
+		"accueil":
+			main.open_menu()
+			main.menu.open(false, "")
+		"carriere", "reglages":
+			main.open_menu()
+			main.menu.open(false, "")
+			main.menu.show_page(s)
 		"parcours":
 			main.open_menu()
 			main.menu.show_page("parcours")
@@ -60,9 +73,14 @@ func _setup(s: String) -> void:
 			main.world.skip_flyover()
 		"club":
 			main.ui.open_sheet("club") if main.ui.has_method("open_sheet") else (main.ui.club_popup.set("visible", true))
+		"effet2":
+			main._set_fx(2, -2)
+			main.ui.open_sheet("effet")
 		"effet":
 			main.ui.open_sheet("effet") if main.ui.has_method("open_sheet") else (main.ui.spin_popup.set("visible", true))
 		"jauge":
+			pass
+		"verdict":
 			pass
 		"trace":
 			main.ui.meter.cancel()
@@ -77,6 +95,14 @@ func _setup(s: String) -> void:
 			var L := sqrt(dx * dx + dy * dy)
 			main.play.x = c.hole_x + dx * 130.0 / L
 			main.play.y = c.hole_y + dy * 130.0 / L
+			main._prepare_next_shot()
+		"chip":
+			var c4: Course = main.play.course
+			var ex: float = c4.tee_x - c4.hole_x
+			var ey: float = c4.tee_y - c4.hole_y
+			var L4 := sqrt(ex * ex + ey * ey)
+			main.play.x = c4.hole_x + ex * 32.0 / L4
+			main.play.y = c4.hole_y + ey * 32.0 / L4
 			main._prepare_next_shot()
 		"green":
 			var c2: Course = main.play.course

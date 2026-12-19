@@ -12,8 +12,8 @@ void vertex() {
 
 void fragment() {
 	float from_top = depth * 0.5 - yl;
-	vec3 liner = vec3(0.95, 0.95, 0.92);
+	vec3 liner = vec3(0.74, 0.75, 0.70); // blanc cassé : un blanc pur faisait un « pot » en relief
 	vec3 dirt = mix(vec3(0.16, 0.12, 0.08), vec3(0.03, 0.03, 0.02), smoothstep(0.0, depth, from_top));
-	ALBEDO = from_top < 0.022 ? liner : dirt;
+	ALBEDO = from_top < 0.012 ? liner : dirt;
 	ROUGHNESS = 0.9;
 }
