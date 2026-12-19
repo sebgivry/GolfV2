@@ -18,6 +18,7 @@ signal putting_practice
 signal resume
 signal restart
 signal scorecard
+signal bench
 
 const TABS := [["accueil", "Jouer", "drapeau"], ["carriere", "Carrière", "carriere"], ["aide", "Aide", "aide"],
 	["reglages", "Réglages", "reglages"]]
@@ -679,11 +680,14 @@ func _build_options(holder: Control) -> void:
 	gfx.add_child(q)
 	MenuStyle.label(q, "Qualité 3D", 32, MenuStyle.INK, "demi")
 	_quality_buttons = _segmented(q, GameUI.QUALITY_NAMES, func(i: int): quality_chosen.emit(i))
-	var qd := MenuStyle.label(q, "Équilibrée : fluide partout. Haute : ombres des arbres en temps réel. Économie : si le jeu saccade.", 24, MenuStyle.DIM)
+	var qd := MenuStyle.label(q, "Équilibrée : bords lissés 2x. Haute : bords lissés 4x, plus lourd. Économie : si le jeu saccade.", 24, MenuStyle.DIM)
 	qd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_row_line(gfx)
 	b_grass = _toggle(gfx, "Herbe 3D", "Brins d'herbe dans le rough. Coupe-la si le jeu saccade.")
 	b_fps = _toggle(gfx, "Compteur FPS", "Images par seconde, en haut de l'écran.")
+	_row_line(gfx)
+	var bb := MenuStyle.big_button(gfx, "BANC D'ESSAI FPS", "Environ 1 minute, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)
+	bb.pressed.connect(func(): bench.emit())
 	var version := str(ProjectSettings.get_setting("application/config/version", ""))
 	var ver := MenuStyle.label(list, "GolfPro" + (" · version " + version if version != "" else ""), 24, MenuStyle.FAINT)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

@@ -189,10 +189,11 @@ func _short(f: FlightSim, ball_pos: Vector3, d: Vector3, ground: Callable, delta
 	var flat := Vector3(ball_pos.x - _addr.x, 0.0, ball_pos.z - _addr.z)
 	var dist := flat.length()
 	var dir := flat / dist if dist > 0.5 else d
-	var pos := _addr + Vector3(0, 0.8, 0)
+	# Un peu surélevée : on voit la balle se poser et rouler sur le green
+	var pos := _addr + Vector3(0, 2.0, 0)
 	if dist > 9.0:
 		pos = Vector3(ball_pos.x, 0.0, ball_pos.z) - dir * 9.0
-		pos.y = maxf(_addr.y + 0.8, ground.call(pos.x, pos.z) + 2.2)
+		pos.y = maxf(_addr.y + 2.0, ground.call(pos.x, pos.z) + 3.2)
 	var look := ball_pos + Vector3(0, 0.3, 0)
 	# Balle haute (petit coup lobé) : on regarde entre la balle et son point de chute, pas le ciel
 	if f.phase == FlightSim.Phase.AIR:

@@ -157,7 +157,10 @@ func is_rolling() -> bool:
 
 ## Vrai quand on montre la vue de putting.
 func putting_view() -> bool:
-	return mode == "putting" or (play.on_green_area() and not chip and _green_timer < 0.0)
+	# Un coup d'approche qui roule encore sur le green reste filmé d'en haut : la vue de putting vient après
+	# l'arrêt (vidéo du 19 déc. : la caméra tombait au ras du sol pendant le roulé)
+	var approach_rolling := play.flight != null and play.putt == null and play.is_moving()
+	return mode == "putting" or (play.on_green_area() and not chip and _green_timer < 0.0 and not approach_rolling)
 
 
 ## Le prochain coup est-il un coup complet (bâton, tracé) ? Sinon, un putt.
@@ -463,7 +466,8 @@ func _launch(up_us: int, down_us: int, line: PackedInt32Array, trace: PackedInt3
 		# 3e touche = angle de la face par rapport à ta visée (la cible); le tracé = le path
 		var face := rad_to_deg(shot.face_error())
 		var sw := HolePlay.swing_for(shot)
-		ui.pow_label.text = "%d %% · %s · face %s" % [roundi(shot.level() * 100.0), timing, _face_name(face)]
+		# La force et la distance qu'elle vise (sans vent ni pente) : la jauge est calibrée sur la portée
+		ui.pow_label.text = "%d %% = %s · %s · face %s" % [roundi(shot.level() * 100.0), Fmt.yards(_preview_carry() * shot.level()), timing, _face_name(face)]
 		if not shot.line.is_empty():
 			ui.pow_label.text += " · tracé : %s" % SwingTrace.grade_name(sw.quality).to_lower()
 		# L'analyse du coup attend que la balle soit arrêtée : elle ne doit pas cacher l'action
@@ -996,7 +1000,7 @@ func aim_carry() -> float:
 
 
 ## Force conseillée (0 à 1) pour arriver au drapeau, en tenant compte du dénivelé (distance jouée).
-## La portée suit presque linéairement la jauge (vitesse ∝ niveau^0,625, distance ∝ vitesse^1,6).
+## La portée suit exactement la jauge (calibrée bâton par bâton : FlightSim.effort).
 func suggested_power() -> float:
 	var full := _preview_carry()
 	return clampf(play.plays_like() / maxf(full, 1.0), 0.0, 1.0) if full > 0.0 else 1.0
@@ -1258,6 +1262,12 @@ func _make_menu() -> void:
 		ui.fps_label.visible = show_fps
 		menu.set_fps_label(show_fps)
 		_save_settings())
+	menu.bench.connect(func():
+		sound.play("click")
+		_close_menu()
+		var b := Bench.new()
+		b.main = self
+		add_child(b))
 	menu.set_quality_label(ui.render_quality)
 	menu.quality_chosen.connect(func(q: int):
 		sound.play("click")

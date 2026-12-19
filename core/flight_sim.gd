@@ -102,11 +102,56 @@ static func contact(swing: Dictionary) -> float:
 	return 1.0 - 0.12 * strike * strike - kv * strike_v * strike_v - 0.35 * pow(bad, 1.5)
 
 
+## Calibration de la jauge : X % de la jauge = X % de la portée du bâton (vidéo du 19 déc. : 67 % au
+## cocheur de sable portait à 75 %, la vitesse ne fait pas la distance). Pour chaque bâton, type de coup et
+## niveau, on calcule une fois, avec la vraie physique, la portée selon l'effort ; puis on inverse.
+## L'effort remplace le niveau dans la vitesse et l'effet. Le moment de frappe, le contact, le lie, le
+## vent et la pente gardent leurs effets, après.
+static var _calibrating := false
+static var _tables := {}
+const CAL_N := 24
+
+
+static func effort(shot: Shot) -> float:
+	var lv := shot.level()
+	if lv >= 0.999 or lv <= 0.0:
+		return lv
+	var key := "%d/%d/%d/%d/%d" % [shot.club, shot.style, shot.spin_ctl, shot.side_ctl, shot.difficulty]
+	if not _tables.has(key):
+		_tables[key] = _table(shot)
+	var t: PackedFloat32Array = _tables[key]
+	var want := lv * t[CAL_N]
+	for i in range(1, CAL_N + 1):
+		if t[i] >= want:
+			var e0 := float(i - 1) / CAL_N
+			var k := (want - t[i - 1]) / maxf(t[i] - t[i - 1], 1e-4)
+			return clampf(e0 + k / CAL_N, 0.0, 1.0)
+	return 1.0
+
+
+## Portée (m) pour un effort de 0, 1/N, ..., 1 : coup parfait, sol plat, sans vent.
+static func _table(shot: Shot) -> PackedFloat32Array:
+	var t := PackedFloat32Array([0.0])
+	_calibrating = true
+	for i in range(1, CAL_N + 1):
+		var e := float(i) / CAL_N
+		var s := Shot.make_full(PI / 2.0, shot.club, mini(roundi(e * Shot.UP_US), Shot.UP_US - 1), 0, false, shot.style, shot.spin_ctl, shot.side_ctl)
+		s.difficulty = shot.difficulty
+		s.down_us = s.down_time_us()
+		var f := FlightSim.new(Course.flat(), 0.0, 0.0)
+		f.start(s, Golfer.new())
+		while f.phase == FlightSim.Phase.AIR:
+			f.step()
+		t.append(maxf(f.carry, t[i - 1]))
+	_calibrating = false
+	return t
+
+
 func start(shot: Shot, golfer: Golfer, p_swing := {}) -> void:
 	if not p_swing.is_empty():
 		swing = p_swing
 	var c: Dictionary = Clubs.LIST[shot.club]
-	var lv := shot.level()
+	var lv := shot.level() if _calibrating else effort(shot)
 	var l: Array = LIE[lie]
 	var lie_speed: float = l[0]
 	if lie == Course.Surface.SAND and Clubs.is_wedge(shot.club):
