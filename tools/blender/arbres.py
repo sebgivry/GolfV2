@@ -192,6 +192,9 @@ FORMES = {'ovale': [(0.0, 0.0), (0.20, 0.82), (0.52, 1.0), (1.0, 0.0)],
           'chene': [(0.0, 0.0), (0.22, 0.62), (0.34, 0.42), (0.52, 1.05), (0.66, 0.60), (0.80, 0.78), (1.0, 0.0)],
           'rameau': [(0.0, 0.0), (0.22, 0.95), (0.29, 0.45), (0.50, 0.90), (0.57, 0.38), (0.78, 0.60), (1.0, 0.0)],
           'erable': [(0.0, 0.0), (0.08, 1.05), (0.30, 0.50), (0.55, 1.45), (0.66, 0.50), (1.0, 0.0)]}
+# Feuilles découpées (érable, chêne, rameaux de sapin) de près : 2 à 7 fois plus de triangles pour un gain peu
+# visible sur téléphone (essai du 19 déc.). Désactivé : losanges simples, l'écorce et les branches restent.
+DECOUPE = False
 PLI = 0.42  # le long : la plus grande largeur du losange simplifié
 
 
@@ -350,7 +353,7 @@ def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=(16, 12)
                 la = 0.30 if loin else 0.215  # demi-largeur : feuille effilée, pas un losange
                 # deux côtés : cull_disabled dans le shader ; la découpe fine (érable, chêne) sur les grandes seulement
                 feuille(ma, p0, av_, co, d, lo, la, no, col, cb, (q, no_feuille) if grande else None, image(d),
-                        None if niv else (forme if grande or forme == 'ronde' else 'ovale'))
+                        None if niv or not DECOUPE else (forme if grande or forme == 'ronde' else 'ovale'))
 
 
 def sapin(ma, h, r, base, etages, pointes, graine, bas, haut, niv=0):
@@ -402,7 +405,7 @@ def sapin(ma, h, r, base, etages, pointes, graine, bas, haut, niv=0):
         # Rameaux : des palmes étroites couchées sur la jupe, pointes claires (pousses de l'année)
         rnd2 = random.Random(graine * 1000 + e)
         for i in range(0, 2 * n, 2):
-            for j in range(4 if niv == 0 else 1):
+            for j in range(4 if niv == 0 and DECOUPE else 1):
                 s = (0.86, 0.62, 0.74, 0.42)[j] + rnd2.uniform(-0.05, 0.05)
                 a = tour + math.pi * (i + (0, 0.5, -0.5, 0.3)[j] + rnd2.uniform(-.2, .2)) / n
                 d = Vector((math.cos(a), math.sin(a), 0))
@@ -415,7 +418,7 @@ def sapin(ma, h, r, base, etages, pointes, graine, bas, haut, niv=0):
                 cb = coul(0.45, 0.8)
                 col = (*(min(1.0, v * rnd2.uniform(0.95, 1.25)) for v in coul(0.48 + 0.42 * rnd2.random(), 1)[:3]), 0.90)
                 feuille(ma, p, av, co, no, re * rnd2.uniform(0.26, 0.40) + 0.18, 0.21, no, col, cb, ('s', e, i) if j == 0 else None,
-                        (tu * i / (2 * n), s * re / TUILE), None if niv else 'rameau', 1.0 / TUILE)
+                        (tu * i / (2 * n), s * re / TUILE), None if niv or not DECOUPE else 'rameau', 1.0 / TUILE)
 
 
 def viser(ma, sv):

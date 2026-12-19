@@ -63,7 +63,7 @@ const AUTO_TOP_GRACE_US := 300_000
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(0, 176 if slim else 186)
+	custom_minimum_size = Vector2(0, 200 if slim else 186)
 	_panel = MenuStyle.panel_box(0, 0.9)
 	_box.bg_color = Color(0.03, 0.07, 0.16, 0.66) if slim else BG
 	_box.border_color = Color(1, 1, 1, 0.22)

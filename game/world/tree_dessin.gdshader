@@ -37,9 +37,13 @@ void vertex() {
 	} else {
 		// Glissement vers le maillage suivant, sur le dernier quart de la distance
 		float m = smoothstep(lod1 * 0.76, lod1 * 0.985, dist);
-		VERTEX += CUSTOM0.xyz * m;
-		NORMAL = mix(NORMAL, CUSTOM1.xyz, m);
-		COLOR = mix(COLOR, vec4(CUSTOM2.rgb, CUSTOM0.w), m);
+		// Petites feuilles détachées : elles rentrent dans le bouquet entre 20 et 40 m. Plus loin, elles ne font
+		// qu'un ou deux pixels à l'écran et clignotaient au téléphone (vues en survol : « des feuilles qui
+		// apparaissent et disparaissent »). Leur cible (CUSTOM0) est déjà le cœur du bouquet.
+		float mv = max(m, step(1.5, UV.x) * smoothstep(20.0, 40.0, dist));
+		VERTEX += CUSTOM0.xyz * mv;
+		NORMAL = mix(NORMAL, CUSTOM1.xyz, mv);
+		COLOR = mix(COLOR, vec4(CUSTOM2.rgb, CUSTOM0.w), mv);
 		// Caméra dans la couronne : le feuillage se replie au lieu de remplir l'écran
 		vec3 rw = crown_r * vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 		float k = smoothstep(0.95, 1.25, length((CAMERA_POSITION_WORLD - cc) / rw));

@@ -150,7 +150,19 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 			if not inside_tree(pos):
 				break
 	fov = lerpf(fov, want_fov, 1.0 - exp(-3.0 * delta))
-	return [pos, look]
+	return [pos, _cap_pitch(pos, look, 14.0 if state == Shot.LAUNCH else 3.0)]
+
+
+## Le regard ne monte jamais plus de max_deg au-dessus de l'horizontale : vu sur téléphone, la caméra
+## suivait une balle haute et l'écran n'était plus que du ciel. La balle peut sortir un instant par le haut,
+## la trace et le sol restent à l'image.
+static func _cap_pitch(pos: Vector3, look: Vector3, max_deg: float) -> Vector3:
+	var to := look - pos
+	var flat := Vector2(to.x, to.z).length()
+	var up := tan(deg_to_rad(max_deg)) * maxf(flat, 1.0)
+	if to.y > up:
+		look.y = pos.y + up
+	return look
 
 
 ## Chip et petite approche (comme les jeux de golf à la télé) : la caméra reste derrière le joueur, monte un
@@ -169,13 +181,16 @@ func _short(f: FlightSim, ball_pos: Vector3, d: Vector3, ground: Callable, delta
 		pos = Vector3(ball_pos.x, 0.0, ball_pos.z) - dir * 9.0
 		pos.y = maxf(_addr.y + 0.8, ground.call(pos.x, pos.z) + 2.2)
 	var look := ball_pos + Vector3(0, 0.3, 0)
+	# Balle haute (petit coup lobé) : on regarde entre la balle et son point de chute, pas le ciel
+	if f.phase == FlightSim.Phase.AIR:
+		look = look.lerp(_predict_land(f, ground), 0.45)
 	# Près du trou, on cadre la balle ET la coupe
 	var to_hole := Vector2(hole.x - ball_pos.x, hole.z - ball_pos.z).length()
 	if f.phase != FlightSim.Phase.AIR and to_hole < 6.0:
 		look = look.lerp(hole, 0.4 * (1.0 - to_hole / 6.0))
 	pos.y = maxf(pos.y, ground.call(pos.x, pos.z) + 1.4)
 	fov = lerpf(fov, 46.0, 1.0 - exp(-3.0 * delta))
-	return [pos, look]
+	return [pos, _cap_pitch(pos, look, 12.0)]
 
 
 func _landing_pos(d: Vector3, right: Vector3, side: float) -> Vector3:

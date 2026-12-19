@@ -43,6 +43,7 @@ var hole_sub: Label
 var dist_big: Label
 var dist_sub: Label
 var wind_dial: WindDial
+var minimap: MiniMap ## carte du trou, en haut à gauche (coups complets, vue 3D)
 var green_speed: Label ## au putting : vitesse du green à la place du vent
 var b_view: Button
 var b_style: Button
@@ -244,6 +245,11 @@ func _build_top(col: VBoxContainer) -> void:
 	legend = HBoxContainer.new()
 	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(legend)
+	minimap = MiniMap.new()
+	minimap.custom_minimum_size = Vector2(190, 330)
+	minimap.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	minimap.visible = false
+	left.add_child(minimap)
 	# À droite : le vent (ou la vitesse du green au putting)
 	var wv := VBoxContainer.new()
 	wv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -397,38 +403,51 @@ func _build_bottom(col: VBoxContainer) -> void:
 	coach_step.add_theme_stylebox_override("normal", dot)
 	coach_text = _label(ch, "", 25, INK)
 	coach_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	# Le lie (sol sous la balle), sa pénalité, la pente; la visée à droite
-	var lrow0 := HBoxContainer.new()
-	lrow0.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	box.add_child(lrow0)
-	lie_badge = PanelContainer.new()
-	lie_badge.theme_type_variation = "LieBadge"
-	lie_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lie_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lie_badge.visible = false
-	lrow0.add_child(lie_badge)
-	var lb := VBoxContainer.new()
-	lb.add_theme_constant_override("separation", 0)
-	lie_badge.add_child(lb)
-	var lrow := HBoxContainer.new()
-	lrow.add_theme_constant_override("separation", 10)
-	lb.add_child(lrow)
-	lie_dot = _label(lrow, "●", 30, GOOD)
-	lie_name = _label(lrow, "", 29, INK)
-	lie_effect = _label(lrow, "", 25, GOOD)
-	lie_effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lie_effect.clip_text = true
-	lie_slope = _label(lb, "", 22, DIM)
-	aim_label = _small(box, "")
-	aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# La barre de réglage : bâton (le plus grand), type de coup, effet
+	# La barre de réglage, d'un seul bloc (vidéo du 19 déc. : moins de lignes en bas, plus de terrain à l'écran) :
+	# en haut, le lie (sol sous la balle), sa pénalité, la pente et la visée ; dessous, bâton, type de coup, effet
 	setup_bar = PanelContainer.new()
 	setup_bar.theme_type_variation = "SetupBar"
 	setup_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	box.add_child(setup_bar)
+	var sv0 := VBoxContainer.new()
+	sv0.add_theme_constant_override("separation", 2)
+	sv0.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	setup_bar.add_child(sv0)
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 0)
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var im := MarginContainer.new()
+	im.add_theme_constant_override("margin_left", 14)
+	im.add_theme_constant_override("margin_right", 14)
+	im.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	im.add_child(info)
+	sv0.add_child(im)
+	lie_badge = PanelContainer.new()
+	lie_badge.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	lie_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lie_badge.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lie_badge.visible = false
+	info.add_child(lie_badge)
+	var lrow := HBoxContainer.new()
+	lrow.add_theme_constant_override("separation", 10)
+	lie_badge.add_child(lrow)
+	lie_dot = _label(lrow, "●", 26, GOOD)
+	lie_name = _label(lrow, "", 27, INK)
+	lie_effect = _label(lrow, "", 23, GOOD)
+	lie_effect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lie_effect.clip_text = true
+	var row2 := HBoxContainer.new()
+	row2.add_theme_constant_override("separation", 12)
+	row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.add_child(row2)
+	lie_slope = _label(row2, "", 21, DIM)
+	lie_slope.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lie_slope.clip_text = true
+	aim_label = _label(row2, "", 21, DIM)
+	aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var sb := HBoxContainer.new()
 	sb.add_theme_constant_override("separation", 8)
-	setup_bar.add_child(sb)
+	sv0.add_child(sb)
 	club_row = HBoxContainer.new()
 	club_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	club_row.add_theme_constant_override("separation", 2)
@@ -558,11 +577,11 @@ func _build_bottom(col: VBoxContainer) -> void:
 	aimbox.add_child(arow)
 	b_left = _button(arow, "◀", false)
 	b_left.theme_type_variation = "RoundButton"
-	b_left.custom_minimum_size = Vector2(108, 108)
+	b_left.custom_minimum_size = Vector2(122, 122)
 	b_left.add_theme_font_size_override("font_size", 34)
 	b_right = _button(arow, "▶", false)
 	b_right.theme_type_variation = "RoundButton"
-	b_right.custom_minimum_size = Vector2(108, 108)
+	b_right.custom_minimum_size = Vector2(122, 122)
 	b_right.add_theme_font_size_override("font_size", 34)
 	var al := _small(aimbox, "Viser")
 	al.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -571,7 +590,7 @@ func _build_bottom(col: VBoxContainer) -> void:
 	tap_pad.text = "FRAPPER"
 	tap_pad.size_flags_horizontal = Control.SIZE_EXPAND | Control.SIZE_SHRINK_END
 	tap_pad.focus_mode = Control.FOCUS_NONE
-	tap_pad.custom_minimum_size = Vector2(250, 250)
+	tap_pad.custom_minimum_size = Vector2(288, 288)
 	tap_pad.add_theme_font_size_override("font_size", 38)
 	tap_pad.action_mode = BaseButton.ACTION_MODE_BUTTON_PRESS
 	tap_pad.theme_type_variation = "TapPad"
@@ -1241,7 +1260,7 @@ func set_lie(surface: int, ratio: float, slope: String, touchy: bool) -> void:
 	if touchy and not is_nan(ratio):
 		lie_effect.text += " · frappe délicate"
 	lie_slope.text = slope
-	lie_slope.visible = slope != ""
+	lie_slope.visible = true # garde la visée à droite
 
 
 ## Écran de chargement (nouveau parcours, trou suivant) : par-dessus tout, il bloque les touchers.

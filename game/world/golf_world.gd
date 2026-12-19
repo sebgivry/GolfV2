@@ -21,6 +21,7 @@ const SWING_UP := 4.2 ## hauteur au-dessus de la balle (m)
 const SWING_TILT := 6.0 ## la balle est à ce nombre de degrés sous le centre de l'image
 const SWING_S := 0.35 ## durée du passage à la vue d'élan (s)
 const CUP_CAM_DIST := 1.0
+const PUTT_BALL_DEG := 4.0 ## putting, à l'adresse : la balle est à ce nombre de degrés sous le centre de l'image
 
 var game: Node
 var course: Course
@@ -355,6 +356,10 @@ func _finish_prefetch() -> void:
 ## Le sol préparé pour ce trou (attend la fin du calcul s'il tourne encore), sinon calculé tout de suite.
 func _take_prefetch(c: Course) -> Terrain:
 	var key := _course_key(c)
+	# Le même trou recommencé (menu de pause) : le sol déjà calculé resservira tel quel
+	if ground != null and ground.course != null and ground.course.map != null and _course_key(ground.course) == key \
+			and ground.course.green_origin_x() == c.green_origin_x() and ground.course.green_origin_y() == c.green_origin_y():
+		return ground
 	if key == _pf_key:
 		_finish_prefetch()
 		var t := _pf_result
@@ -831,17 +836,18 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var ahead := lerpf(22.0, clampf(to_hole * 0.8, 6.0, 22.0), near)
 		# Avec le golfeur à côté de la balle, la caméra recule et monte un peu pour le voir en entier
 		var gk := 1.0 if golfer.visible else 0.0
-		# Style vif : caméra plus proche et plus basse, regard plus à l'horizontale (le golfeur domine l'image)
+		# Style vif : caméra un peu plus haute et regard plongeant : en portrait, le ciel prenait la moitié de
+		# l'écran (vidéo du 19 déc.) ; l'allée et le green occupent maintenant le centre
 		var vk := 1.0 if _vif else 0.0
-		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 4.5, vk), gk), 3.6 + gk, near)
-		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 1.5, vk), gk), 1.9, near)
+		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 5.5, vk), gk), 3.6 + gk, near)
+		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 2.5, vk), gk), 1.9, near)
 		pos = ballp - d * addr_back + Vector3(0, addr_up, 0)
 		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
 		pos = rig.clear_address(ballp, pos)
 		var hole_y := course.height(course.hole_x, course.hole_y)
 		# Drapeau plus bas que la balle (coup en descente) : on ne plonge pas le regard, sinon le golfeur
 		# remonte dans l'image et cache le drapeau
-		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 2.7, vk), lerpf(ballp.y, maxf(hole_y, ballp.y - 0.5), 0.7) - 1.2, near)
+		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 5.0, vk), lerpf(ballp.y, maxf(hole_y, ballp.y - 0.5), 0.7) - 1.2, near)
 		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
 		if golfer.visible:
 			# On se décale un peu vers le golfeur (il se tient plus loin de la balle avec le bois 1)
@@ -916,9 +922,16 @@ func _putt_camera(g: Node, delta: float) -> void:
 	var dy := sin(a)
 	# À l'adresse : accroupi derrière la balle, l'œil bas dans l'axe balle-visée, le regard vers le
 	# trou : le green penche sous les yeux comme quand on lit un putt (la balle reste en bas de l'image)
-	var cam_target := gp3(fx - dx * 1.5, fy - dy * 1.5, 0.5)
+	var cam_target := gp3(fx - dx * 1.4, fy - dy * 1.4, 0.36) # œil plus bas (demande du 19 déc.) : on lit mieux la pente
 	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.5, 12.0)
 	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead, fy + dy * ahead, 0.02)
+	if not rolling and not holed:
+		# Œil bas : le regard plonge juste assez pour que la balle reste au-dessus des commandes du bas
+		# (PUTT_BALL_DEG sous le centre de l'image) ; le trou et la pente remontent dans l'image
+		var bp := gp3(fx, fy)
+		var dep := atan2(cam_target.y - bp.y, Vector2(bp.x - cam_target.x, bp.z - cam_target.z).length())
+		var pitch := dep - deg_to_rad(PUTT_BALL_DEG)
+		target = cam_target + (Vector3(dx, 0.0, dy) * cos(pitch) - Vector3(0.0, sin(pitch), 0.0)) * (ahead + 1.4)
 	var to_hole := Vector2(green.hole_x - g.ball_x, green.hole_y - g.ball_y)
 	if not rolling and not holed and g._drop < 0.0:
 		_cup_cam = false
@@ -931,7 +944,7 @@ func _putt_camera(g: Node, delta: float) -> void:
 		var v := Vector2(g.play.putt.vx, g.play.putt.vy)
 		if v.length() > 0.02:
 			_follow_dir = _follow_dir.lerp(v.normalized(), 1.0 - pow(0.9, delta * 60.0)).normalized()
-		cam_target = gp3(g.ball_x - _follow_dir.x * 2.2, g.ball_y - _follow_dir.y * 2.2, 1.3)
+		cam_target = gp3(g.ball_x - _follow_dir.x * 2.2, g.ball_y - _follow_dir.y * 2.2, 1.0)
 		target = gp3(g.ball_x + _follow_dir.x * 0.6, g.ball_y + _follow_dir.y * 0.6)
 	elif not rolling:
 		_follow_dir = Vector2(dx, dy)
