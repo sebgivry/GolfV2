@@ -22,7 +22,8 @@ MARQUE = 'tools/blender/abords.py'
 def buttes(n, lx, ly):
     """Hauteur ajoutée (m) aux points (lx, ly)."""
     z = np.zeros_like(lx, dtype=float)
-    for x, y, rx, ry, h in BUTTES.get(n, []):
+    # Trous sans liste : buttes du trou 1 (impair) ou 2 (pair), mêmes places par rapport au départ
+    for x, y, rx, ry, h in BUTTES.get(n, BUTTES[2 - n % 2]):
         r2 = ((lx - x) / rx) ** 2 + ((ly - y) / ry) ** 2
         z = np.maximum(z, h * np.clip(1.0 - r2, 0.0, 1.0) ** 2)
     return z

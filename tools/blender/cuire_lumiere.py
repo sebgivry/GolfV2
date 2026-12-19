@@ -184,10 +184,12 @@ def main():
         img.pixels.foreach_get(a)
         return a.reshape(ny, nx, 4)[..., 0]
     fond.inputs['Strength'].default_value = 0.0
-    s = cuire('soleil', 'SHADOW', 64)
+    # ECHANTILLONS (facteur, 1 par défaut) : 0,25 pour cuire une série de trous sur un ordinateur sans carte graphique
+    f_ech = float(os.environ.get('ECHANTILLONS', '1'))
+    s = cuire('soleil', 'SHADOW', max(8, int(64 * f_ech)))
     fond.inputs['Strength'].default_value = 1.0
     sol.hide_render = True
-    k = cuire('ciel', 'DIFFUSE', 256, pass_filter={'DIRECT'}) / 0.8
+    k = cuire('ciel', 'DIFFUSE', max(16, int(256 * f_ech)), pass_filter={'DIRECT'}) / 0.8
     s, k = flou(s, 0.8), flou(k, 1.6)
     print('soleil moyen %.2f, ciel moyen %.2f' % (s.mean(), k.mean()))
     out = bpy.data.images.new('lumiere', nx, ny, alpha=False)
