@@ -295,9 +295,12 @@ def tri_mesh(name, v, uv=None, uv_name='uv'):
 def trees_mesh(info):
     """Les arbres du trou : les mêmes modèles 3D que le jeu (assets/arbres/modeles.json, game/world/
     tree_models.gd), placés comme game/world/forest.gd, feuilles découpées par leur image ; arbustes en boules.
-    Trou au style « dessin » (info['dessin']) : arbres et arbustes stylisés (assets/arbres_stylises/)."""
-    toon = info.get('dessin', False)
-    dossier = 'arbres_stylises' if toon else 'arbres'
+    Trou au style « dessin » (info['dessin']) : arbres et arbustes sculptés (arbres.py, cuire_lumiere.py)."""
+    if info.get('dessin', False):
+        import cuire_lumiere
+        cuire_lumiere.poser_arbres(commun.RACINE, info)
+        return
+    dossier = 'arbres'
     with open(os.path.join(commun.RACINE, 'assets', dossier, 'modeles.json')) as f:
         variants = json.load(f)['variants']
     bark = plain_material('Ecorce', (0.2, 0.15, 0.1, 1))
@@ -326,7 +329,7 @@ def trees_mesh(info):
     # Arbustes : boules
     sv, sf = icosphere(2)
     vs, fs, nc = [], [], 0
-    for b in ([] if toon else info['arbustes']):
+    for b in info['arbustes']:
         x, y, z, hh = b
         vs.append(sv * np.array([hh * 0.6, hh * 0.6, hh * 0.45], np.float32) + np.array([x, y, z + hh * 0.4], np.float32))
         fs.append(sf + nc)

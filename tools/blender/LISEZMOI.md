@@ -27,10 +27,20 @@ Les textures Poly Haven sont téléchargées au premier lancement dans `tools/bl
 
 ## Style « dessin » (trous 2 et 3)
 
-Avec l'argument `dessin`, `hauteurs.gd` place les arbres stylisés et `cuire_trou.py` écrit
+Avec l'argument `dessin`, `hauteurs.gd` place les arbres sculptés et `cuire_trou.py` écrit
 `"style": "vif"` dans `cuisson.json`. Le jeu passe alors ce trou en allure « dessin » : gazon propre aux couleurs
-franches, ombres claires et bleutées, halo et lumière chaude (`game/world/golf_world.gd`, `_set_style`), et arbres
-stylisés à la place des modèles photo (`game/world/forest.gd`, `tree_toon.gdshader`).
+franches, ombres claires et bleutées, halo et lumière chaude (`game/world/golf_world.gd`, `_set_style`), arbres
+sculptés à la place des modèles photo, berges garnies et eau calme.
 
-Les arbres stylisés sont les modèles Quaternius (CC0) de `assets/arbres_stylises/` (voir son SOURCES.md),
-allégés par `tools/arbres/make_trees.py` comme les arbres photo.
+Tout est modelé par des scripts, sans ressource externe, peint par sommet, sans transparence. Avec Blender
+installé (toujours en arrière-plan : `--background --factory-startup`, variable `PROJET` = dossier du projet) :
+
+| Script | Produit | Utilisé par |
+|---|---|---|
+| `arbres.py` | `objets/arbres.glb` (8 modèles, 3 niveaux de détail), `objets/feuilles.png` (grain) | `forest.gd`, `tree_dessin*.gdshader` |
+| `berges.py` | `objets/berges.glb` (roseaux, pierres, herbes, nénuphars) | `bank_props.gd` |
+| `objets_depart.py` | `objets/depart_02.glb` | `tee_props.gd` |
+| `abords.py` (`TROU`) | buttes du départ et le long de l'allée, dans le relief partagé avec la physique | `data/longchamp/` |
+| `cuire_lumiere.py` (`PREFIXE`) | `lumiere.png` seulement, en quelques secondes sur carte graphique | `terrain.gdshader` |
+
+Après un changement d'arbres ou de relief : `hauteurs.gd … dessin`, puis `cuire_lumiere.py`, puis `--import`.

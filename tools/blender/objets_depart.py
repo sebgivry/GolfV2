@@ -400,9 +400,10 @@ def cadrer():
                 r3.view_rotation = (Vector((2, 14, 8))).to_track_quat('Z', 'Y')
 
 
-scene, coll_objets = faire()
-exporter(scene, coll_objets)
-cadrer()
-BLEND = globals().get('BLEND') or os.environ.get('BLEND')
-if BLEND:
-    bpy.ops.wm.save_as_mainfile(filepath=BLEND)
+if __name__ == '__main__':
+    scene, coll_objets = faire()
+    exporter(scene, coll_objets)
+    cadrer()
+    BLEND = globals().get('BLEND') or os.environ.get('BLEND')
+    if BLEND:
+        bpy.ops.wm.save_as_mainfile(filepath=BLEND)

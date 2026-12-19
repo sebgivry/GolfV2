@@ -8,6 +8,7 @@ extends RefCounted
 ## de l'écran n'est pas dessinée).
 
 const ZONE := 100.0
+const TOON_ZONE := 50.0 ## zones des arbres proches du style dessin
 ## Atlas des bouquets d'arbustes (assets/arbres/feuillage.png) : une rangée par feuillage, 4 variantes
 const ROW_OAK := 1
 const ROW_ASPEN := 3
@@ -17,7 +18,7 @@ var _clumps := {} ## zone (Vector2i) -> Array de [pos, taille, teinte (Color), d
 var _near := {} ## Vector3i(zone x, zone y, modèle) -> Array de [Transform3D, teinte (Color)]
 var _far := {} ## zone -> Array de [pied, échelle x, échelle y, rotation, modèle, hauteur du centre, teinte]
 var _sparse := false ## arbres du décor lointain
-var _toon := false ## arbres stylisés (allure « dessin ») : modèles Quaternius, assets/arbres_stylises/
+var _toon := false ## arbres du style dessin : volumes pleins modelés dans Blender (tools/blender/arbres.py)
 
 ## Teintes du feuillage des arbres stylisés (leurs images sont déjà peintes) : des verts un peu
 ## plus profonds ou plus clairs, pour que deux arbres voisins ne soient pas identiques.
@@ -52,8 +53,10 @@ static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Materia
 			parent.add_child(f._leaves_node(f._clumps[zone], shrub_mat))
 	for key in f._near:
 		parent.add_child(f._near_node(key.z, f._near[key]))
+		if toon and TreeModels.get_model(key.z, true).mid != null:
+			parent.add_child(f._near_node(key.z, f._near[key], true))
 	for zone in f._far:
-		parent.add_child(f._far_node(f._far[zone]))
+		parent.add_child(f._far_mesh(f._far[zone]) if toon else f._far_node(f._far[zone]))
 
 
 static func _zone(p: Vector3) -> Vector2i:
@@ -114,12 +117,16 @@ func _place(mi: int, foot: Vector3, h: float, r: float, rnd: float) -> void:
 	var key := Vector3i(z.x, z.y, mi)
 	if _toon:
 		tint = _toon_tint(mi, rnd)
+		key = Vector3i(floori(foot.x / TOON_ZONE), floori(foot.z / TOON_ZONE), mi)
 	if not _near.has(key):
 		_near[key] = []
 	_near[key].append([Transform3D(b, p), tint])
 	if not _far.has(z):
 		_far[z] = []
 	var fk := (tint.r + tint.g + tint.b) / 3.0
+	if _toon:
+		_far[z].append([tr, mi, fk])
+		return
 	_far[z].append([p, md.frame * sxz, md.frame * sy, yaw, mi, md.crown_c.y * sy, fk])
 
 
@@ -130,12 +137,12 @@ static func _toon_tint(mi: int, rnd: float) -> Color:
 	return c * (0.94 + 0.12 * fmod(rnd * 5.3, 1.0))
 
 
-func _near_node(model: int, list: Array) -> MultiMeshInstance3D:
+func _near_node(model: int, list: Array, mid := false) -> MultiMeshInstance3D:
 	var md: TreeModels.Model = TreeModels.get_model(model, _toon)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	mm.mesh = md.mesh
+	mm.mesh = md.mid if mid else md.mesh
 	mm.instance_count = list.size()
 	var box := AABB((list[0][0] as Transform3D).origin, Vector3.ZERO)
 	for i in list.size():
@@ -148,7 +155,7 @@ func _near_node(model: int, list: Array) -> MultiMeshInstance3D:
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Une zone entière plus loin que le fondu : rien à dessiner
-	mi.visibility_range_end = TreeModels.lod1(_toon) + ZONE * 0.75
+	mi.visibility_range_end = (md.lod1 if mid else md.lod0) + TOON_ZONE * 0.75 if _toon else TreeModels.LOD1 + ZONE * 0.75
 	return mi
 
 
@@ -172,7 +179,7 @@ func _far_node(list: Array) -> MultiMeshInstance3D:
 	mm.custom_aabb = box.grow(15.0)
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
-	mi.material_override = TreeModels.far_material(_toon)
+	mi.material_override = TreeModels.far_material()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
@@ -185,6 +192,53 @@ func _add(p: Vector3, size: float, tint: Color, center: Vector3, row: int, rnd: 
 	var cell := row * 4 + int(rnd * 4.0) % 4 + (16 if shrub else 0)
 	_clumps[z].append([p, size, tint, center - p, float(cell) + _fr(rnd * 7.31) * 0.99])
 
+
+
+## Arbres lointains du style dessin : toute la zone dans un seul maillage.
+func _far_mesh(list: Array) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var pied := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	for e: Array in list:
+		var t: Transform3D = e[0]
+		var md: TreeModels.Model = TreeModels.get_model(e[1], true)
+		var base := verts.size()
+		var v: PackedVector3Array = t * (md.far[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		verts.append_array(v)
+		norms.append_array(Transform3D(t.basis.inverse().transposed(), Vector3.ZERO) * (md.far[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+		cols.append_array(md.far[Mesh.ARRAY_COLOR])
+		uv2.append_array(md.far[Mesh.ARRAY_TEX_UV2])
+		for q in (md.far[Mesh.ARRAY_TEX_UV] as PackedVector2Array):
+			uv.append(Vector2(e[2] if q.x > 0.5 else -1.0, md.lod1))
+			pied.append(t.origin.x)
+			pied.append(t.origin.z)
+		for i in (md.far[Mesh.ARRAY_INDEX] as PackedInt32Array):
+			idx.append(base + i)
+	for i in norms.size():
+		norms[i] = norms[i].normalized()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	arr[Mesh.ARRAY_CUSTOM0] = pied
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RG_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://game/world/tree_dessin_loin.gdshader")
+	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/feuilles.png"))
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
 ## Décor hors jeu : une forêt continue sur les talus, au-delà des arbres du parcours (ferme l'horizon).

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Exporte, pour Blender, le sol d'un trou tel que le jeu l'affiche (outil de développement).
 ##   godot --headless --path . --script res://tools/blender/hauteurs.gd -- 2 /tmp/trou_02 [dessin]
-## « dessin » : trou au style vif, arbres et arbustes stylisés (assets/arbres_stylises/).
+## « dessin » : trou au style vif, arbres et arbustes sculptés (arbres.py).
 ## Écrit <sortie>.f32 (altitudes du sol affiché, float32, lignes = y croissants) et <sortie>.json
 ## (grille, arbres et arbustes avec l'altitude de leur pied, départ, green, drapeau).
 

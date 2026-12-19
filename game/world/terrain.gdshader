@@ -166,9 +166,12 @@ void fragment() {
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
 	float st = stripes(across + 0.0, 9.0);
 	// Bandes de tonte un peu moins marquées (lumière rasante sur l'herbe couchée, pas deux peintures)
-	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.12, vif) + 0.5);
+	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.22, vif) + 0.5);
 	fair_c *= 1.0 + ph.r * 1.15 * near_f;
 	c *= 1.0 - 0.12 * (1.0 - smoothstep(0.0, 0.45, fw)) * step(0.0, fw);
+	// Style vif : rough nettement plus profond, première coupe entre les deux, bord d'allée franc
+	c *= 1.0 - vif * mix(0.20, 0.07, cut1);
+	fair_c *= 1.0 + 0.05 * vif;
 	c = mix(c, fair_c, fair);
 	// Départ : rectangle tondu ras, coins arrondis
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
@@ -203,7 +206,7 @@ void fragment() {
 	c = mix(c, green_col, on_green);
 	// Variations douces de la couleur de l'herbe (loin : grandes taches)
 	float grass = 1.0 - inside(sand, 0.05);
-	c *= mix(1.0, 1.0 + (big - 0.5) * 0.65 + (big2 - 0.5) * 0.3, grass * (1.0 - on_green * 0.7));
+	c *= mix(1.0, 1.0 + ((big - 0.5) * 0.65 + (big2 - 0.5) * 0.3) * mix(1.0, mix(0.55, 0.15, max(fair, tee_in)), vif), grass * (1.0 - on_green * 0.7));
 	float blades = ph2.r * 1.3 + ph2.g * 0.6;
 	c *= 1.0 + blades * close_f * grass * (1.0 - on_green * 0.6);
 	// Pointes plus jaunes, creux plus bleutés : l'herbe n'est jamais d'un seul vert
@@ -225,8 +228,15 @@ void fragment() {
 	// Berge : une lisière nette d'herbe sombre et mouillée le long de l'eau (on voit exactement où
 	// l'eau commence), puis la vase sous l'eau
 	float bank = inside(water - 0.55, 0.03) * (1.0 - inside(water, 0.03));
-	c = mix(c, c * vec3(0.55, 0.58, 0.48), bank);
-	c = mix(c, srgb(MUD), inside(water, 0.03));
+	c = mix(c, c * vec3(0.55, 0.58, 0.48), bank * (1.0 - vif));
+	if (vif > 0.0) {
+		// Berge dessinée : herbe haute plus sombre, au bord festonné, puis une lèvre de terre chaude
+		float fest = (big2 - 0.5) * 1.1 + (texture(detail, p / 2.3).a - 0.5) * 0.7;
+		c *= 1.0 - 0.26 * inside(water - 1.7 - fest, 0.10) * vif;
+		vec3 terre = mix(srgb(vec3(0.33, 0.24, 0.15)), srgb(vec3(0.56, 0.43, 0.28)), smoothstep(0.0, 0.45, water));
+		c = mix(c, terre, inside(water - 0.42 - fest * 0.22, 0.04) * vif);
+	}
+	c = mix(c, mix(srgb(MUD), srgb(vec3(0.42, 0.40, 0.28)), vif), inside(water, 0.03));
 
 	// Finition Blender : fondu sur 2 m au bord de la carte cuite (pas de couture)
 	vec2 buv = (p - baked_origin) / baked_size;
@@ -240,7 +250,7 @@ void fragment() {
 		// Herbe aux couleurs franches et chaudes, grandes nuances douces (comme peintes)
 		float gw = grass * vif;
 		vec3 vc = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.05) * vec3(0.93, 0.99, 0.95);
-		vc *= 1.0 + (big - 0.5) * 0.35 + (big2 - 0.5) * 0.12;
+		vc *= 1.0 + ((big - 0.5) * 0.35 + (big2 - 0.5) * 0.12) * mix(1.0, 0.35, fair);
 		c = mix(c, max(vc, vec3(0.0)), gw);
 	}
 

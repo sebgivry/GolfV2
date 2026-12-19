@@ -11,26 +11,23 @@ const TREMBLE := 1
 const SAPIN_A := 2
 const SAPIN_B := 3
 const SAPIN_C := 4
-## Arbres stylisés seulement (assets/arbres_stylises/, mêmes cinq premiers rôles) :
+## Arbres du style dessin seulement (tools/blender/arbres.py, mêmes cinq premiers rôles) :
 const BUISSON := 5
 const ERABLE := 6
 const FEUILLU_B := 7
-const TOON_PATH := "res://assets/arbres_stylises/"
+const DESSIN := "res://assets/parcours/objets/arbres.glb"
 ## Proche : vrai maillage jusqu'à LOD0 ; de LOD0 à LOD1, fondu vers l'image lointaine.
 const LOD0 := 120.0
 const LOD1 := 140.0
-## Arbres stylisés : mêmes distances (le feuillage en cartes coûte cher au départ : 38 FPS mesurés)
-const TOON_LOD0 := 120.0
-const TOON_LOD1 := 140.0
+## Arbres du style dessin (volumes pleins) : bascule franche vers le maillage lointain, sans pointillé
+const TOON_LOD0 := 55.0
+const TOON_LOD1 := 165.0
+const BUISSON_LOD := 35.0
 
-
-static func lod1(toon: bool) -> float:
-	return TOON_LOD1 if toon else LOD1
 
 static var _models: Array = []
-static var _toon: Array = [] ## arbres stylisés (allure « dessin ») : modèles Quaternius (CC0)
+static var _toon: Array = [] ## arbres du style dessin, modelés dans Blender
 static var far_mat: ShaderMaterial
-static var toon_far_mat: ShaderMaterial
 static var views := 8
 
 
@@ -41,6 +38,10 @@ class Model:
 	var crown_c: Vector3
 	var crown_r: Vector3
 	var mesh: ArrayMesh
+	var far: Array ## style dessin : tableaux du maillage lointain (sommets, normales, couleurs, indices)
+	var mid: ArrayMesh ## style dessin : maillage de moyenne distance
+	var lod0: float ## style dessin : distances de bascule, de près à moyen, de moyen à lointain (m)
+	var lod1: float
 
 
 static func models() -> Array:
@@ -49,10 +50,10 @@ static func models() -> Array:
 	return _models
 
 
-## Arbres stylisés : même format, même rendu (bois, cartes de feuillage, images lointaines).
+## Arbres du style dessin : un maillage plein de près, un très léger de loin.
 static func toon_models() -> Array:
 	if _toon.is_empty():
-		toon_far_mat = _load(TOON_PATH, _toon)
+		_load_dessin()
 	return _toon
 
 
@@ -64,17 +65,62 @@ static func get_model(i: int, toon := false) -> Model:
 	return toon_models()[i] if toon else models()[i]
 
 
-static func far_material(toon: bool) -> ShaderMaterial:
-	if toon:
-		toon_models()
-		return toon_far_mat
+static func far_material() -> ShaderMaterial:
 	models()
 	return far_mat
 
 
+static func _load_dessin() -> void:
+	var scene := (load(DESSIN) as PackedScene).instantiate()
+	for nom: String in ["feuillu", "tremble", "sapin_a", "sapin_b", "sapin_c", "buisson", "erable", "feuillu_b"]:
+		var m := Model.new()
+		m.name = nom
+		m.lod0 = BUISSON_LOD if nom == "buisson" else TOON_LOD0
+		m.lod1 = BUISSON_LOD if nom == "buisson" else TOON_LOD1
+		var a := (scene.get_node(nom + "_pres") as MeshInstance3D).mesh.surface_get_arrays(0)
+		m.far = (scene.get_node(nom + "_loin") as MeshInstance3D).mesh.surface_get_arrays(0)
+		# Couronne : boîte du feuillage (UV.x = 1)
+		var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+		var lo := Vector3.INF
+		var hi := -Vector3.INF
+		for i in vs.size():
+			if uv[i].x > 0.5:
+				lo = lo.min(vs[i])
+				hi = hi.max(vs[i])
+		m.height = hi.y
+		m.frame = hi.y
+		m.crown_c = (lo + hi) * 0.5
+		m.crown_r = (hi - lo) * 0.5
+		m.mesh = _dessin(m, a, 0.0, m.lod0)
+		if m.lod1 > m.lod0:
+			m.mid = _dessin(m, (scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0), m.lod0, m.lod1)
+		_toon.append(m)
+	scene.free()
+
+
+static func _dessin(m: Model, a: Array, d0: float, d1: float) -> ArrayMesh:
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	for k: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_INDEX]:
+		arr[k] = a[k]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://game/world/tree_dessin.gdshader")
+	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/feuilles.png"))
+	mat.set_shader_parameter("lod0", d0)
+	mat.set_shader_parameter("lod1", d1)
+	mat.set_shader_parameter("height", m.height)
+	mat.set_shader_parameter("crown_c", m.crown_c)
+	mat.set_shader_parameter("crown_r", m.crown_r)
+	mesh.surface_set_material(0, mat)
+	return mesh
+
+
 static func _load(dir: String, into: Array) -> ShaderMaterial:
-	var l0 := TOON_LOD0 if dir == TOON_PATH else LOD0
-	var l1 := TOON_LOD1 if dir == TOON_PATH else LOD1
+	var l0 := LOD0
+	var l1 := LOD1
 	var txt := FileAccess.get_file_as_string(dir + "modeles.json")
 	var data: Dictionary = JSON.parse_string(txt)
 	views = int(data.get("far_views", 8))
@@ -138,7 +184,6 @@ static func _load(dir: String, into: Array) -> ShaderMaterial:
 		lm.set_shader_parameter("height", m.height)
 		lm.set_shader_parameter("lod0", l0)
 		lm.set_shader_parameter("lod1", l1)
-		lm.set_shader_parameter("painted", dir == TOON_PATH)
 		mesh.surface_set_material(1, lm)
 		m.mesh = mesh
 		into.append(m)
@@ -150,7 +195,6 @@ static func _load(dir: String, into: Array) -> ShaderMaterial:
 	fm.set_shader_parameter("views", float(views))
 	fm.set_shader_parameter("lod0", l0)
 	fm.set_shader_parameter("lod1", l1)
-	fm.set_shader_parameter("painted", dir == TOON_PATH)
 	return fm
 
 

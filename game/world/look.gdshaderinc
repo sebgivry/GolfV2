@@ -28,6 +28,17 @@ vec3 sky_light(vec3 n) {
 	return mix(vec3(0.26, 0.29, 0.22), vec3(0.50, 0.56, 0.66), n.y * 0.5 + 0.5);
 }
 
+// Feuillage et bois des arbres sculptés (style dessin) : n, direction vers l'œil, occlusion.
+vec3 foliage_light(vec3 n, vec3 v, float ao) {
+	float d = dot(n, SUN_DIR);
+	float ndl = smoothstep(-0.25, 0.95, d);
+	// Lumière qui traverse les feuilles, à contre-jour
+	float back = pow(clamp(dot(-v, SUN_DIR), 0.0, 1.0), 3.0) * 0.35 * (1.0 - ndl);
+	vec3 light = sky_light(n) * vec3(0.80, 0.86, 1.02) * ao + SUN_COL * (ndl * 1.22 + back) * mix(0.35, 1.0, ao);
+	float bord = pow(1.0 - clamp(dot(n, v), 0.0, 1.0), 3.0);
+	return light + vec3(0.22, 0.25, 0.24) * bord * max(n.y * 0.6 + 0.4, 0.0) * ao;
+}
+
 // B-spline cubique en 4 lectures bilinéaires : lisse (pas de cassure aux pixels de la carte).
 // Toujours dans l'image pleine résolution (textureLod 0) : une image réduite (mipmap) donnerait, en
 // regardant le sol en rasant, des bords en dents de scie. Le fondu d'un pixel (fwidth) suffit au loin.

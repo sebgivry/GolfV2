@@ -420,6 +420,9 @@ func _make_water() -> void:
 	_water_mat.set_shader_parameter("map_origin", Vector2(m.mx0, m.my0))
 	_water_mat.set_shader_parameter("map_size", Vector2(m.mnx, m.mny) * m.mres)
 	_water_mat.set_shader_parameter("map_scale", m.mscale)
+	_water_mat.set_shader_parameter("vif", _vif)
+	if _vif:
+		BankProps.build(course, ground, _hole, _terrain_mat)
 	for mesh in ground.water_meshes():
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh

@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c6v4cim0s4k58"
-path="res://.godot/imported/feuilles_feuillu_b.png-c2bef15e87990f38db0b1fbff16a5511.ctex"
+uid="uid://douviy6rvnsc4"
+path="res://.godot/imported/feuilles.png-48f2773eac689da15e791130081b966a.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/arbres_stylises/feuilles_feuillu_b.png"
-dest_files=["res://.godot/imported/feuilles_feuillu_b.png-c2bef15e87990f38db0b1fbff16a5511.ctex"]
+source_file="res://assets/parcours/objets/feuilles.png"
+dest_files=["res://.godot/imported/feuilles.png-48f2773eac689da15e791130081b966a.ctex"]
 
 [params]
 

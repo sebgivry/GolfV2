@@ -1,6 +1,6 @@
 extends SceneTree
 ## Temps d'une image au départ d'un trou, sans synchro verticale (outil de développement) :
-## godot --path . --disable-vsync --script res://tools/rendu/fps_depart.gd -- trou
+## godot --path . --disable-vsync --script res://tools/rendu/fps_depart.gd -- trou [x,y]
 ## Affiche la médiane et le 95e centile du temps d'image, le temps de la carte graphique, les
 ## appels de dessin et les triangles. Ne rien lancer d'autre pendant la mesure.
 
@@ -33,6 +33,12 @@ func _process(_delta: float) -> bool:
 		main.mode = "parcours"
 		main.pin_seed = 3
 		main._load_hole(int(OS.get_cmdline_user_args()[0]) - 1)
+		var args := OS.get_cmdline_user_args()
+		if args.size() > 1: # balle posée en x,y : mesure à l'adresse de ce coup
+			var xy := args[1].split(",")
+			main.play.x = float(xy[0])
+			main.play.y = float(xy[1])
+			main._prepare_next_shot()
 		main.world.skip_flyover()
 		RenderingServer.viewport_set_measure_render_time(main.ui.viewport.get_viewport_rid(), true)
 		# Le jeu se limite à 60 ou 40 images/s à chaque image (main.gd, _pace_cap) : on lève la limite après lui
