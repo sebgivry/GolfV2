@@ -580,27 +580,54 @@ func _update_render_freeze() -> void:
 
 
 ## Cadence régulière (purement visuelle) : un écran à 120 Hz n'affiche bien que 120, 60, 40 ou 30 images/s.
-## Si le téléphone ne tient pas 60 (images de 17 à 33 ms mélangées : la balle et sa traînée avancent
-## par à-coups), on passe à 40 bien régulières (une image toutes les 3 rafraîchissements).
-## Toutes les 8 s, hors vol de balle, on réessaie 60 pendant une seconde.
+## Le jeu vise 60 images/s bien régulières. Le banc d'essai du 19 déc. (S24 Ultra) a montré que la carte
+## graphique tient ce budget (12 à 13 ms par image) : les 40 images/s venaient de l'ancien repli, qui
+## basculait à 40 dès quelques images lentes et y restait 8 s.
+## Maintenant, si des images arrivent en retard de façon soutenue, on baisse d'abord un peu la résolution
+## de la 3D (par pas de 5 %, jusqu'à 75 %), et on la remonte quand tout redevient fluide. Le repli à
+## 40 images/s ne sert qu'en dernier recours, quand la résolution est déjà au plus bas.
+const PACE_LATE_S := 0.0205 ## image en retard : un rafraîchissement de 120 Hz manqué au-delà de 60
+const PACE_WINDOW := 1.5 ## durée d'une fenêtre de mesure (s)
 var _pace := 60
-var _pace_dt := 1.0 / 60.0 ## durée moyenne récente d'une image (s)
-var _pace_t := 0.0 ## temps passé à la cadence actuelle (s)
+var _pace_t := 0.0 ## temps passé dans la fenêtre actuelle (s)
+var _pace_n := 0 ## images dans la fenêtre
+var _pace_late := 0 ## images en retard dans la fenêtre
+var _pace_calm := 0.0 ## temps passé sans retard notable (s)
+var bench_on := false ## banc d'essai : cadence fixe à 60, pas d'adaptation
 
 
 func _pace_cap() -> int:
+	if bench_on:
+		return 60
 	var dt := get_process_delta_time()
 	if dt <= 0.0 or dt > 0.25: # chargement, retour d'arrière-plan : on ignore
 		return _pace
-	_pace_dt = lerpf(_pace_dt, dt, 0.06)
 	_pace_t += dt
-	if _pace == 60 and _pace_t > 0.6 and _pace_dt > 1.0 / 53.0:
-		_pace = 40
-		_pace_t = 0.0
-	elif _pace == 40 and _pace_t > 8.0 and not is_rolling():
-		_pace = 60
-		_pace_t = 0.0
-		_pace_dt = 1.0 / 60.0
+	_pace_n += 1
+	if dt > (1.0 / 30.0 if _pace == 40 else PACE_LATE_S):
+		_pace_late += 1
+	if _pace_t < PACE_WINDOW:
+		return _pace
+	var late := float(_pace_late) / maxf(_pace_n, 1)
+	_pace_t = 0.0
+	_pace_n = 0
+	_pace_late = 0
+	var moving := is_rolling()
+	if late > 0.2:
+		_pace_calm = 0.0
+		if _pace == 60:
+			# D'abord la résolution (jamais pendant un vol : le changement coûte une image)
+			if not moving and ui.lower_dyn_scale():
+				return _pace
+			if ui.dyn_scale <= GameUI.DYN_MIN + 0.001:
+				_pace = 40
+	elif late < 0.04:
+		_pace_calm += PACE_WINDOW
+		if _pace == 40 and _pace_calm >= 8.0 and not moving:
+			_pace = 60 # on réessaie 60
+			_pace_calm = 0.0
+		elif _pace == 60 and _pace_calm >= 6.0 and not moving and ui.raise_dyn_scale():
+			_pace_calm = 0.0
 	return _pace
 
 
@@ -1272,6 +1299,7 @@ func _make_menu() -> void:
 	menu.quality_chosen.connect(func(q: int):
 		sound.play("click")
 		ui.render_quality = q
+		ui.dyn_scale = 1.0
 		ui.apply_render_scale()
 		course_view.realtime_shadows = ui.render_quality == 1
 		course_view.apply_shadows()

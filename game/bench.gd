@@ -5,18 +5,21 @@ extends Node
 ## plusieurs réglages du rendu, 2 s chacun après 0,6 s de mise en route. On mesure le temps de la carte
 ## graphique (GPU) quand le téléphone le donne, et les images par seconde. Puis un tableau à l'écran.
 
-const WARM := 0.6
+const WARM := 0.8
 const MEASURE := 2.0
+const LATE_MS := 20.5 ## image en retard : plus d'un rafraîchissement de 120 Hz au-delà de 60 images/s
 const VIEWS := ["Départ", "Vol", "Green"]
-## [nom, lissage (0 = aucun, 2, 4), sol simple, sans arbres, sans flore, résolution]
+## [nom, lissage (0 = aucun, 2, 4), sol simple, sans arbres, sans flore, résolution (1 = celle de l'écran)]
+## Cadence fixée à 60 images/s pendant le banc (sans le repli automatique, qui faussait la 1re version).
+## ★ = réglage actuel du jeu.
 const CONFIGS := [
-	["Équilibrée (2x)", 2, false, false, false, 1.0],
-	["Haute (4x)", 4, false, false, false, 1.0],
-	["Sans lissage", 0, false, false, false, 1.0],
-	["4x, sol simple", 4, true, false, false, 1.0],
-	["4x, sans arbres", 4, false, true, false, 1.0],
-	["4x, sans fleurs/herbes", 4, false, false, true, 1.0],
-	["4x, 85 % de résolution", 4, false, false, false, 0.85],
+	["Équil. 2x 100 %", 2, false, false, false, 1.0],
+	["Équil. 2x 90 % ★", 2, false, false, false, 0.9],
+	["Haute 4x 100 %", 4, false, false, false, 1.0],
+	["Haute 4x 90 % ★", 4, false, false, false, 0.9],
+	["Sans lissage 100 %", 0, false, false, false, 1.0],
+	["2x 90 %, sol simple", 2, true, false, false, 0.9],
+	["2x 90 %, sans arbres", 2, false, true, false, 0.9],
 ]
 
 var main: Node
@@ -27,10 +30,11 @@ var _frames := 0
 var _gpu_sum := 0.0
 var _gpu_n := 0
 var _worst := 0.0
-var _rows := [] ## [vue, réglage, fps, gpu ms, pire ms]
+var _cpu_sum := 0.0 ## préparation du rendu par le processeur (ms)
+var _scr_sum := 0.0 ## scripts du jeu (ms)
+var _late := 0
+var _rows := [] ## [vue, réglage, fps, gpu ms, cpu ms, scripts ms, % en retard]
 var _saved_msaa := Viewport.MSAA_2X
-var _saved_scale := Vector2.ONE
-var _saved_size := Vector2.ZERO
 var _plain: StandardMaterial3D
 var _label: Label
 var _started := false
@@ -43,8 +47,8 @@ func _ready() -> void:
 	main._load_hole(int(main.round_course.get("first_seed", 1)))
 	var vp: SubViewport = main.ui.viewport
 	_saved_msaa = vp.msaa_3d
-	_saved_scale = main.ui.view_container.scale
-	_saved_size = main.ui.view_container.size
+	main.bench_on = true
+	main.ui.dyn_scale = 1.0
 	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
 	_plain = StandardMaterial3D.new()
 	_plain.albedo_color = Color(0.36, 0.62, 0.25)
@@ -69,13 +73,19 @@ func _process(delta: float) -> void:
 	var vp: SubViewport = main.ui.viewport
 	_frames += 1
 	_worst = maxf(_worst, delta * 1000.0)
+	if delta * 1000.0 > LATE_MS:
+		_late += 1
+	_cpu_sum += RenderingServer.viewport_get_measured_render_time_cpu(vp.get_viewport_rid()) \
+		+ RenderingServer.get_frame_setup_time_cpu()
+	_scr_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	var gpu := RenderingServer.viewport_get_measured_render_time_gpu(vp.get_viewport_rid())
 	if gpu > 0.0:
 		_gpu_sum += gpu
 		_gpu_n += 1
 	if _t < WARM + MEASURE:
 		return
-	_rows.append([VIEWS[_vi], CONFIGS[_ci][0], _frames / MEASURE, _gpu_sum / maxf(_gpu_n, 1), _worst])
+	_rows.append([VIEWS[_vi], CONFIGS[_ci][0], _frames / MEASURE, _gpu_sum / maxf(_gpu_n, 1),
+		_cpu_sum / maxf(_frames, 1), _scr_sum / maxf(_frames, 1), 100.0 * _late / maxf(_frames, 1)])
 	_ci += 1
 	if _ci >= CONFIGS.size():
 		_ci = 0
@@ -93,14 +103,17 @@ func _apply() -> void:
 	_gpu_sum = 0.0
 	_gpu_n = 0
 	_worst = 0.0
+	_cpu_sum = 0.0
+	_scr_sum = 0.0
+	_late = 0
 	var cfg: Array = CONFIGS[_ci]
 	_label.text = "Banc d'essai · %s · %s\n%d / %d" % [VIEWS[_vi], cfg[0], _vi * CONFIGS.size() + _ci + 1, VIEWS.size() * CONFIGS.size()]
 	var w: Node = main.world
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[cfg[1]]
-	var k: float = cfg[5]
-	main.ui.view_container.scale = _saved_scale / k
-	main.ui.view_container.size = _saved_size * k
+	var k: float = main.ui.native_scale() * cfg[5]
+	main.ui.view_container.scale = Vector2.ONE / k
+	main.ui.view_container.size = main.ui.size * k
 	_show(w._hole, cfg)
 	match _vi:
 		0:
@@ -143,20 +156,22 @@ func _finish() -> void:
 	_show(main.world._hole, cfg)
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = _saved_msaa
-	main.ui.view_container.scale = _saved_scale
-	main.ui.view_container.size = _saved_size
+	main.bench_on = false
+	main._pace = 60
+	main._pace_calm = 0.0
+	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI · %s\nGPU = temps de la carte graphique par image\n\n" % OS.get_model_name()
+	var txt := "BANC D'ESSAI 2 · %s · cadence 60\nGPU = carte graphique, CPU = préparation du rendu,\nscr = étape du jeu, attentes comprises (ms par image) ; retard = images > 20 ms\n\n" % OS.get_model_name()
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:
 			txt += "— %s —\n" % r[0]
 			last = r[0]
-		txt += "%-24s %3d FPS  GPU %4.1f ms  pire %3d ms\n" % [r[1], roundi(r[2]), r[3], roundi(r[4])]
+		txt += "%s  %d FPS · GPU %.1f · CPU %.1f · scr %.1f · retard %d %%\n" % [r[1], roundi(r[2]), r[3], r[4], r[5], roundi(r[6])]
 	print(txt)
 	_label.text = txt + "\nFais une capture d'écran, puis touche ici."
-	_label.add_theme_font_size_override("font_size", 27)
-	_label.position = Vector2(30, 300)
+	_label.add_theme_font_size_override("font_size", 24)
+	_label.position = Vector2(20, 260)
 	_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = Color(0.03, 0.07, 0.16, 0.92)

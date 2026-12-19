@@ -1464,19 +1464,53 @@ var render_quality := 0
 const QUALITY_NAMES := ["Équilibrée", "Haute", "Économie"]
 
 
-func render_scale() -> float:
+## Pixels de l'écran par unité d'interface (1 = la 3D à la résolution exacte de l'écran).
+func native_scale() -> float:
 	var win := Vector2(DisplayServer.window_get_size())
 	var vis := get_viewport().get_visible_rect().size
 	if vis.x <= 0.0 or win.x <= 0.0:
 		return 1.0
-	var native := win.x / vis.x # pixels de l'écran par unité d'interface
+	return win.x / vis.x
+
+
+func render_scale() -> float:
+	var win := Vector2(DisplayServer.window_get_size())
+	var native := native_scale()
 	var q := 1.0
 	# Équilibrée : pleine résolution jusqu'à ~2,6 millions de pixels (1080×2340 inclus), anticrénelage 2x.
 	# (Une résolution réduite rendait l'image floue; le vrai coût était les ombres des arbres.)
 	match render_quality:
 		0: q = minf(1.0, sqrt(2.6e6 / maxf(win.x * win.y, 1.0)))
 		2: q = minf(1.0, sqrt(1.4e6 / maxf(win.x * win.y, 1.0)))
-	return maxf(native * q, 0.35)
+	# Équilibrée et Haute : 3D à 90 % (quasi invisible sur un écran dense, donne de la marge pour
+	# tenir 60 images/s régulières), puis l'ajustement automatique si des images arrivent en retard.
+	if render_quality != 2:
+		q *= BASE_Q
+	return maxf(native * q * dyn_scale, 0.35)
+
+
+## Résolution de la 3D ajustée en jeu (1 = normale) : baissée par pas de 5 % quand des images
+## arrivent en retard, remontée quand tout est fluide. Jamais sous 75 %.
+const BASE_Q := 0.9
+const DYN_MIN := 0.75
+const DYN_STEP := 0.05
+var dyn_scale := 1.0
+
+
+func lower_dyn_scale() -> bool:
+	if dyn_scale <= DYN_MIN + 0.001:
+		return false
+	dyn_scale = maxf(dyn_scale - DYN_STEP, DYN_MIN)
+	apply_render_scale()
+	return true
+
+
+func raise_dyn_scale() -> bool:
+	if dyn_scale >= 0.999:
+		return false
+	dyn_scale = minf(dyn_scale + DYN_STEP, 1.0)
+	apply_render_scale()
+	return true
 
 
 func apply_render_scale() -> void:
