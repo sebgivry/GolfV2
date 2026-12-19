@@ -34,6 +34,12 @@ var _out: Array = []
 
 ## Construit le sol sous parent, avec ce matériau. Renvoie le terrain (pour vis_height).
 static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
+	return attach(prepare(c), c, parent, mat)
+
+
+## Le calcul du maillage (sans toucher à la scène) : peut tourner en arrière-plan pendant qu'on joue le
+## trou d'avant (GolfWorld.prefetch). threads : nombre de fils de calcul (-1 = tous).
+static func prepare(c: Course, threads := -1) -> Terrain:
 	var t := Terrain.new()
 	t.course = c
 	var m := c.map
@@ -86,8 +92,15 @@ static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
 	t._jobs.append([cut.position.x, cut.position.y, int(cut.size.x / GREEN_STEP), int(cut.size.y / GREEN_STEP), GREEN_STEP, Rect2(), true, [true, true, true, true], 0.0, 1, LOD_GREEN])
 	t._jobs.append([cut.position.x, cut.position.y, int(cut.size.x), int(cut.size.y), 1.0, Rect2(), true, [true, true, true, true], 0.0, 2, LOD_GREEN])
 	t._out.resize(t._jobs.size())
-	var task := WorkerThreadPool.add_group_task(t._build_job, t._jobs.size(), -1, true, "terrain")
+	var task := WorkerThreadPool.add_group_task(t._build_job, t._jobs.size(), threads, threads < 0, "terrain")
 	WorkerThreadPool.wait_for_group_task_completion(task)
+	return t
+
+
+## Pose dans la scène le maillage calculé par prepare (pour le trou c, le même que celui préparé).
+static func attach(t: Terrain, c: Course, parent: Node3D, mat: Material) -> Terrain:
+	t.course = c
+	var area := t._area
 	for i in t._jobs.size():
 		var arrays: Array = t._out[i]
 		if arrays.is_empty():

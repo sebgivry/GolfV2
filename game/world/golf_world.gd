@@ -299,7 +299,7 @@ func set_course(c: Course) -> void:
 	tp.call("slope_shade", ImageTexture.create_from_image(_slope.shade))
 	tp.call("n0", _slope.n0)
 	tp.call("nb", _slope.nb)
-	ground = Terrain.build(c, _hole, _terrain_mat)
+	ground = Terrain.attach(_take_prefetch(c), c, _hole, _terrain_mat)
 	Forest.build(c, ground, _hole, _leaf_mat, _vif)
 	_make_water()
 	Horizon.build(c, _hole, _vif)
@@ -319,6 +319,54 @@ func set_course(c: Course) -> void:
 	_cup_cam = false
 	flyover_t = 0.0
 	_arrow_key = Vector4(INF, 0, 0, 0)
+
+
+## Le sol du trou suivant, calculé en arrière-plan pendant qu'on joue (le chargement d'un trou à
+## l'autre passait de longues secondes à construire le maillage du sol).
+var _pf_thread: Thread
+var _pf_key := ""
+var _pf_result: Terrain
+
+
+static func _course_key(c: Course) -> String:
+	return "%s:%d" % [c.map.course_name if c.map != null else "", c.hole_number]
+
+
+## Commence à calculer le sol de ce trou en arrière-plan (deux fils de calcul : le jeu reste fluide).
+func prefetch(c: Course) -> void:
+	if c == null or c.map == null:
+		return
+	var key := _course_key(c)
+	if key == _pf_key:
+		return
+	_finish_prefetch()
+	_pf_key = key
+	_pf_result = null
+	_pf_thread = Thread.new()
+	_pf_thread.start(func() -> Terrain: return Terrain.prepare(c, 2), Thread.PRIORITY_LOW)
+
+
+func _finish_prefetch() -> void:
+	if _pf_thread != null:
+		_pf_result = _pf_thread.wait_to_finish()
+		_pf_thread = null
+
+
+## Le sol préparé pour ce trou (attend la fin du calcul s'il tourne encore), sinon calculé tout de suite.
+func _take_prefetch(c: Course) -> Terrain:
+	var key := _course_key(c)
+	if key == _pf_key:
+		_finish_prefetch()
+		var t := _pf_result
+		_pf_key = ""
+		_pf_result = null
+		if t != null:
+			return t
+	return Terrain.prepare(c)
+
+
+func _exit_tree() -> void:
+	_finish_prefetch()
 
 
 ## Finition Blender du trou (assets/parcours/trou_NN/, faite par tools/blender/cuire_trou.py) : sol

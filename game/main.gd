@@ -253,6 +253,11 @@ func _load_hole(s: int) -> void:
 	green_view.set_green(play.green, style if view3d else "colors")
 	if mode == "parcours":
 		course_view.set_course(play.course)
+		# Le sol du trou suivant se calcule en arrière-plan pendant qu'on joue celui-ci
+		if hole_no < int(round_course.get("holes", 18)):
+			var nxt := CourseCatalog.make_hole(round_course, hole_no + 1, pin_seed)
+			if nxt != null:
+				course_view.prefetch(nxt.course)
 	holed = false
 	trail.clear()
 	flight_trail.clear()
