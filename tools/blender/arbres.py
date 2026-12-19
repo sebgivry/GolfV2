@@ -273,7 +273,7 @@ def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=(16, 12)
             pieces.append((pts, [tuple(v.index for v in f.verts) for f in bm.faces]))
             bm.free()
         return boules, pieces
-    boules, pieces = bouquets(nb[1] if loin else nb[0], rayon[1] if loin else rayon[0], (2, 2, 1)[niv])
+    boules, pieces = bouquets(nb[1] if loin else nb[0], rayon[1] if loin else rayon[0], (2, 1, 1)[niv])
     # Occlusion : toujours celle des bouquets moyens, pour que les niveaux aient les mêmes ombres
     _, ombre = (None, pieces) if niv else bouquets(nb[0], rayon[0], 2)
     # Cœur sombre, rentré sous les bouquets

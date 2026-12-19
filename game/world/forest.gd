@@ -8,7 +8,8 @@ extends RefCounted
 ## de l'écran n'est pas dessinée).
 
 const ZONE := 100.0
-const TOON_ZONE := 50.0 ## zones des arbres proches du style dessin
+const TOON_ZONE := 25.0 ## zones des arbres proches du style dessin (petites : moins d'arbres cachés envoyés pour rien)
+const FAR_TOON_ZONE := 60.0 ## zones des arbres lointains du style dessin
 ## Atlas des bouquets d'arbustes (assets/arbres/feuillage.png) : une rangée par feuillage, 4 variantes
 const ROW_OAK := 1
 const ROW_ASPEN := 3
@@ -121,12 +122,17 @@ func _place(mi: int, foot: Vector3, h: float, r: float, rnd: float) -> void:
 	if not _near.has(key):
 		_near[key] = []
 	_near[key].append([Transform3D(b, p), tint])
-	if not _far.has(z):
-		_far[z] = []
 	var fk := (tint.r + tint.g + tint.b) / 3.0
 	if _toon:
-		_far[z].append([tr, mi, fk])
+		# Arbres lointains : petites zones, buissons à part (ils basculent plus près). Une zone dont tous les
+		# arbres sont encore en version proche n'est pas du tout envoyée à la carte graphique (_far_mesh).
+		var fz := Vector3i(floori(foot.x / FAR_TOON_ZONE), floori(foot.z / FAR_TOON_ZONE), 1 if mi == TreeModels.BUISSON else 0)
+		if not _far.has(fz):
+			_far[fz] = []
+		_far[fz].append([tr, mi, fk])
 		return
+	if not _far.has(z):
+		_far[z] = []
 	_far[z].append([p, md.frame * sxz, md.frame * sy, yaw, mi, md.crown_c.y * sy, fk])
 
 
@@ -243,6 +249,16 @@ func _far_mesh(list: Array) -> MeshInstance3D:
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
+	# Le shader cache chaque arbre plus proche que sa distance de bascule (lod1), mais ses triangles étaient
+	# quand même envoyés : au départ du trou 1, la moitié des triangles de l'image. Godot mesure la distance
+	# jusqu'au centre de la boîte : la zone est sautée tant qu'aucun de ses arbres ne peut avoir basculé.
+	var centre := mesh.get_aabb().get_center()
+	var reach := 0.0
+	var lod_min := INF
+	for e: Array in list:
+		reach = maxf(reach, (e[0] as Transform3D).origin.distance_to(centre))
+		lod_min = minf(lod_min, TreeModels.get_model(e[1], true).lod1)
+	mi.visibility_range_begin = maxf(lod_min - reach - 1.0, 0.0)
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://game/world/tree_dessin_loin.gdshader")
 	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/feuilles.png"))
@@ -258,7 +274,7 @@ func _decor(c: Course, ground: Terrain) -> void:
 		a.size.y - 2.0 * (Terrain.BANK_END - 6.0))
 	var outer := a.grow(70.0)
 	var r := Mulberry32.new(c.seed_value * 17 + 5)
-	const STEP := 11.0
+	const STEP := 14.0 # 11 m avant le 19 déc. : un tiers d'arbres de décor en moins, la lisière reste fermée
 	_sparse = true
 	var y := outer.position.y
 	while y < outer.end.y:

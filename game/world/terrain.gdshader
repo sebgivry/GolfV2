@@ -64,6 +64,12 @@ void vertex() {
 }
 
 
+// Union arrondie de deux distances (raccord en courbe de rayon k), comme Course.smin
+float smin(float a, float b, float k) {
+	float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+	return mix(b, a, h) - k * h * (1.0 - h);
+}
+
 // Part couverte par la surface de distance signée d (< 0 dedans), fondu d'un pixel à l'écran.
 // d est d'abord borné : là où une carte s'arrête (bord du rectangle du green, de la carte), d saute
 // d'un coup ; sans borne, ce saut ferait un fondu énorme et un fil pointillé le long de ce bord.
@@ -147,14 +153,15 @@ void fragment() {
 	// Rough : une bande de largeur fixe autour de l'allée, une ellipse autour du green, le devant du
 	// départ. Bord net et rond (distance), l'herbe haute du gros rough fait une ombre le long du bord.
 	vec2 dt = abs(p - tee);
-	float tee_box = max(dt.x - 16.0, max(-8.0 - p.y, p.y - 58.0));
-	float rd = min(min(fw - 13.0, dg - 30.0), tee_box);
-	// Limite rough / gros rough : pas une copie parallèle du bord de l'allée. Elle ondule un peu (±0,5 m :
-	// la limite du jeu, core/course.gd, reste dessous en moyenne)
-	// et se défait en touffes sur quelques décimètres (fondu par la hauteur des touffes du scan).
-	rd += (big2 - 0.5) * 1.6 - ph.a * 0.9 - ph.g * 0.5;
-	float near_play = inside(rd, 0.22);
+	// Limite rough / gros rough : exactement celle du jeu (core/course.gd, rough_sd), nette et arrondie
+	// (demande du 19 déc. : la pénalité change, la limite doit se lire ; coupes en courbes, jamais carrées)
+	vec2 tq = vec2(dt.x, abs(p.y - 26.0)) - vec2(16.0 - 6.0, 34.0 - 6.0);
+	float tee_box = length(max(tq, 0.0)) + min(max(tq.x, tq.y), 0.0) - 6.0;
+	float rd = smin(smin(fw - 12.0, dg - 30.0, 8.0), tee_box, 8.0);
+	float near_play = inside(rd, 0.05);
 	c = mix(c, srgb(ROUGH), near_play);
+	// Style vif : gros rough plus sombre, et l'herbe haute fait une ombre nette juste derrière la limite
+	c *= 1.0 - vif * (1.0 - near_play) * (0.10 + 0.16 * (1.0 - smoothstep(0.0, 0.6, rd)));
 	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.8, -rd)) * near_play;
 	float rough_tex = 1.0 + (ph.g * 1.1 + ph.a * 0.8) * near_f;
 	c *= rough_tex;

@@ -29,6 +29,8 @@ const PARS := [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 3, 4, 5, 4, 4, 3, 4, 5]
 const OB_SIDE := 85.0 ## hors limites à plus de 85 m du centre de l'allée
 ## Vrai parcours : rough jusqu'à 12 m de l'allée, gros rough au-delà.
 const MAP_ROUGH := 12.0
+const ROUGH_R := 6.0 ## rayon des coins du rough devant le départ (m)
+const ROUGH_K := 8.0 ## raccord en courbe entre les formes du rough (m)
 
 ## Si on y met le nom d'un dossier de data/ (ex. "longchamp"), from_seed(n) donne le trou n de ce
 ## vrai parcours (tests). Le jeu passe plutôt par CourseCatalog.make_hole.
@@ -352,10 +354,24 @@ func _map_surface(x: float, y: float) -> Surface:
 	var fw := map.sdf(CourseMap.Ch.FAIRWAY, x, y)
 	if fw < 0.0:
 		return Surface.FAIRWAY
-	var dg := Vector2((x - green_cx) / 1.4, y - green_cy).length()
-	if fw < MAP_ROUGH or dg < 30.0 or (y < 60.0 and y > -8.0 and absf(x - tee_x) < 16.0):
+	if rough_sd(fw, x, y) < 0.0:
 		return Surface.ROUGH
 	return Surface.DEEP_ROUGH
+
+
+## Limite rough / gros rough (< 0 : rough), la même que celle dessinée (game/world/terrain.gdshader) : une
+## bande autour de l'allée, une ellipse autour du green et le devant du départ, raccordés en courbes
+## (jamais d'angle : les coupes d'un vrai parcours sont toujours arrondies).
+func rough_sd(fw: float, x: float, y: float) -> float:
+	var dg := Vector2((x - green_cx) / 1.4, y - green_cy).length() - 30.0
+	var q := Vector2(absf(x - tee_x), absf(y - 26.0)) - Vector2(16.0 - ROUGH_R, 34.0 - ROUGH_R)
+	var tb := Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - ROUGH_R
+	return smin(smin(fw - MAP_ROUGH, dg, ROUGH_K), tb, ROUGH_K)
+
+
+static func smin(a: float, b: float, k: float) -> float:
+	var h := clampf(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+	return lerpf(b, a, h) - k * h * (1.0 - h)
 
 
 func out_of_bounds(x: float, y: float) -> bool:

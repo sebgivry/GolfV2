@@ -509,7 +509,7 @@ func _add_tee_markers() -> void:
 		sm.height = 0.22
 		mi.mesh = sm
 		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("#1f6fe0")
+		m.albedo_color = Color("#f4f2ea") # blancs partout pour l'instant (les bornes des trous finis sont blanches)
 		m.roughness = 0.35
 		mi.material_override = m
 		mi.position = p3(c.tee_x + sx, c.tee_y + 1.5, 0.1)
