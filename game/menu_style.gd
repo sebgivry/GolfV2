@@ -247,7 +247,16 @@ static func big_button(parent: Control, text: String, sub: String, bg: Color, ed
 	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_theme_constant_override("separation", -6)
 	b.add_child(v)
-	var t := title(v, text, size_px, fg)
+	var th := HBoxContainer.new()
+	th.alignment = BoxContainer.ALIGNMENT_CENTER
+	th.add_theme_constant_override("separation", 14)
+	th.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(th)
+	if text in ["JOUER", "COMMENCER", "REPRENDRE", "CONTINUER"] and ui_tex("icone_balle") != null:
+		var ic := Icon.new("balle", INK, size_px * 1.15)
+		ic.name = "IconeJouer"
+		th.add_child(ic)
+	var t := title(th, text, size_px, fg)
 	t.name = "Titre"
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	if fg == NAVY:

@@ -228,8 +228,8 @@ func _build_logo(parent: Control) -> Control:
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 4)
 	logo.add_child(h)
-	MenuStyle.title(h, "GOLF", 150)
-	MenuStyle.title(h, "PRO", 150, MenuStyle.GOLD)
+	MenuStyle.raised_text(MenuStyle.title(h, "GOLF", 150), Color("#0b1a3a"), 14)
+	MenuStyle.raised_text(MenuStyle.title(h, "PRO", 150, MenuStyle.GOLD), Color("#6b3d00"), 14)
 	var tag := MenuStyle.label(logo, "LE VRAI GOLF, DANS TA POCHE", 26, Color(1, 1, 1, 0.85), "gras")
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))

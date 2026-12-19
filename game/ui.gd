@@ -114,6 +114,8 @@ var result_card: PanelContainer
 var result_title: Label
 var result_sub: Label
 var result_swing: Label
+var _result_tiles: HBoxContainer ## vol, total, reste
+var _result_chips: HFlowContainer ## force, timing, face, tracé
 var b_details: Button
 var continue_btn: Button
 var banner: PanelContainer
@@ -212,14 +214,15 @@ func _build_top(col: VBoxContainer) -> void:
 	hv.add_theme_constant_override("separation", 2)
 	hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(hv)
-	hole_title = _label(hv, "TROU –", 30, ACCENT)
-	hole_sub = _label(hv, "", 23, DIM)
+	hole_title = MenuStyle.title(hv, "TROU –", 38, ACCENT)
+	hole_sub = MenuStyle.label(hv, "", 24, DIM, "demi")
 	var dv := VBoxContainer.new()
 	dv.alignment = BoxContainer.ALIGNMENT_CENTER
 	dv.add_theme_constant_override("separation", 0)
 	dv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hb.add_child(dv)
-	dist_big = _label(dv, "–", 52, INK)
+	dist_big = MenuStyle.title(dv, "–", 70, INK)
+	dv.add_theme_constant_override("separation", -10)
 	dist_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	dist_sub = _label(dv, "", 20, DIM)
 	dist_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -249,10 +252,15 @@ func _build_top(col: VBoxContainer) -> void:
 	wind_dial = WindDial.new()
 	wind_dial.custom_minimum_size = Vector2(150, 150)
 	wv.add_child(wind_dial)
-	green_speed = _label(wv, "", 22, INK)
+	green_speed = MenuStyle.label(wv, "", 24, INK, "gras")
 	green_speed.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	green_speed.custom_minimum_size = Vector2(150, 0)
-	_outline(green_speed)
+	green_speed.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	green_speed.custom_minimum_size = Vector2(150, 110)
+	var gsb: StyleBox = MenuStyle.skin("bouton_p", "verre", false, 0.92)
+	if gsb != null:
+		green_speed.add_theme_stylebox_override("normal", gsb)
+	else:
+		_outline(green_speed)
 	green_speed.visible = false
 
 
@@ -301,12 +309,20 @@ func _build_stage(st: Control) -> void:
 	result_title = _label(rc, "", 40, INK)
 	result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	result_sub = _label(rc, "", 28, DIM)
+	_result_tiles = HBoxContainer.new()
+	_result_tiles.add_theme_constant_override("separation", 12)
+	rc.add_child(_result_tiles)
+	result_sub = MenuStyle.label(rc, "", 28, DIM, "demi")
 	result_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	result_swing = _label(rc, "", 23, Color(1, 1, 1, 0.65))
 	result_swing.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	result_swing.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_result_chips = HFlowContainer.new()
+	_result_chips.alignment = FlowContainer.ALIGNMENT_CENTER
+	_result_chips.add_theme_constant_override("h_separation", 8)
+	_result_chips.add_theme_constant_override("v_separation", 8)
+	rc.add_child(_result_chips)
 	var rrow := HBoxContainer.new()
 	rrow.add_theme_constant_override("separation", 14)
 	rrow.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -338,7 +354,8 @@ func _build_stage(st: Control) -> void:
 	var bb := VBoxContainer.new()
 	bb.add_theme_constant_override("separation", 0)
 	banner.add_child(bb)
-	banner_title = _label(bb, "", 64, ACCENT)
+	banner_title = MenuStyle.title(bb, "", 84, ACCENT)
+	MenuStyle.raised_text(banner_title, Color("#5a3a00"), 10)
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_sub = _label(bb, "", 28, DIM)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -668,11 +685,12 @@ func _build_sheets() -> void:
 		var tag := _label(v, "", 17, BG)
 		tag.name = "Tag"
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var nm := _label(v, Clubs.LIST[i].name, 26, INK)
+		var nm := MenuStyle.label(v, Clubs.LIST[i].name, 26, INK, "gras")
 		nm.name = "Nom"
 		nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		nm.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var cy := _label(v, "", 30, ACCENT)
+		var cy := MenuStyle.title(v, "", 38, ACCENT)
+		cy.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0))
 		cy.name = "Vol"
 		cy.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		club_buttons.append(b)
@@ -891,6 +909,10 @@ func set_club_card(i: int, carry: String, selected: bool, disabled: bool, tag: S
 	b.disabled = disabled
 	b.modulate = Color(1, 1, 1, 0.4 if disabled else 1.0)
 	(b.find_child("Vol", true, false) as Label).text = "—" if disabled else carry
+	# Sur le bouton doré (bâton choisi), texte foncé pour rester lisible
+	for lab in b.find_children("*", "Label", true, false):
+		if lab.name != "Tag":
+			(lab as Label).add_theme_color_override("font_color", BG if selected else (ACCENT if lab.name == "Vol" else INK))
 	var tl := b.find_child("Tag", true, false) as Label
 	tl.text = tag
 	tl.visible = tag != ""
@@ -1153,9 +1175,9 @@ func _process(_delta: float) -> void:
 			msg.visible = true
 			set_result("", "", "")
 	if show_card:
-		result_title.visible = result_title.text != ""
+		result_title.visible = result_title.text != "" and not _result_tiles.visible
 		result_sub.visible = result_sub.text != ""
-		result_swing.visible = result_swing.text != ""
+		result_swing.visible = result_swing.text != "" and not _result_chips.visible
 		b_details.visible = impact_inset.has_content
 		_update_details_label()
 
@@ -1312,6 +1334,51 @@ func set_result(title: String, sub: String, swing: String) -> void:
 	result_title.text = title
 	result_sub.text = sub
 	result_swing.text = swing
+	# Coup normal (« 152 v de vol · 168 v au total ») : en tuiles, comme les jeux de golf récents
+	for ch in _result_tiles.get_children():
+		ch.queue_free()
+	for ch in _result_chips.get_children():
+		ch.queue_free()
+	var parts := title.split(" · ")
+	var parsed := parts.size() == 2 and parts[0].ends_with(" de vol") and parts[1].ends_with(" au total")
+	_result_tiles.visible = parsed
+	_result_chips.visible = parsed
+	result_title.visible = not parsed
+	result_swing.visible = not parsed
+	if not parsed:
+		return
+	_result_tile("VOL", parts[0].trim_suffix(" de vol"), INK)
+	_result_tile("TOTAL", parts[1].trim_suffix(" au total"), ACCENT)
+	var sp := sub.split(" · reste ")
+	if sp.size() == 2:
+		_result_tile("RESTE", sp[1], INK)
+		result_sub.text = sp[0]
+	for bit in swing.split(" · "):
+		var t := bit.strip_edges()
+		if t == "":
+			continue
+		var col := Color(1, 1, 1, 0.14)
+		var fg := INK
+		if t == "parfait" or t.ends_with("square") or t.ends_with("excellent") or t.ends_with("parfait"):
+			col = Color("#2fbf55")
+		elif t.contains("trop tôt") or t.contains("trop tard") or t.contains("ouverte") or t.contains("fermée") or t.contains("raté"):
+			col = Color("#e8743b")
+		_result_chips.add_child(MenuStyle.chip(null, t, col, fg))
+
+
+## Tuile de résultat : petite légende et grand chiffre.
+func _result_tile(caption: String, value: String, color: Color) -> void:
+	var p := PanelContainer.new()
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_theme_stylebox_override("panel", MenuStyle.box(Color(1, 1, 1, 0.07), 22, Color(1, 1, 1, 0.08), 2, 10))
+	_result_tiles.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", -8)
+	p.add_child(v)
+	var c := MenuStyle.label(v, caption, 20, DIM, "gras")
+	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var l := MenuStyle.title(v, value, 56, color)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
 ## Range les commandes du bas (en fondu) pendant le vol et le bilan, et les ramène ensuite.

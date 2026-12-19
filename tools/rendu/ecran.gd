@@ -49,7 +49,7 @@ func _process(_delta: float) -> bool:
 
 
 func _setup(s: String) -> void:
-	if main.has_method("_close_menu") and s != "menu" and s != "parcours":
+	if main.has_method("_close_menu") and s not in ["menu", "parcours", "accueil", "carriere", "reglages"]:
 		main._close_menu()
 	main.world.skip_flyover()
 	main.ui.meter.cancel()
@@ -58,6 +58,13 @@ func _setup(s: String) -> void:
 	match s:
 		"menu":
 			main.open_menu()
+		"accueil":
+			main.open_menu()
+			main.menu.open(false, "")
+		"carriere", "reglages":
+			main.open_menu()
+			main.menu.open(false, "")
+			main.menu.show_page(s)
 		"parcours":
 			main.open_menu()
 			main.menu.show_page("parcours")
