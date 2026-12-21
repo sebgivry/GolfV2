@@ -1,6 +1,6 @@
 extends SceneTree
 ## Bascules de modèle des arbres (outil de développement) : la caméra recule pas à pas face à un arbre du
-## trou, de haut (25 m au-dessus du pied), et enregistre une image juste avant et juste après chaque distance de bascule.
+## trou, en plongée de 34°, et enregistre une image juste avant et juste après chaque distance de bascule.
 ## godot --path . --script res://tools/rendu/lod.gd -- prefixe trou indice_arbre [haute]
 
 var main: Node
@@ -34,12 +34,16 @@ func _process(_delta: float) -> bool:
 		main.world.set_process(false)
 		main.world.golfer.visible = false
 		var c: Course = main.world.course
-		var t: Array = c.map.trees()[int(args[2])]
+		# Premier conifère (genre 0) à partir de l'indice donné
+		var ti := int(args[2])
+		while int(c.map.trees()[ti][2]) != 0:
+			ti += 1
+		var t: Array = c.map.trees()[ti]
 		foot = Vector3(t[0], c.height(t[0], t[1]), t[1])
 		# On recule vers le départ (dégagé en général)
 		dir = (Vector3(c.green_cx, 0, c.green_cy) - Vector3(foot.x, 0, foot.z)).normalized()
 		var md: TreeModels.Model = TreeModels.get_model(0, true)
-		for d in [md.lod0 * 0.76, md.lod0 - 1.0, md.lod0 + 1.0, md.lod1 * 0.76, md.lod1 - 1.0, md.lod1 + 1.0]:
+		for d in [md.lod0 * 0.7, md.lod0 * 0.85, md.lod0 - 0.5, md.lod0 + 0.5, md.lod0 * 1.1, md.lod1 - 0.5, md.lod1 + 0.5]:
 			shots.append(d)
 		print("arbre ", foot, " bascules ", md.lod0, " ", md.lod1)
 	if frames < 12:
@@ -49,11 +53,10 @@ func _process(_delta: float) -> bool:
 		if k >= shots.size():
 			return true
 		var d: float = shots[k]
-		# 25 m au-dessus du pied (au-dessus des arbres voisins), à d mètres du pied en 3D
-		var p := foot + dir * sqrt(d * d - 625.0) + Vector3(0, 25, 0)
+		# En plongée de 34° (au-dessus des arbres voisins), à d mètres du pied en 3D
+		var p := foot + dir * d * cos(0.6) + Vector3(0, d * sin(0.6), 0)
 		var cam: Camera3D = main.world.camera
-		cam.fov = 12.0 * 110.0 / maxf(d, 30.0) * 4.0
-		cam.fov = clampf(cam.fov, 2.0, 60.0)
+		cam.fov = rad_to_deg(2.0 * atan(14.0 / d))
 		cam.look_at_from_position(p, foot + Vector3(0, 6, 0))
 	if step == 5:
 		main.ui.viewport.get_texture().get_image().save_png("%s_%d_%03dm.png" % [args[0], k, int(shots[k])])

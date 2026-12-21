@@ -114,14 +114,25 @@ static func _load_dessin() -> void:
 		m.frame = hi.y
 		m.crown_c = (lo + hi) * 0.5
 		m.crown_r = (hi - lo) * 0.5
-		m.mesh = _dessin(m, a, 0.0, m.lod0)
+		var ec: Array = ECLAT.get(nom, [1.0, 1.0])
+		m.mesh = _dessin(m, a, 0.0, m.lod0, ec[0])
 		if m.lod1 > m.lod0:
-			m.mid = _dessin(m, (scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0), m.lod0, m.lod1)
+			m.mid = _dessin(m, (scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0), m.lod0, m.lod1, ec[1])
 		_toon.append(m)
 	scene.free()
 
 
-static func _dessin(m: Model, a: Array, d0: float, d1: float) -> ArrayMesh:
+## Éclat de fin de glissement, par modèle : [près -> moyen, moyen -> loin]. Rapport de luminosité (linéaire) entre le maillage
+## suivant juste après la bascule et le maillage glissé juste avant (tools/rendu/lod_seul.gd, 21 déc.). Les sapins
+## glissés foncent (aiguilles repliées) : sans ce rattrapage, ils s'éclaircissaient d'un coup à 55 m et à 185 m.
+## À remesurer si tools/blender/arbres.py change.
+const ECLAT := {
+	"sapin_a": [1.50, 1.38], "sapin_b": [1.41, 1.22], "sapin_c": [1.38, 1.40],
+	"tremble": [1.05, 1.12], "buisson": [1.0, 1.065],
+}
+
+
+static func _dessin(m: Model, a: Array, d0: float, d1: float, eclat := 1.0) -> ArrayMesh:
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	for k: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_NORMAL, Mesh.ARRAY_COLOR, Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2, Mesh.ARRAY_INDEX]:
@@ -153,6 +164,7 @@ static func _dessin(m: Model, a: Array, d0: float, d1: float) -> ArrayMesh:
 		mat.set_shader_parameter("pied", 0.0)
 	mat.set_shader_parameter("lod0", d0)
 	mat.set_shader_parameter("lod1", d1)
+	mat.set_shader_parameter("eclat", eclat)
 	mat.set_shader_parameter("height", m.height)
 	mat.set_shader_parameter("crown_c", m.crown_c)
 	mat.set_shader_parameter("crown_r", m.crown_r)

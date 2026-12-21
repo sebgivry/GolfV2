@@ -3,6 +3,7 @@ extends SceneTree
 ## godot --path . --script res://tools/rendu/survol.gd -- prefixe trou [t0 t1 pas_de_capture]
 ## Avance de 1/60 s par image. Affiche, pour chaque image, la part des pixels du décor (moitié haute) qui change
 ## nettement : un mouvement continu donne une courbe lisse, un saut (bascule de modèle) donne un pic.
+## HAUTE=1 dans l'environnement : qualité Haute.
 ## Enregistre une image toutes les pas_de_capture images (0 = aucune).
 
 const DT := 1.0 / 60.0
@@ -34,6 +35,9 @@ func _initialize() -> void:
 
 func _process(_delta: float) -> bool:
 	frames += 1
+	if frames == 3 and OS.get_environment("HAUTE") != "":
+		main.ui.render_quality = 1 # qualité Haute (arbres détaillés plus loin)
+		TreeModels.set_detail(TreeModels.DETAIL_HAUTE)
 	if frames == 5:
 		main.round_course = main.longchamp()
 		main.mode = "parcours"

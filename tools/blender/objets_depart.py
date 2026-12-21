@@ -136,11 +136,12 @@ class Objet:
         bas, haut = pos[2] - taille[2], pos[2] + taille[2]
 
         def teinte(p, n, c):
-            k = 0.86 + 0.26 * max(0.0, n.z) + 0.20 * noise.noise(p * (1.6 / t) + g)
+            k = 0.78 + 0.40 * max(0.0, n.z) + 0.22 * noise.noise(p * (1.6 / t) + g)
+            ocre = max(0.0, noise.noise(p * (0.9 / t) + g * 3)) * 0.5
             # veines et strates des grosses roches
             if t > 0.3:
                 k *= 1.0 - 0.16 * max(0.0, math.sin(p.z * 26 + 3 * noise.noise(p * 2.2 + g)))
-            c = tuple(min(1.0, v * k * w) for v, w in zip(c, (1.02, 1.0, 0.95)))
+            c = tuple(min(1.0, v * k * w) for v, w in zip(c, (1.02 + 0.10 * ocre, 1.0 + 0.03 * ocre, 0.95 - 0.10 * ocre)))
             pied = max(0.0, 1.0 - max(0.0, p.z) / (0.35 * max(haut, 0.05)))
             c = tuple(u + (v - u) * 0.55 * pied for u, v in zip(c, (0.30, 0.27, 0.20)))
             m = (n.z - 0.45) * 1.4 + noise.noise(p * (1.9 / t) + g * 2) * 1.5 - 0.45
@@ -160,23 +161,25 @@ class Objet:
         self.faces += [[n + i for i in f] for f in faces]
 
     def fleur(self, c, inc, tp, petale, coeur, np=6):
-        """Corolle ouverte : pétales arrondis relevés au bord, cœur bombé."""
+        """Corolle ouverte : pétales arrondis relevés au bord (pointe plus claire, base plus sombre :
+        chaque pétale se lit), cœur bombé."""
         c, inc = Vector(c), Vector(inc).normalized()
         e1 = inc.orthogonal().normalized()
         e2 = inc.cross(e1)
-        fonce = tuple(v * 0.72 for v in petale)
+        fonce = tuple(v * 0.62 for v in petale)
+        clair = tuple(min(1.0, v * 1.12 + 0.10) for v in petale)
         pts, cols = [c], [fonce]
         for k in range(3 * np):
             u = 2 * math.pi * k / (3 * np)
-            r = tp * (0.50, 0.97, 1.0)[k % 3]
-            pts.append(c + (e1 * math.cos(u) + e2 * math.sin(u)) * r + inc * tp * (0.02, 0.34, 0.28)[k % 3])
-            cols.append((fonce, petale, petale)[k % 3])
+            r = tp * (0.42, 0.97, 1.0)[k % 3]
+            pts.append(c + (e1 * math.cos(u) + e2 * math.sin(u)) * r + inc * tp * (0.02, 0.36, 0.30)[k % 3])
+            cols.append((fonce, clair, clair)[k % 3])
         self.lame(pts, [[0, 1 + k, 1 + (k + 1) % (3 * np)] for k in range(3 * np)], cols)
         bm = bmesh.new()
         bmesh.ops.create_icosphere(bm, subdivisions=1, radius=1.0)
-        self.ajoute(bm, coeur, Matrix.Translation(c + inc * tp * 0.10) @ Matrix.Diagonal((tp * 0.34, tp * 0.34, tp * 0.26, 1.0)))
+        self.ajoute(bm, coeur, Matrix.Translation(c + inc * tp * 0.12) @ Matrix.Diagonal((tp * 0.30, tp * 0.30, tp * 0.24, 1.0)))
 
-    def touffe(self, pos, r, h, graine, fleurs, nf=5, tp=0.06):
+    def touffe(self, pos, r, h, graine, fleurs, nf=6, tp=0.072):
         """Plante ronde : cœur sombre, feuilles pliées tout autour, fleurs ouvertes au-dessus."""
         rnd = random.Random(graine)
         pos = Vector(pos)
@@ -268,12 +271,32 @@ def RZ(d): return Matrix.Rotation(math.radians(d), 4, 'Z')
 # ---------------------------------------------------------------- les objets (façade vers -Y)
 
 def borne():
+    """Borne de départ (21 déc. : plus grande et mieux dessinée) : socle de bois à pans, bague dorée,
+    grosse balle de golf blanche à alvéoles peintes, posée dans une coupelle."""
     o = Objet('borne')
-    o.tour([(0, -0.05), (0.135, -0.05), (0.14, 0.015), (0.125, 0.045), (0.06, 0.055)], (0, 0, 0), VERT)
-    o.tour([(0.06, 0.05), (0.052, 0.07), (0.06, 0.09)], (0, 0, 0), OR, 12)
-    r, cz = 0.115, 0.185
-    prof = [(r * math.sin(a), cz - r * math.cos(a)) for a in [math.pi * k / 10 for k in range(0, 11)]]
-    o.tour([(max(a, 0.0), z) for a, z in prof], (0, 0, 0), (0.98, 0.97, 0.94))
+    o.tour([(0, -0.06), (0.125, -0.06), (0.13, 0.0), (0.115, 0.03), (0.10, 0.17), (0.106, 0.19), (0.094, 0.205)], (0, 0, 0), BOIS_F, 8)
+    o.tour([(0.102, 0.185), (0.112, 0.192), (0.112, 0.214), (0.102, 0.222)], (0, 0, 0), OR, 16)
+    o.tour([(0.0, 0.205), (0.07, 0.205), (0.085, 0.235), (0.072, 0.24), (0.0, 0.226)], (0, 0, 0), OR, 16)
+    r, cz = 0.13, 0.355
+    alveoles = []
+    for i in range(70):
+        z = 1 - (2 * i + 1) / 70
+        a = i * 2.39996
+        q = math.sqrt(1 - z * z)
+        alveoles.append(Vector((q * math.cos(a), q * math.sin(a), z)))
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=4, radius=1.0)
+    for v in bm.verts:
+        d = v.co.normalized()
+        m = max(d.dot(c) for c in alveoles)
+        v.co = d * (1.0 - 0.035 * max(0.0, (m - 0.985) / 0.015))
+
+    def teinte(pt, n, c):
+        d = (pt - Vector((0, 0, cz))).normalized()
+        m = max(d.dot(a) for a in alveoles)
+        k = 1.0 - 0.13 * max(0.0, (m - 0.982) / 0.018)
+        return tuple(x * k for x in c)
+    o.ajoute(bm, (0.99, 0.985, 0.96), Matrix.Translation((0, 0, cz)) @ Matrix.Diagonal((r, r, r, 1.0)), teinte=teinte)
     return o
 
 

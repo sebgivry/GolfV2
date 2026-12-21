@@ -12,6 +12,10 @@ render_mode unshaded, shadows_disabled, cull_disabled;
 
 uniform float lod0 = 0.0; // distances entre lesquelles ce maillage est montré (puis tree_dessin_loin.gdshader)
 uniform float lod1 = 70.0;
+// Éclat à atteindre en fin de glissement (mesuré par tools/rendu/lod_seul.gd) : les sapins glissés vers le
+// maillage suivant sont plus sombres que ce maillage (aiguilles repliées les unes sur les autres) ; sans ce
+// rattrapage, ils s'éclaircissaient d'un coup de 20 % à la bascule (survol du trou 6, 21 déc.).
+uniform float eclat = 1.0;
 uniform float height = 10.0;
 uniform vec3 crown_c;
 uniform vec3 crown_r = vec3(3.0);
@@ -26,17 +30,20 @@ varying vec3 w_p;
 varying vec3 tint;
 varying float haut; // m au-dessus du pied
 varying float grain; // le grain des feuilles s'adoucit au loin
+varying float glisse; // avancement du glissement vers le maillage suivant (0..1)
 
 void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
 	vec3 cc = (MODEL_MATRIX * vec4(crown_c, 1.0)).xyz;
 	float dist = distance(foot, CAMERA_POSITION_WORLD);
 	leaf = min(UV.x, 1.0);
+	glisse = 0.0;
 	if (dist < lod0 || dist >= lod1) {
 		VERTEX = vec3(0.0, -1.0e6, 0.0);
 	} else {
 		// Glissement vers le maillage suivant, sur le dernier quart de la distance
 		float m = smoothstep(lod1 * 0.76, lod1 * 0.985, dist);
+		glisse = m;
 		// Petites feuilles détachées : elles rentrent dans le bouquet entre 20 et 40 m. Plus loin, elles ne font
 		// qu'un ou deux pixels à l'écran et clignotaient au téléphone (vues en survol : « des feuilles qui
 		// apparaissent et disparaissent »). Leur cible (CUSTOM0) est déjà le cœur du bouquet.
@@ -72,5 +79,5 @@ void fragment() {
 	ecorce = mix(ecorce, teinte2 * (0.5 + im.g), im.b * mix(0.95, 0.85 * (1.0 - smoothstep(0.3, 2.6, haut)), pied));
 	// Feuilles plus ou moins tournées vers le soleil : taches de lumière franches du côté éclairé
 	vec3 nf = normalize(n + SUN_DIR * t * 1.5 * leaf * grain);
-	ALBEDO = mix(ecorce, COLOR.rgb * tint * g, leaf) * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a);
+	ALBEDO = mix(ecorce, COLOR.rgb * tint * g, leaf) * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a) * mix(1.0, eclat, glisse);
 }
