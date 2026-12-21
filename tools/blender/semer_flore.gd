@@ -195,8 +195,8 @@ func _bords() -> void:
 	_suivre(func(x: float, y: float) -> float: return _green(x, y) - col - 0.05, Rect2(c.green_origin_x(), c.green_origin_y(), m.green_w, m.green_h),
 		func(x: float, y: float) -> bool: return m.sdf(CourseMap.Ch.FAIRWAY, x, y) > 0.8 and m.sdf(CourseMap.Ch.SAND, x, y) > 0.2, 0.24, 1.0, 50.0, 0.35)
 	var tout := Rect2(m.mx0 + 2.0, m.my0 + 2.0, m.mnx * m.mres - 4.0, m.mny * m.mres - 4.0)
-	_suivre(func(x: float, y: float) -> float: return m.sdf(CourseMap.Ch.SAND, x, y) - 0.07, tout,
-		func(x: float, y: float) -> bool: return minf(m.sdf(CourseMap.Ch.FAIRWAY, x, y), Vector2(x - c.green_cx, y - c.green_cy).length() - 24.0) < 30.0 and _loin(x, y) < 70.0, 0.25, 1.25, 60.0, 0.25)
+	# (Plus d'ourlet au bord des fosses depuis le 21 déc. : le contour du sable doit rester net et
+	# bien dessiné ; c'est la lèvre peinte du sol, terrain.gdshader, qui le marque.)
 	_suivre(func(x: float, y: float) -> float: return m.sdf(CourseMap.Ch.FAIRWAY, x, y) - 1.78, tout,
 		func(x: float, y: float) -> bool: return _green(x, y) > 1.6 and m.sdf(CourseMap.Ch.SAND, x, y) > 0.3 and m.sdf(CourseMap.Ch.WATER, x, y) > 0.8 and _loin(x, y) < 52.0, 0.33, 0.95, 46.0, 0.2)
 

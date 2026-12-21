@@ -263,24 +263,36 @@ void fragment() {
 	// Pointes plus jaunes, creux plus bleutés : l'herbe n'est jamais d'un seul vert
 	c *= mix(vec3(1.0), vec3(1.0 + blades * 0.25, 1.0, 1.0 - blades * 0.35), close_f * grass);
 	// Sable : bord de la fosse irrégulier (l'herbe déborde en touffes de quelques cm), du sable
-	// projeté sur l'herbe juste autour, la lèvre (herbe plus sombre au bord), puis le sable ratissé
-	sand += ph.a * 0.35 + ph.g * 0.25;
+	// projeté sur l'herbe juste autour, la lèvre (herbe plus sombre au bord), puis le sable ratissé.
+	// Style vif (demande du 21 déc. : « contour plus défini, clair et net ») : le bord suit la courbe
+	// lisse de la fosse, sans effilochage ; un liseré d'herbe sombre dessine le contour, puis la lèvre
+	// de gazon, bombée, accroche la lumière ; sous la lèvre, une coupe de terre franche et l'ombre de la berge.
+	sand += (ph.a * 0.35 + ph.g * 0.25) * (1.0 - vif);
 	// (en grains épars sur 30 cm, là où le scan montre de la terre entre les brins)
 	float splash = (1.0 - smoothstep(0.0, 0.3, sand)) * step(0.0, sand) * clamp(-ph.g * 6.0 - ph2.g * 3.0, 0.0, 1.0);
-	c = mix(c, srgb(SAND) * 0.85, splash * 0.5 * near_f);
+	c = mix(c, srgb(SAND) * 0.85, splash * 0.5 * near_f * (1.0 - vif));
 	float lip = (1.0 - smoothstep(0.0, 0.45, sand)) * step(0.0, sand);
-	c *= 1.0 - 0.25 * lip;
-	float in_sand = inside(sand, 0.04);
+	c *= 1.0 - 0.25 * lip * (1.0 - vif);
+	if (vif > 0.0) {
+		float trait = edge_band(sand, 0.13, 0.015); // liseré net, juste dehors
+		float levre = edge_band(sand - 0.13, 0.42, 0.03); // gazon de la lèvre, juste après
+		c *= 1.0 + vif * (0.13 * levre - 0.42 * trait);
+	}
+	float in_sand = inside(sand, mix(0.04, 0.012, vif));
 	// Sous la lèvre, le sable est dans l'ombre de la bordure (côté soleil surtout) : la fosse a du creux
 	float under = 1.0 - smoothstep(0.0, 1.4, -sand);
-	vec3 sand_c = srgb(mix(SAND, vec3(0.87, 0.775, 0.585), vif)) * (1.0 + ph.b * 1.0 * near_f) * (1.0 - 0.28 * under * under);
+	vec3 sand_c = srgb(mix(SAND, vec3(0.90, 0.80, 0.60), vif)) * (1.0 + ph.b * mix(1.0, 0.45, vif) * near_f) * (1.0 - 0.28 * under * under);
 	if (vif > 0.0) {
 		// Râteau : sillons qui suivent le bord de la fosse, crêtes chaudes, creux plus froids ; puis la coupe de terre sous la lèvre
 		float r = (sd.g + (big - 0.5) * 1.6) / 0.24;
 		float net = (1.0 - smoothstep(0.22, 0.55, fwidth(r))) * smoothstep(0.25, 0.7, -sand);
 		float s1 = sin(r * 6.2832) + 0.35 * sin(r * 12.566 + 0.9);
-		sand_c *= 1.0 + vif * net * s1 * vec3(0.095, 0.107, 0.135);
-		sand_c = mix(sand_c, srgb(vec3(0.60, 0.46, 0.29)) * (1.0 + ph.b), vif * 0.75 * (1.0 - smoothstep(0.04, 0.17, -sand)));
+		sand_c *= 1.0 + vif * net * s1 * vec3(0.075, 0.085, 0.11);
+		// Coupe de terre : bande franche de 14 cm (bords nets à toute distance), puis la face de sable
+		// sous la berge, plus sombre et plus chaude, qui s'éclaircit vers le fond
+		float coupe = edge_band(sand, -0.14, 0.012);
+		sand_c *= mix(vec3(1.0), vec3(0.80, 0.76, 0.70), vif * (1.0 - smoothstep(0.14, 0.9, -sand)) * (1.0 - coupe));
+		sand_c = mix(sand_c, srgb(vec3(0.50, 0.37, 0.23)) * (1.0 + ph.b * 0.5), vif * 0.9 * coupe);
 	}
 	c = mix(c, sand_c, in_sand);
 	// Fond de l'eau : vase sombre (l'eau, transparente au bord, est un plan au-dessus)
