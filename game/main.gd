@@ -1075,6 +1075,7 @@ func _start_trace() -> void:
 	_line = line
 	ui.impact_inset.clear()
 	ui.trace_overlay.tol_scale = SwingTrace.level_tolerance(_template_shot())
+	ui.trace_overlay.club = club
 	ui.trace_overlay.start(line, SwingTrace.time_limit_ms(_template_shot()))
 	say("")
 

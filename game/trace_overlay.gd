@@ -16,6 +16,7 @@ var _trace := PackedInt32Array()
 var _drawing := false
 var _active := false
 var tol_scale := 1.0 ## largeur du tracé permis selon le niveau de difficulté
+var club := 7 ## bâton du coup : le contact affiché en dépend (haut de la face d'un fer ou d'un bois)
 var touch := false ## tracé au doigt (tolérance plus large) : détecté aux évènements tactiles
 var _result := {} ## note affichée un court instant après la fin du tracé
 var _result_left := 0.0
@@ -163,7 +164,7 @@ func _draw() -> void:
 		var y := size.y * 0.42
 		draw_string_outline(font, Vector2(0, y), grade, HORIZONTAL_ALIGNMENT_CENTER, size.x, 84, 14, Color(0.02, 0.07, 0.04, a_res))
 		draw_string(font, Vector2(0, y), grade, HORIZONTAL_ALIGNMENT_CENTER, size.x, 84, Color(gc, a_res))
-		var sub := "Tracé %d %% · contact %d %%" % [roundi(_result.quality * 100.0), roundi(FlightSim.contact(_result) * 100.0)]
+		var sub := "Tracé %d %% · contact %d %%" % [roundi(_result.quality * 100.0), roundi(FlightSim.contact(_result, club) * 100.0)]
 		var tip := SwingTrace.fault_tip(_result.fault)
 		if tip != "":
 			sub += " · " + tip

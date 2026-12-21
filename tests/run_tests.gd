@@ -135,6 +135,33 @@ func test_contact() -> void:
 		tr.append_array([500, 800 - i * 34, i * 40]) # droit, mais finit 80 unités après le bout
 	var sw := SwingTrace.evaluate(line, tr, 2000, false, 1.0)
 	check(sw.fault == "centre" and FlightSim.contact(sw) < 1.0, "fin du tracé à côté du cercle : contact réduit, conseil centre (%s, %.2f)" % [sw.fault, FlightSim.contact(sw)])
+	test_perfect_strike_is_longest()
+
+
+## Coup parfait = la distance prévue, jamais moins loin qu'un coup raté : aucun impact décentré,
+## tracé imparfait ou 3e touche à côté ne doit donner de bonus de distance (avant : jusqu'à +4 v
+## avec un fer frappé dans le haut de la face, parce que l'effet baissait).
+func test_perfect_strike_is_longest() -> void:
+	var worst := -1e9
+	var where := ""
+	for club in range(1, Clubs.count()):
+		var t := Shot.make_full(0.0, club, 1, 0)
+		var shot := Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, t.down_time_us())
+		var base := ShotReport._carry(shot, Golfer.new(), SwingTrace.neutral(), Course.Surface.FAIRWAY)
+		for sv in [-1.0, -0.5, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7, 1.0]:
+			for sh in [-0.5, 0.0, 0.5]:
+				for q in [1.0, 0.94, 0.8]:
+					for late in [-3000, 0, 3000]:
+						var sw := SwingTrace.neutral()
+						sw.strike_v = sv
+						sw.strike = sh
+						sw.quality = q
+						var s := Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, t.down_time_us() + late)
+						var d := ShotReport._carry(s, Golfer.new(), sw, Course.Surface.FAIRWAY) - base
+						if d > worst:
+							worst = d
+							where = "%s, haut %.2f, pointe %.1f, tracé %.2f, %+d ms" % [Clubs.LIST[club].name, sv, sh, q, late / 1000]
+	check(worst <= 0.01, "coup parfait = le plus long : aucun bonus de distance (pire écart %+.2f m : %s)" % [worst, where])
 
 
 func check(cond: bool, label: String) -> void:

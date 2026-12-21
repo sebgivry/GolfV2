@@ -16,6 +16,13 @@ const CD1 := 0.3 ## traînée supplémentaire due à l'effet
 const CL_A := 0.5 ## portance : CL = CL_A · S / (CL_B + S), S = vitesse de rotation à la surface / vitesse
 const CL_B := 0.2
 const SPIN_TAU := 25.0 ## l'effet diminue d'environ 4 % par seconde
+## Impact dans le haut de la face (voir high_face) : perte de vitesse et baisse d'effet, par famille
+const HIGH_K_WOOD := 0.03
+const HIGH_SPIN_WOOD := 0.28
+const HIGH_K_HYB := 0.035
+const HIGH_SPIN_HYB := 0.2
+const HIGH_K_IRON := 0.05
+const HIGH_SPIN_IRON := 0.1
 const DT := 1.0 / 600.0
 const MAX_STEPS := 600 * 40
 const ROLL := 5.0 / 7.0
@@ -80,8 +87,10 @@ var swing := SwingTrace.neutral()
 
 ## Qualité du contact (smash factor relatif, 0,65 à 1) : point d'impact sur la face (fin du tracé)
 ## et fidélité du tracé. C'est le « contact % » affiché après le coup.
-## Pointe ou talon franc : -12 %; bas de la face : -8 %; haut : -3 % (le haut de la face d'un bois
-## reste efficace); tracé raté : jusqu'à -35 %.
+## Pointe ou talon franc : -12 %; bas de la face : -8 %; haut : -3 % sur un bois, -5 % sur un fer
+## (voir high_face); tracé raté : jusqu'à -35 %.
+
+
 ## Force de l'effet d'engrenage (inclinaison de l'axe d'effet pour un impact franc sur la pointe).
 static func gear_factor(club: int) -> float:
 	match Clubs.family(club):
@@ -94,12 +103,29 @@ static func gear_factor(club: int) -> float:
 	return 0.01 # fers et cocheurs : à peine
 
 
-static func contact(swing: Dictionary) -> float:
+## Impact dans le haut de la face : [perte de vitesse, baisse d'effet], les deux × strike_v.
+## Sur un bois, le haut de la face reste efficace et coupe l'effet (le « bon » impact d'un driver);
+## sur un fer, la face est mince en haut : la balle sort plus lentement et l'effet baisse peu.
+## Réglé pour qu'aucun impact décentré ne porte plus loin que le centre de la face (voir les tests).
+static func high_face(club: int) -> Vector2:
+	match Clubs.family(club):
+		"driver", "bois":
+			return Vector2(HIGH_K_WOOD, HIGH_SPIN_WOOD)
+		"hybride":
+			return Vector2(HIGH_K_HYB, HIGH_SPIN_HYB)
+	return Vector2(HIGH_K_IRON, HIGH_SPIN_IRON)
+
+
+static func contact(swing: Dictionary, club := -1) -> float:
 	var strike: float = swing.strike
 	var strike_v: float = swing.strike_v
 	var bad := 1.0 - float(swing.quality)
-	var kv := 0.03 if strike_v > 0.0 else 0.08
-	return 1.0 - 0.12 * strike * strike - kv * strike_v * strike_v - 0.35 * pow(bad, 1.5)
+	# Bas de la face : perte en strike_v²; haut de la face : perte proportionnelle à strike_v, pour que
+	# même un impact à peine au-dessus du centre ne gagne pas de distance (l'effet coupé y aiderait).
+	var v_loss := 0.08 * strike_v * strike_v
+	if strike_v > 0.0:
+		v_loss = high_face(maxi(club, 1)).x * strike_v
+	return 1.0 - 0.12 * strike * strike - v_loss - 0.35 * pow(bad, 1.5)
 
 
 func start(shot: Shot, golfer: Golfer, p_swing := {}) -> void:
@@ -122,7 +148,7 @@ func start(shot: Shot, golfer: Golfer, p_swing := {}) -> void:
 	# contact. À 0 % de contact, la balle part à 65 % de la vitesse (environ la moitié de la distance),
 	# plus basse et avec moins d'effet. Un tracé correct (80 % et plus) ne coûte presque rien.
 	var bad := 1.0 - float(swing.quality)
-	var smash := contact(swing)
+	var smash := contact(swing, shot.club)
 	var speed: float = c.speed * pow(lv, 0.625) * lie_speed * golfer.speed_factor() * maxf(miss, 0.5) * smash \
 		* (Shot.BOOST_SPEED if shot.boost else 1.0) * shot.level_speed()
 	# L'effet suit la vitesse de la tête : un petit chip tourne beaucoup moins qu'un coup complet
@@ -154,7 +180,7 @@ func start(shot: Shot, golfer: Golfer, p_swing := {}) -> void:
 	speed *= 1.0 - 0.01 * absi(shot.spin_ctl)
 	# Haut de la face : plus haut et moins d'effet; bas de la face : plus bas, plus d'effet
 	launch_deg += 3.5 * strike_v
-	spin_rpm *= 1.0 - 0.28 * strike_v
+	spin_rpm *= 1.0 - (high_face(shot.club).y if strike_v > 0.0 else 0.28) * strike_v
 	launch_deg -= 7.0 * bad * bad
 	spin_rpm *= 1.0 - 0.45 * bad * bad
 	var launch := deg_to_rad(launch_deg)
