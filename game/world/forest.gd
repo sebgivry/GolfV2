@@ -53,9 +53,12 @@ static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Materia
 		for zone in f._clumps:
 			parent.add_child(f._leaves_node(f._clumps[zone], shrub_mat))
 	for key in f._near:
-		parent.add_child(f._near_node(key.z, f._near[key]))
+		if TreeModels.get_model(key.z, toon).mesh != null:
+			parent.add_child(f._near_node(key.z, f._near[key]))
 		if toon and TreeModels.get_model(key.z, true).mid != null:
 			parent.add_child(f._near_node(key.z, f._near[key], true))
+		if toon and TreeModels.get_model(key.z, true).cartes != null:
+			parent.add_child(f._near_node(key.z, f._near[key], false, true))
 	for zone in f._far:
 		parent.add_child(f._image_node(f._far[zone]) if toon else f._far_node(f._far[zone]))
 
@@ -143,19 +146,19 @@ static func _toon_tint(mi: int, rnd: float) -> Color:
 	return c * (0.94 + 0.12 * fmod(rnd * 5.3, 1.0))
 
 
-func _near_node(model: int, list: Array, mid := false) -> MultiMeshInstance3D:
+func _near_node(model: int, list: Array, mid := false, cartes := false) -> MultiMeshInstance3D:
 	var md: TreeModels.Model = TreeModels.get_model(model, _toon)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	mm.mesh = md.mid if mid else md.mesh
+	mm.mesh = md.cartes if cartes else (md.mid if mid else md.mesh)
 	mm.instance_count = list.size()
 	var box := AABB((list[0][0] as Transform3D).origin, Vector3.ZERO)
 	for i in list.size():
 		var t: Transform3D = list[i][0]
 		mm.set_instance_transform(i, t)
 		mm.set_instance_custom_data(i, list[i][1])
-		box = box.merge(t * md.mesh.get_aabb())
+		box = box.merge(t * (md.cartes.get_aabb() if cartes else md.mesh.get_aabb()))
 	mm.custom_aabb = box
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm

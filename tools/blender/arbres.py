@@ -12,6 +12,7 @@ aller pour prendre exactement la forme, la normale et la couleur du niveau suiva
 l'autre avec la distance : aucun saut visible quand la caméra vole au-dessus des arbres.
 Le jeu les met à la hauteur et au rayon de couronne de la physique (game/world/forest.gd).
 """
+import json
 import math
 import os
 import random
@@ -58,6 +59,7 @@ class Maille:
         self.cadre = {}  # petite feuille : clé -> son losange, cible du niveau précédent
         self.centre = None
         self.cible = None
+        self.cartes = []  # feuillage en 2D : [centre, rayon, normale, couleur (RVB + occlusion), sorte] (0 bouquet, 1 creux)
 
     def sommet(self, p, n, c, feuille, uv=(0.0, 0.0), piece=-1):
         self.piece.append(piece)
@@ -295,6 +297,17 @@ def feuillage(ma, lobes, bas, haut, nb, rayon, niv, graine, grain, nfeu=(16, 12)
         t = 0.50 * t + 0.42 * (n.z * 0.5 + 0.5) + clair
         c = mix(froid, bas, t * 4.0) if t < 0.25 else (mix(bas, haut, (t - 0.25) / 0.50) if t < 0.75 else mix(haut, chaud, (t - 0.75) * 3.0))
         return (*lin(c), 0.10 + 0.90 * ao)
+    # Feuillage en 2D (game/world/tree_feuilles.gdshader) : une image par bouquet, et des creux sombres dessous
+    for lx, ly, lz, lr, _k in lobes:
+        lc = Vector((lx, ly, lz))
+        ens = (lc - centre)
+        ens = ens.normalized() if ens.length > 1e-3 else Vector((0, 0, 1))
+        ma.cartes.append((centre + (lc - centre) * 0.85, lr * 0.95, ens, (*lin(mix(bas, haut, 0.05)), 0.30), 1))
+    for q, (c, axe, r) in enumerate(boules):
+        ens = (c - centre).normalized()
+        no = (axe * 0.55 + ens * 0.45).normalized()
+        ao = occlusion(arbre, c + axe * r, no, portee)
+        ma.cartes.append((c, r, no, peint(c + axe * r * 0.5, axe, ao, tirage[q][3]), 0))
     b = len(ma.v)
     for p, v in zip(cv, coeur.vertices):
         ma.sommet(p, v.normal, (*lin(mix(bas, haut, 0.1)), 0.55 if loin else 0.36), 1.0, (p.x * 0.4, p.z * 0.4), -2)
@@ -643,6 +656,15 @@ def faire():
     for ob in list(sc.collection.objects):
         ob.select_set(True)
     os.makedirs(os.path.dirname(SORTIE), exist_ok=True)
+    # Feuillage en 2D : les images des bouquets du niveau proche, dans le repère du jeu (x, haut, -y), à l'échelle
+    cartes = {}
+    for nom, f in MODELES:
+        m, h = f(0)
+        haut_m = max(v.z for v, u in zip(f(1)[0].v, f(1)[0].u) if u == 1.0)
+        k = h / haut_m
+        cartes[nom] = [[c.x * k, c.z * k, -c.y * k, r * k, n.x, n.z, -n.y, *col, sorte] for c, r, n, col, sorte in m.cartes]
+    with open(os.path.join(os.path.dirname(SORTIE), 'arbres_cartes.json'), 'w') as fj:
+        json.dump(cartes, fj)
     bpy.ops.export_scene.gltf(filepath=SORTIE, export_format='GLB', use_selection=True, export_yup=True,
                               export_materials='NONE', export_texcoords=True, export_normals=True,
                               export_vertex_color='ACTIVE', export_animations=False)

@@ -35,8 +35,9 @@ func _initialize() -> void:
 	cam.current = true
 	cam.fov = 52.0
 	cam.far = 1000.0
+	var modes := ["3d"] if args.size() < 3 else ["3d", "2d"]
 	for v in VUES:
-		for mode in ["3d", "2d"]:
+		for mode in modes:
 			shots.append([v, mode])
 
 
@@ -47,16 +48,19 @@ func _show(mode: String) -> void:
 	var md: TreeModels.Model = TreeModels.get_model(mi, true)
 	var t := Transform3D(Basis(Vector3.UP, 0.6).scaled(Vector3.ONE * (12.0 / md.height)), Vector3.ZERO)
 	if mode == "3d":
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = md.mesh
-		mm.instance_count = 1
-		mm.set_instance_transform(0, t)
-		mm.set_instance_custom_data(0, Color(1, 1, 1))
-		var inst := MultiMeshInstance3D.new()
-		inst.multimesh = mm
-		holder.add_child(inst)
+		for m: Mesh in [md.mesh, md.cartes]:
+			if m == null:
+				continue
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = true
+			mm.mesh = m
+			mm.instance_count = 1
+			mm.set_instance_transform(0, t)
+			mm.set_instance_custom_data(0, Color(1, 1, 1))
+			var inst := MultiMeshInstance3D.new()
+			inst.multimesh = mm
+			holder.add_child(inst)
 		return
 	var dir := args[2]
 	var cadres: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(dir + "/arbres_images.json"))

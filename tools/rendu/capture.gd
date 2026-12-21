@@ -35,6 +35,10 @@ func _process(_delta: float) -> bool:
 		main.round_course = entry
 		main.mode = "parcours"
 		main.pin_seed = 3
+	if frames == 10 and OS.get_environment("PLEINE") != "":
+		# PLEINE=1 : 3D à la résolution d'un téléphone (1080 de large), même si la fenêtre est plus petite
+		main.ui.view_container.scale = Vector2.ONE
+		main.ui.view_container.size = main.ui.size
 	var per := 90
 	var k := frames - 10
 	if k < 0:
