@@ -65,7 +65,7 @@ static func cadre(md: TreeModels.Model) -> Array:
 
 
 static func _maillage(md: TreeModels.Model) -> Mesh:
-	return md.mesh if OS.get_environment("MAILLAGE") == "pres" else md.mid
+	return md.mesh if OS.get_environment("MAILLAGE") == "pres" or md.mid == null else md.mid
 
 
 func _show(mi: int, passe: int) -> void:

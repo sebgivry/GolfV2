@@ -114,12 +114,13 @@ static func _load_dessin() -> void:
 		m.frame = hi.y
 		m.crown_c = (lo + hi) * 0.5
 		m.crown_r = (hi - lo) * 0.5
-		var ec: Array = ECLAT.get(nom, [1.0, 1.0])
-		m.mesh = _dessin(m, a, 0.0, m.lod0, ec[0])
-		if m.lod1 > m.lod0:
-			m.mid = _dessin(m, (scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0), m.lod0, m.lod1, ec[1])
-			# Plus loin, l'image de ce maillage (tree_image.gdshader) : il ne glisse plus vers le maillage lointain
-			(m.mid.surface_get_material(0) as ShaderMaterial).set_shader_parameter("vers_image", true)
+		# Un seul maillage, le proche (sans les petites feuilles détachées), jusqu'à l'image lointaine : plus de bascule
+		# vers le maillage moyen à 55 m. Ses bouquets plus grossiers et ses feuilles repliées faisaient « apparaître
+		# et disparaître des bouquets selon la distance » (vidéos des 20 et 21 déc.). L'image lointaine est prise de ce
+		# même maillage (tools/rendu/imposteurs.gd).
+		m.lod0 = m.lod1
+		m.mesh = _dessin(m, _sans_petites(a), 0.0, m.lod1)
+		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("vers_image", true)
 		_toon.append(m)
 	scene.free()
 
@@ -132,6 +133,19 @@ const ECLAT := {
 	"sapin_a": [1.50, 1.38], "sapin_b": [1.41, 1.22], "sapin_c": [1.38, 1.40],
 	"tremble": [1.05, 1.12], "buisson": [1.0, 1.065],
 }
+
+
+## Un maillage d'arbre sans ses petites feuilles détachées (UV.x = 2), que le shader ne montre plus.
+static func _sans_petites(a: Array) -> Array:
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var garde := PackedInt32Array()
+	for t in range(0, idx.size(), 3):
+		if uv[idx[t]].x < 1.5 and uv[idx[t + 1]].x < 1.5 and uv[idx[t + 2]].x < 1.5:
+			garde.append_array([idx[t], idx[t + 1], idx[t + 2]])
+	var b := a.duplicate()
+	b[Mesh.ARRAY_INDEX] = garde
+	return b
 
 
 static var _image_mat: ShaderMaterial
