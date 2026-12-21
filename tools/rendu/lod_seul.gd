@@ -52,7 +52,7 @@ func _show(mi: int) -> void:
 	# Loin : le maillage léger, comme dans forest.gd (_far_mesh)
 	var f := Forest.new()
 	f._toon = true
-	holder.add_child(f._far_mesh([[t, mi, 1.0]]))
+	holder.add_child(f._image_node([[t, mi, 1.0]]))
 
 
 func _process(_delta: float) -> bool:

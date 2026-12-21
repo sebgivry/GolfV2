@@ -57,7 +57,7 @@ static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Materia
 		if toon and TreeModels.get_model(key.z, true).mid != null:
 			parent.add_child(f._near_node(key.z, f._near[key], true))
 	for zone in f._far:
-		parent.add_child(f._far_mesh(f._far[zone]) if toon else f._far_node(f._far[zone]))
+		parent.add_child(f._image_node(f._far[zone]) if toon else f._far_node(f._far[zone]))
 
 
 static func _zone(p: Vector3) -> Vector2i:
@@ -264,6 +264,52 @@ func _far_mesh(list: Array) -> MeshInstance3D:
 	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/feuilles.png"))
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Arbres lointains du style dessin : leur image (tree_image.gdshader), toute la zone en un seul appel de dessin.
+## Remplace le maillage lointain (_far_mesh, gardé pour comparer) depuis le 21 déc. : plus de bascule de forme
+## au loin, et 4 triangles par arbre au lieu d'une centaine.
+func _image_node(list: Array) -> MultiMeshInstance3D:
+	var qm := QuadMesh.new()
+	qm.size = Vector2.ONE
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = qm
+	mm.instance_count = list.size()
+	var cadres := TreeModels.image_frames()
+	var box := AABB()
+	var lod_min := INF
+	var centres: Array[Vector3] = []
+	for i in list.size():
+		var e: Array = list[i]
+		var t: Transform3D = e[0]
+		var md: TreeModels.Model = TreeModels.get_model(e[1], true)
+		var cd: Array = cadres[md.name]
+		var sxz := t.basis.x.length()
+		var sy := t.basis.y.length()
+		var yaw := atan2(-t.basis.x.z, t.basis.x.x) # Basis(UP, yaw).x = (cos, 0, -sin)
+		var h := float(cd[0]) * sy
+		var c := t.origin + Vector3(0, h, 0)
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(cd[1] * sxz, cd[1] * sy, cd[2] * sxz)), c))
+		mm.set_instance_custom_data(i, Color(yaw, float(e[1]), h, e[2]))
+		var r := float(cd[1]) * maxf(sxz, sy) * 0.5
+		var b := AABB(c - Vector3.ONE * r, Vector3.ONE * r * 2.0)
+		box = b if i == 0 else box.merge(b)
+		centres.append(t.origin)
+		lod_min = minf(lod_min, md.lod1)
+	mm.custom_aabb = box
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = TreeModels.image_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Comme _far_mesh : la zone est sautée tant qu'aucun de ses arbres ne peut avoir basculé
+	var centre := box.get_center()
+	var reach := 0.0
+	for p in centres:
+		reach = maxf(reach, p.distance_to(centre))
+	mi.visibility_range_begin = maxf(lod_min - reach - 1.0, 0.0)
 	return mi
 
 

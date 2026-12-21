@@ -118,6 +118,8 @@ static func _load_dessin() -> void:
 		m.mesh = _dessin(m, a, 0.0, m.lod0, ec[0])
 		if m.lod1 > m.lod0:
 			m.mid = _dessin(m, (scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0), m.lod0, m.lod1, ec[1])
+			# Plus loin, l'image de ce maillage (tree_image.gdshader) : il ne glisse plus vers le maillage lointain
+			(m.mid.surface_get_material(0) as ShaderMaterial).set_shader_parameter("vers_image", true)
 		_toon.append(m)
 	scene.free()
 
@@ -130,6 +132,31 @@ const ECLAT := {
 	"sapin_a": [1.50, 1.38], "sapin_b": [1.41, 1.22], "sapin_c": [1.38, 1.40],
 	"tremble": [1.05, 1.12], "buisson": [1.0, 1.065],
 }
+
+
+static var _image_mat: ShaderMaterial
+static var _image_frames := {}
+
+
+## Images des arbres stylisés vus de loin (tools/rendu/imposteurs.gd) : par modèle, [hauteur du centre,
+## côté de l'image vue de côté, côté vue d'en haut] dans le repère du modèle.
+static func image_frames() -> Dictionary:
+	if _image_frames.is_empty():
+		_image_frames = JSON.parse_string(FileAccess.get_file_as_string("res://assets/parcours/objets/arbres_images.json"))
+	return _image_frames
+
+
+static func image_material() -> ShaderMaterial:
+	if _image_mat == null:
+		_image_mat = ShaderMaterial.new()
+		_image_mat.shader = preload("res://game/world/tree_image.gdshader")
+		_image_mat.set_shader_parameter("atlas", load("res://assets/parcours/objets/arbres_images.png"))
+		_image_mat.set_shader_parameter("atlas_n", load("res://assets/parcours/objets/arbres_images_n.png"))
+		_image_mat.set_shader_parameter("buisson", float(BUISSON))
+	# Distances de bascule (elles suivent le niveau de détail)
+	_image_mat.set_shader_parameter("lod_arbre", TOON_LOD1 * detail)
+	_image_mat.set_shader_parameter("lod_buisson", BUISSON_LOD1 * detail)
+	return _image_mat
 
 
 static func _dessin(m: Model, a: Array, d0: float, d1: float, eclat := 1.0) -> ArrayMesh:

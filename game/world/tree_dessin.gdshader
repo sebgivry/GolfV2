@@ -16,6 +16,11 @@ uniform float lod1 = 70.0;
 // maillage suivant sont plus sombres que ce maillage (aiguilles repliées les unes sur les autres) ; sans ce
 // rattrapage, ils s'éclaircissaient d'un coup de 20 % à la bascule (survol du trou 6, 21 déc.).
 uniform float eclat = 1.0;
+// Maillage moyen suivi d'images (game/world/tree_image.gdshader) : plus de glissement vers le maillage lointain,
+// l'image est prise de ce maillage même (tools/rendu/imposteurs.gd).
+uniform bool vers_image = false;
+// Précalcul des images (tools/rendu/imposteurs.gd) : 0 = jeu ; 1 = couleur sans lumière ; 2 = normale ; 3 = occlusion.
+uniform int sortie = 0;
 uniform float height = 10.0;
 uniform vec3 crown_c;
 uniform vec3 crown_r = vec3(3.0);
@@ -45,7 +50,7 @@ void vertex() {
 		VERTEX = vec3(0.0, -1.0e6, 0.0);
 	} else {
 		// Glissement vers le maillage suivant, sur le dernier quart de la distance
-		float m = smoothstep(lod1 * 0.76, lod1 * 0.985, dist);
+		float m = vers_image ? 0.0 : smoothstep(lod1 * 0.76, lod1 * 0.985, dist);
 		glisse = m;
 		// Petites feuilles détachées : elles rentrent dans le bouquet entre 20 et 40 m. Plus loin, elles ne font
 		// qu'un ou deux pixels à l'écran et clignotaient au téléphone (vues en survol : « des feuilles qui
@@ -82,5 +87,11 @@ void fragment() {
 	ecorce = mix(ecorce, teinte2 * (0.5 + im.g), im.b * mix(0.95, 0.85 * (1.0 - smoothstep(0.3, 2.6, haut)), pied));
 	// Feuilles plus ou moins tournées vers le soleil : taches de lumière franches du côté éclairé
 	vec3 nf = normalize(n + SUN_DIR * t * 1.5 * leaf * grain);
-	ALBEDO = mix(ecorce, COLOR.rgb * tint * g, leaf) * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a) * mix(1.0, eclat, glisse);
+	vec3 alb = mix(ecorce, COLOR.rgb * tint * g, leaf);
+	ALBEDO = alb * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a) * mix(1.0, eclat, glisse);
+	if (sortie > 0) {
+		// Valeurs écrites telles quelles dans l'image (la sortie de l'écran les encode en sRGB : on l'annule)
+		vec3 v = sortie == 1 ? alb : (sortie == 2 ? nf * 0.5 + 0.5 : vec3(COLOR.a, leaf, 0.0));
+		ALBEDO = sortie == 1 ? v : mix(v / 12.92, pow((v + 0.055) / 1.055, vec3(2.4)), step(0.04045, v));
+	}
 }
