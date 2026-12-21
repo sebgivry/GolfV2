@@ -273,7 +273,7 @@ void fragment() {
 	c = mix(c, srgb(SAND) * 0.85, splash * 0.5 * near_f * (1.0 - vif));
 	float lip = (1.0 - smoothstep(0.0, 0.45, sand)) * step(0.0, sand);
 	c *= 1.0 - 0.25 * lip * (1.0 - vif);
-	if (vif > 0.0) {
+	if (vif > 0.0 && sand < 0.7) { // (seulement près du sable : le reste de l'écran ne paie rien)
 		float trait = edge_band(sand, 0.13, 0.015); // liseré net, juste dehors
 		float levre = edge_band(sand - 0.13, 0.42, 0.03); // gazon de la lèvre, juste après
 		c *= 1.0 + vif * (0.13 * levre - 0.42 * trait);
@@ -290,7 +290,7 @@ void fragment() {
 		sand_c *= 1.0 + vif * net * s1 * vec3(0.075, 0.085, 0.11);
 		// Coupe de terre : bande franche de 14 cm (bords nets à toute distance), puis la face de sable
 		// sous la berge, plus sombre et plus chaude, qui s'éclaircit vers le fond
-		float coupe = edge_band(sand, -0.14, 0.012);
+		float coupe = sand > -1.0 ? edge_band(sand, -0.14, 0.012) : 0.0;
 		sand_c *= mix(vec3(1.0), vec3(0.80, 0.76, 0.70), vif * (1.0 - smoothstep(0.14, 0.9, -sand)) * (1.0 - coupe));
 		sand_c = mix(sand_c, srgb(vec3(0.50, 0.37, 0.23)) * (1.0 + ph.b * 0.5), vif * 0.9 * coupe);
 	}

@@ -28,6 +28,9 @@ func _sans_limite() -> void:
 
 func _process(_delta: float) -> bool:
 	frames += 1
+	if frames == 3 and OS.get_environment("HAUTE") != "": # HAUTE=1 : qualité Haute (détails Haute)
+		main.ui.render_quality = 1
+		TreeModels.set_detail(TreeModels.DETAIL_HAUTE)
 	if frames == 5:
 		main.round_course = main.longchamp()
 		main.mode = "parcours"

@@ -22,6 +22,8 @@ const SWING_TILT := 6.0 ## la balle est à ce nombre de degrés sous le centre d
 const SWING_S := 0.35 ## durée du passage à la vue d'élan (s)
 const CUP_CAM_DIST := 1.0
 const PUTT_BALL_DEG := 4.0 ## putting, à l'adresse : la balle est à ce nombre de degrés sous le centre de l'image
+const PUTT_EYE_BACK := 1.7 ## putting, à l'adresse : recul de l'œil derrière la balle (m)
+const PUTT_EYE_UP := 0.2 ## hauteur de l'œil au-dessus du green (m) ; bas = pentes plus lisibles (demande du 21 déc.)
 
 var game: Node
 var course: Course
@@ -922,7 +924,7 @@ func _putt_camera(g: Node, delta: float) -> void:
 	var dy := sin(a)
 	# À l'adresse : accroupi derrière la balle, l'œil bas dans l'axe balle-visée, le regard vers le
 	# trou : le green penche sous les yeux comme quand on lit un putt (la balle reste en bas de l'image)
-	var cam_target := gp3(fx - dx * 1.4, fy - dy * 1.4, 0.36) # œil plus bas (demande du 19 déc.) : on lit mieux la pente
+	var cam_target := gp3(fx - dx * PUTT_EYE_BACK, fy - dy * PUTT_EYE_BACK, PUTT_EYE_UP)
 	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.5, 12.0)
 	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead, fy + dy * ahead, 0.02)
 	if not rolling and not holed:
@@ -931,7 +933,7 @@ func _putt_camera(g: Node, delta: float) -> void:
 		var bp := gp3(fx, fy)
 		var dep := atan2(cam_target.y - bp.y, Vector2(bp.x - cam_target.x, bp.z - cam_target.z).length())
 		var pitch := dep - deg_to_rad(PUTT_BALL_DEG)
-		target = cam_target + (Vector3(dx, 0.0, dy) * cos(pitch) - Vector3(0.0, sin(pitch), 0.0)) * (ahead + 1.4)
+		target = cam_target + (Vector3(dx, 0.0, dy) * cos(pitch) - Vector3(0.0, sin(pitch), 0.0)) * (ahead + PUTT_EYE_BACK)
 	var to_hole := Vector2(green.hole_x - g.ball_x, green.hole_y - g.ball_y)
 	if not rolling and not holed and g._drop < 0.0:
 		_cup_cam = false

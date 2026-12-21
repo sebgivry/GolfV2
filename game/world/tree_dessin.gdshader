@@ -38,7 +38,10 @@ void vertex() {
 	float dist = distance(foot, CAMERA_POSITION_WORLD);
 	leaf = min(UV.x, 1.0);
 	glisse = 0.0;
-	if (dist < lod0 || dist >= lod1) {
+	// Petites feuilles détachées (UV.x = 2) : plus du tout dessinées depuis le 21 déc. Elles sortaient de la
+	// couronne entre 40 et 20 m (« des choses qui apparaissent dans l'arbre quand on s'approche ») et
+	// coûtaient des triangles et des pixels ; le bord du feuillage reste découpé par les bouquets.
+	if (dist < lod0 || dist >= lod1 || UV.x > 1.5) {
 		VERTEX = vec3(0.0, -1.0e6, 0.0);
 	} else {
 		// Glissement vers le maillage suivant, sur le dernier quart de la distance
