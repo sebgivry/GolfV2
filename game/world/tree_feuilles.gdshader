@@ -55,10 +55,9 @@ void fragment() {
 	// Coin de l'image (UV interpolé de -1 à 1) -> case de l'atlas (haut de l'image = y du coin)
 	vec2 st = (cas_uv + vec2(UV.x * 0.5 + 0.5, 0.5 - UV.y * 0.5)) / 4.0;
 	// Découpe nette, mais couleur et relief des feuilles un peu adoucis (moins de scintillement au loin)
-	float flou = clamp((distance(CAMERA_POSITION_WORLD, w_p) - 30.0) / 40.0, 0.0, 1.5); // de près : net
 	vec4 col = texture(bouquets, st);
-	col.rgb = texture(bouquets, st, flou).rgb;
-	vec4 nm = texture(bouquets_n, st, flou);
+	col.rgb = texture(bouquets, st, 1.0).rgb;
+	vec4 nm = texture(bouquets_n, st, 1.0);
 	// Normale de la feuille, vue de face, tournée avec l'image, puis dans le monde
 	vec3 nv = nm.xyz * 2.0 - 1.0;
 	nv.xy = vec2(nv.x * rot.x - nv.y * rot.y, nv.x * rot.y + nv.y * rot.x);
