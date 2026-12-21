@@ -78,6 +78,8 @@ func _ready() -> void:
 	world = GolfWorld.new()
 	world.game = self
 	world.realtime_shadows = ui.render_quality == 1
+	# Temps de la carte graphique par image, lu par le régulateur de cadence (_pace_cap)
+	RenderingServer.viewport_set_measure_render_time(ui.viewport.get_viewport_rid(), true)
 	TreeModels.set_detail(1.0) # détails normaux dans toutes les qualités (choix du 21 déc., banc d'essai 4)
 	world.grass_enabled = grass_3d
 	green_view = world
@@ -238,6 +240,7 @@ func new_hole(s: int) -> void:
 
 func _load_hole(s: int) -> void:
 	seed_value = s
+	_pace_grace = PACE_GRACE_S
 	_drop = -1.0
 	_awaiting = false
 	_next_left = -1.0
@@ -594,6 +597,15 @@ var _pace_t := 0.0 ## temps passé dans la fenêtre actuelle (s)
 var _pace_n := 0 ## images dans la fenêtre
 var _pace_late := 0 ## images en retard dans la fenêtre
 var _pace_calm := 0.0 ## temps passé sans retard notable (s)
+var _pace_grace := 0.0 ## (s) début de trou : pas de repli (shaders et images du trou qui se préparent)
+var _pace_work := 0.0 ## somme des temps de travail de la carte graphique dans la fenêtre (ms)
+## Après un changement de trou, les premières images sont lentes le temps que le téléphone prépare les
+## shaders et envoie les images du trou : le régulateur ne les compte pas (vidéo du trou 5, 21 déc. :
+## il basculait à 40 images/s au départ et y restait pendant tout le vol).
+const PACE_GRACE_S := 4.0
+## À 40 images/s, on revient à 60 dès que la carte graphique n'a plus besoin que de ce temps par image (ms),
+## même pendant un vol (changer de cadence ne coûte rien, contrairement à la résolution).
+const PACE_BACK_MS := 12.5
 var bench_on := false ## banc d'essai : sans limite de cadence (jusqu'à 120 sur ton écran), pas d'adaptation
 
 
@@ -603,16 +615,26 @@ func _pace_cap() -> int:
 	var dt := get_process_delta_time()
 	if dt <= 0.0 or dt > 0.25: # chargement, retour d'arrière-plan : on ignore
 		return _pace
+	if _pace_grace > 0.0:
+		_pace_grace -= dt
+		_pace_t = 0.0
+		_pace_n = 0
+		_pace_late = 0
+		_pace_work = 0.0
+		return _pace
 	_pace_t += dt
 	_pace_n += 1
+	_pace_work += RenderingServer.viewport_get_measured_render_time_gpu(ui.viewport.get_viewport_rid())
 	if dt > (1.0 / 30.0 if _pace == 40 else PACE_LATE_S):
 		_pace_late += 1
 	if _pace_t < PACE_WINDOW:
 		return _pace
 	var late := float(_pace_late) / maxf(_pace_n, 1)
+	var work := _pace_work / maxf(_pace_n, 1)
 	_pace_t = 0.0
 	_pace_n = 0
 	_pace_late = 0
+	_pace_work = 0.0
 	var moving := is_rolling()
 	if late > 0.2:
 		_pace_calm = 0.0
@@ -624,7 +646,10 @@ func _pace_cap() -> int:
 				_pace = 40
 	elif late < 0.04:
 		_pace_calm += PACE_WINDOW
-		if _pace == 40 and _pace_calm >= 8.0 and not moving:
+		if _pace == 40 and work > 0.0 and work < PACE_BACK_MS:
+			_pace = 60 # la scène est redevenue légère
+			_pace_calm = 0.0
+		elif _pace == 40 and _pace_calm >= 8.0 and not moving:
 			_pace = 60 # on réessaie 60
 			_pace_calm = 0.0
 		elif _pace == 60 and _pace_calm >= 6.0 and not moving and ui.raise_dyn_scale():

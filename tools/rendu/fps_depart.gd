@@ -4,8 +4,9 @@ extends SceneTree
 ## Affiche la médiane et le 95e centile du temps d'image, le temps de la carte graphique, les
 ## appels de dessin et les triangles. Ne rien lancer d'autre pendant la mesure.
 
-const CHAUFFE := 240
-const MESURE := 1200
+## (variables d'environnement CHAUFFE et MESURE pour un relevé rapide de plusieurs trous)
+var CHAUFFE := int(OS.get_environment("CHAUFFE")) if OS.get_environment("CHAUFFE") != "" else 240
+var MESURE := int(OS.get_environment("MESURE")) if OS.get_environment("MESURE") != "" else 1200
 
 var main: Node
 var frames := 0
@@ -28,8 +29,9 @@ func _sans_limite() -> void:
 
 func _process(_delta: float) -> bool:
 	frames += 1
-	if frames == 3 and OS.get_environment("HAUTE") != "": # HAUTE=1 : qualité Haute (détails Haute)
-		main.ui.render_quality = 1
+	if frames == 3 and OS.get_environment("QUALITE") != "": # QUALITE=0, 1 ou 2 (défaut : celle du jeu)
+		main.ui.render_quality = int(OS.get_environment("QUALITE"))
+	if frames == 3 and OS.get_environment("HAUTE") != "": # HAUTE=1 : arbres en détails Haute
 		TreeModels.set_detail(TreeModels.DETAIL_HAUTE)
 	if frames == 5:
 		main.round_course = main.longchamp()
@@ -46,6 +48,12 @@ func _process(_delta: float) -> bool:
 		RenderingServer.viewport_set_measure_render_time(main.ui.viewport.get_viewport_rid(), true)
 		# Le jeu se limite à 60 ou 40 images/s à chaque image (main.gd, _pace_cap) : on lève la limite après lui
 		RenderingServer.frame_pre_draw.connect(_sans_limite)
+	if frames == 12 and OS.get_environment("CACHER") != "":
+		# CACHER=golfer,tree_dessin,flore... : masque ce qui est dessiné avec un shader (ou une scène) dont le
+		# chemin contient un de ces mots, pour mesurer ce que coûte chaque élément. LISTE=1 : compte par shader.
+		_cacher(main.world, OS.get_environment("CACHER").split(","))
+		for k in _vus:
+			print("SHADER %s : %d" % [k, _vus[k]])
 	if frames == 10:
 		# 3D à la résolution d'un téléphone (1080 de large), même si la fenêtre est plus petite
 		main.ui.view_container.scale = Vector2.ONE
@@ -66,3 +74,26 @@ func _process(_delta: float) -> bool:
 		rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 		rs.get_rendering_info(rs.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME) / 1000, main.ui.viewport.size])
 	return true
+
+
+var _vus := {}
+
+
+func _cacher(n: Node, mots: PackedStringArray) -> void:
+	var nom := ""
+	if n is GeometryInstance3D:
+		var m: Material = (n as GeometryInstance3D).material_override
+		if m == null and n is MeshInstance3D and (n as MeshInstance3D).mesh != null and (n as MeshInstance3D).mesh.get_surface_count() > 0:
+			m = (n as MeshInstance3D).mesh.surface_get_material(0)
+		if m == null and n is MultiMeshInstance3D and (n as MultiMeshInstance3D).multimesh != null and (n as MultiMeshInstance3D).multimesh.mesh != null:
+			m = (n as MultiMeshInstance3D).multimesh.mesh.surface_get_material(0)
+		nom = (m as ShaderMaterial).shader.resource_path if m is ShaderMaterial and (m as ShaderMaterial).shader != null else (m.get_class() if m != null else "aucun")
+		_vus[nom] = _vus.get(nom, 0) + 1
+	var sc: Script = n.get_script()
+	var ctx: String = nom + " " + (sc.resource_path if sc != null else "")
+	for w in mots:
+		if w != "" and w in ctx and n is Node3D:
+			(n as Node3D).visible = false
+			return
+	for c in n.get_children():
+		_cacher(c, mots)
