@@ -169,7 +169,7 @@ func _finish() -> void:
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = _saved_msaa
 	main.bench_on = false
-	TreeModels.set_detail(TreeModels.DETAIL_HAUTE if main.ui.render_quality == 1 else 1.0)
+	TreeModels.set_detail(1.0)
 	main._pace = 60
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()

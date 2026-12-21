@@ -24,7 +24,7 @@ var spin_ctl := 0
 var side_ctl := 0
 var mode_ft := 50
 var style := "shade"
-var _quality := 0 ## netteté de la 3D (réglage lu avant que l'interface existe)
+var _quality := 1 ## netteté de la 3D (réglage lu avant que l'interface existe)
 var grass_3d := true ## herbe 3D dans le rough (réglage, purement visuel)
 var show_fps := false ## compteur FPS (réglage)
 var _coach := true ## aide pas à pas (réglage lu avant que l'interface existe)
@@ -78,7 +78,7 @@ func _ready() -> void:
 	world = GolfWorld.new()
 	world.game = self
 	world.realtime_shadows = ui.render_quality == 1
-	TreeModels.set_detail(TreeModels.DETAIL_HAUTE if ui.render_quality == 1 else 1.0)
+	TreeModels.set_detail(1.0) # détails normaux dans toutes les qualités (choix du 21 déc., banc d'essai 4)
 	world.grass_enabled = grass_3d
 	green_view = world
 	course_view = world
@@ -1302,7 +1302,6 @@ func _make_menu() -> void:
 		ui.render_quality = q
 		ui.dyn_scale = 1.0
 		ui.apply_render_scale()
-		TreeModels.set_detail(TreeModels.DETAIL_HAUTE if q == 1 else 1.0) # au prochain trou
 		course_view.realtime_shadows = ui.render_quality == 1
 		course_view.apply_shadows()
 		menu.set_quality_label(ui.render_quality)
@@ -1451,7 +1450,7 @@ func _load_settings() -> void:
 		show_fps = cfg.get_value("affichage", "fps", false)
 		_coach = cfg.get_value("jeu", "aide_pas_a_pas", true)
 		vibrate_on = cfg.get_value("jeu", "vibrations", true)
-		_quality = clampi(cfg.get_value("affichage", "nettete", 0), 0, GameUI.QUALITY_NAMES.size() - 1)
+		_quality = clampi(cfg.get_value("affichage", "nettete", 1), 0, GameUI.QUALITY_NAMES.size() - 1)
 		difficulty = clampi(cfg.get_value("jeu", "niveau", Shot.DEFAULT_LEVEL), 0, Shot.LEVELS.size() - 1)
 
 

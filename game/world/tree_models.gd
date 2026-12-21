@@ -26,8 +26,8 @@ const BUISSON_LOD0 := 32.0
 const BUISSON_LOD1 := 85.0
 
 
-## Niveau de détail des arbres : 1 = normal ; en qualité Haute, les arbres gardent leur forme détaillée
-## plus loin (distances de bascule multipliées). Pris en compte au chargement du trou suivant.
+## Niveau de détail des arbres : 1 = normal (utilisé partout depuis le 21 déc.). DETAIL_HAUTE ne sert plus
+## qu'au banc d'essai (passe « détails Haute ») : trop lourd en jeu. Pris en compte au chargement du trou suivant.
 const DETAIL_HAUTE := 2.0 # banc d'essai 3 (19 déc.) : 1,5 tenait 60 images/s sans retard, on pousse
 static var detail := 1.0
 

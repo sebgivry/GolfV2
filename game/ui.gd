@@ -1460,7 +1460,7 @@ func _outline(l: Label) -> void:
 ## ce qui donne une image 3D à la résolution de l'écran, sans agrandissement.
 ## Qualité : 0 = auto (pleine résolution jusqu'à environ 3,7 millions de pixels, un peu moins
 ## au-delà pour garder la fluidité), 1 = maximale (toujours pleine résolution), 2 = économie.
-var render_quality := 0
+var render_quality := 1 ## par défaut : Haute (MSAA 4x, pleine résolution), choix du 21 déc.
 const QUALITY_NAMES := ["Équilibrée", "Haute", "Économie"]
 
 
