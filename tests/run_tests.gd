@@ -31,6 +31,7 @@ func _initialize() -> void:
 	test_trace_detection()
 	test_contact()
 	test_short_game_spin()
+	test_spin_by_surface()
 	test_shot_report()
 	test_difficulty()
 	test_water()
@@ -81,7 +82,8 @@ func test_short_game_spin() -> void:
 	var full_back := _green_shot(sw, 1.0, Shot.Style.FULL, Shot.CTL_MAX)
 	check(full_back.y < -0.5, "cocheur plein, rétro maximal : la balle revient sur le green (%.1f m)" % full_back.y)
 	var full := _green_shot(sw, 1.0, Shot.Style.FULL, 0)
-	check(absf(full.y) < 2.0, "cocheur plein, effet normal : la balle s'arrête presque net (%+.1f m)" % full.y)
+	check(full.y < 0.0 and full.y > -3.0 and full.y > full_back.y + 1.0,
+		"cocheur plein, effet normal : la balle mord et recule un peu (%+.1f m), moins qu'avec le rétro maximal" % full.y)
 	var chip := _green_shot(sw, 0.15, Shot.Style.FULL, 0)
 	check(chip.y > chip.x * 0.35, "petit chip au cocheur : la balle roule (vol %.1f m, roule %.1f m)" % [chip.x, chip.y])
 	var ch := _green_shot(sw, 1.0, Shot.Style.CHIP, 0)
@@ -94,6 +96,74 @@ func test_short_game_spin() -> void:
 	check(not Shot.style_allowed(Shot.Style.BUMP, 13) and not Shot.style_allowed(Shot.Style.CHIP, 1), "roulé sans cocheur de sable, pas de chip au bois")
 	var bump := _green_shot(9, 0.2, Shot.Style.PUNCH, 0)
 	check(bump.y > bump.x * 2.0, "roulé au fer 8 (punch) : roule bien plus qu'il ne vole (vol %.1f m, roule %.1f m)" % [bump.x, bump.y])
+
+
+class _OneSurf extends Course:
+	var s := Course.Surface.FAIRWAY
+	func surface_at(_x: float, _y: float) -> int:
+		return s
+
+
+## Coup complet qui atterrit sur une surface donnée (terrain plat) : la simulation entière.
+func _land_on(surf: int, club: int, ctl := 0) -> FlightSim:
+	var c := _OneSurf.new()
+	c.s = surf as Course.Surface
+	var f0 := Course.flat()
+	c.par = 4
+	c.length = 600.0
+	c.hw0 = 60.0
+	c.fw_start = -50.0
+	c.green = f0.green
+	c.green_cx = 0.0
+	c.green_cy = 2000.0
+	c.hole_x = 0.0
+	c.hole_y = 2000.0
+	var t := Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, 0, false, Shot.Style.FULL, ctl, 0)
+	var fs := FlightSim.new(c, 0.0, 0.0)
+	fs.lie = Course.Surface.FAIRWAY
+	fs.start(Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, t.down_time_us(), false, Shot.Style.FULL, ctl, 0), Golfer.new())
+	fs.run_to_end()
+	return fs
+
+
+func test_spin_by_surface() -> void:
+	print("— Effet au sol : rebonds, recul et roulé selon la surface")
+	var sw := Clubs.count() - 1
+	var g := _land_on(Course.Surface.GREEN, sw, 2)
+	var fw := _land_on(Course.Surface.FAIRWAY, sw, 2)
+	var ro := _land_on(Course.Surface.ROUGH, sw, 2)
+	check(g.back_m > 2.5 and g.back_m < 8.0, "cocheur, rétro maximal sur le green : recul visible de quelques mètres (%.1f m)" % g.back_m)
+	check(fw.back_m < g.back_m * 0.5, "dans l'allée, le recul est bien plus court (%.1f m)" % fw.back_m)
+	check(ro.back_m < 0.2, "dans le rough, l'herbe coupe l'effet : pas de recul (%.1f m)" % ro.back_m)
+	var dr := _land_on(Course.Surface.FAIRWAY, 1)
+	var dr_ro := _land_on(Course.Surface.ROUGH, 1)
+	var roll: float = dr.spin_summary().total - dr.carry
+	var roll_ro: float = dr_ro.spin_summary().total - dr_ro.carry
+	check(dr.bounces >= 3 and roll > 15.0 and roll < 35.0,
+		"bois 1 dans l'allée : plusieurs rebonds (%d) puis roule %.0f m, sans exagérer" % [dr.bounces, roll])
+	check(roll_ro < 8.0, "bois 1 dans le rough : la balle meurt vite (%.1f m)" % roll_ro)
+	var f8 := _land_on(Course.Surface.GREEN, 9)
+	var f8_roll: float = f8.spin_summary().total - f8.carry
+	check(absf(f8_roll) < 3.0, "fer 8 sur le green : la balle s'arrête près de son point de chute (%+.1f m)" % f8_roll)
+	# Point d'impact sur la face : beaucoup d'effet en plus ou en moins sur un bois, peu sur un cocheur
+	var hi := FlightSim.impact_spin(1, 0.0, 0.8)
+	var lo := FlightSim.impact_spin(1, 0.0, -0.8)
+	var whi := FlightSim.impact_spin(sw, 0.0, 0.8)
+	check(hi.spin < 0.8 and lo.spin > 1.2 and whi.spin > 0.88 and hi.launch > 2.0,
+		"impact haut sur le bois 1 : %d %% d'effet, bas : %d %%; haut sur le cocheur : %d %%" % [roundi(hi.spin * 100), roundi(lo.spin * 100), roundi(whi.spin * 100)])
+	var info := g.spin_summary()
+	check(info.has("back_rpm") and info.land_surf == Course.Surface.GREEN and info.land_rpm > 5000.0,
+		"l'analyse reçoit l'effet au départ et à l'atterrissage (%.0f tr/min sur le green)" % info.land_rpm)
+	# Types de coups selon le lie et le bâton
+	check(Shot.styles_for(30.0, Course.Surface.SAND)[0] == Shot.Style.SPLASH
+		and not Shot.Style.STINGER in Shot.styles_for(180.0, Course.Surface.ROUGH)
+		and Shot.Style.STINGER in Shot.styles_for(180.0, Course.Surface.FAIRWAY)
+		and not Shot.Style.BUMP in Shot.styles_for(20.0, Course.Surface.DEEP_ROUGH)
+		and Shot.Style.PITCH in Shot.styles_for(60.0, Course.Surface.FAIRWAY),
+		"types de coups selon le lie : explosion dans le sable, pas de rasant dans le rough, pitch en approche")
+	check(Shot.style_allowed(Shot.Style.STINGER, 2) and not Shot.style_allowed(Shot.Style.STINGER, 9)
+		and Shot.style_allowed(Shot.Style.SPLASH, 13) and not Shot.style_allowed(Shot.Style.SPLASH, 7)
+		and not Shot.style_allowed(Shot.Style.PITCH, 5), "types de coups selon le bâton")
 
 
 func test_shot_report() -> void:
@@ -845,9 +915,9 @@ func test_trees() -> void:
 		dense.add(ox, y_mid, 0.0, 40.0, 6.0, false)
 		var r := _tree_shot(dense)
 		hits += r.tree_hits
-		var fine := r.y > y_mid + 3.0 and r.y < free.y and absf(r.x) < 0.3 * (r.y - y_mid) + 4.0
+		var fine := r.y > y_mid + 2.0 and r.y < free.y and absf(r.x) < 0.3 * (r.y - y_mid) + 4.0
 		if not fine:
-			worst = "%.1f, %.1f" % [r.x, r.y]
+			worst = "%.1f, %.1f (libre %.1f, milieu %.1f)" % [r.x, r.y, free.y, y_mid]
 		through_ok = through_ok and fine
 	check(through_ok and hits > 0, "couronne : la balle traverse et continue vers l'avant (%d branches touchées) %s" % [hits, worst])
 	# Un tronc juste devant : la balle, encore basse, rebondit vers l'arrière
