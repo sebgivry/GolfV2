@@ -617,7 +617,9 @@ func _process(delta: float) -> void:
 		# frappée : ball_z n'est pas encore à jour (0, hauteur absolue). Sans ce test, là où le sol est
 		# sous l'altitude 0 (dès le 2e coup, souvent), la balle flottait au-dessus du sol pendant l'élan.
 		var bz: float = g.ball_z if (play.flight != null and moving and g._hold <= 0.0) else ground
-		bs = clampf(dist_cam / 25.0, 1.5, 12.0) if g.view3d else clampf(dist_cam / 25.0, 1.5, 40.0)
+		# Balle grossie avec la distance (comme dans les jeux de golf) : on la suit au vol et on la voit
+		# rebondir et rouler même de loin
+		bs = clampf(dist_cam / 16.0, 1.5, 14.0) if g.view3d else clampf(dist_cam / 25.0, 1.5, 40.0)
 		# Le creux affiché des bunkers : la balle au sol (ou qui y descend) s'y pose
 		var dip: float = self.ground.sand_dip(play.x, play.y) if self.ground != null else 0.0
 		var near_g := 1.0 - clampf((bz - ground) / 1.5, 0.0, 1.0)
@@ -625,7 +627,14 @@ func _process(delta: float) -> void:
 		ball_shadow.visible = not holed
 		ball_shadow.position = Vector3(play.x + 0.01, ground - dip + 0.004, play.y + 0.008)
 		if moving and bz <= ground + 0.05:
-			Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
+			var fl: FlightSim = play.flight
+			if fl != null and fl.phase == FlightSim.Phase.ROLL:
+				# La balle tourne selon son effet, pas selon son déplacement : on voit le rétro-effet
+				# (elle glisse vers l'avant en tournant vers l'arrière, puis revient)
+				var q := Vector3(fl.qx, 0.0, fl.qy) * delta
+				Props.roll_ball(ball, ball.position, ball.position + q, BALL_R * bs)
+			else:
+				Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
 	ball.scale = Vector3.ONE * bs
 	ball.position = bp
 	ball_shadow.scale = Vector3.ONE * minf(bs, 1.5)
@@ -669,13 +678,16 @@ func _process(delta: float) -> void:
 		marker.look_at_from_position((a + b) * 0.5, b)
 	# ---- traînées
 	var pts: PackedVector3Array = g.flight_trail
-	if moving and play.flight != null and play.putt == null and not pts.is_empty():
+	# La trace montre seulement le vol : elle s'arrête au premier impact et s'efface vite, pour
+	# qu'on voie la balle elle-même rebondir, mordre et rouler
+	var landed: bool = play.flight != null and play.flight.bounces > 0
+	if moving and play.flight != null and play.putt == null and not pts.is_empty() and not landed:
 		pts = pts.duplicate()
 		var head := Vector3(play.x, play.flight.z, play.y)
 		if head.distance_to(pts[-1]) > 0.02:
 			pts.append(head)
 	# La trace s'efface en 2,5 s quand la balle s'arrête (elle restait plantée dans le ciel)
-	_trail_fade = 1.0 if moving else maxf(_trail_fade - delta / 2.5, 0.0)
+	_trail_fade = 1.0 if moving and not landed else maxf(_trail_fade - delta / 0.7, 0.0)
 	_update_trail(pts if _trail_fade > 0.0 else PackedVector3Array())
 	_update_putt_trail(g.trail, play.putt != null and moving, g.ball_x, g.ball_y)
 	_update_camera(g, delta, putting)
@@ -751,10 +763,13 @@ func _update_trail(points: PackedVector3Array) -> void:
 		var side := dir.cross(cam - p)
 		side = side.normalized() if side.length() > 0.05 * p.distance_to(cam) else Vector3(-dir.z, 0, dir.x).normalized()
 		var t := float(i) / float(n - 1)
-		var w := clampf(p.distance_to(cam) * 0.0055, 0.08, 1.8) * (0.55 + 0.45 * t)
-		# Près de la caméra, la trace s'efface : sinon elle barre l'écran d'un gros trait (« V » au rebond)
+		var w := clampf(p.distance_to(cam) * 0.0032, 0.05, 1.0) * (0.5 + 0.5 * t)
+		# Fin et discret, et transparent sur ses derniers mètres : la balle reste bien visible devant.
+		# Près de la caméra, la trace s'efface aussi : sinon elle barre l'écran d'un gros trait
+		var to_head := points[n - 1].distance_to(points[i])
+		var near_head := smoothstep(0.5, 6.0, to_head)
 		var near := smoothstep(6.0, 22.0, p.distance_to(cam))
-		var col := Color(1, 1, 1, (0.12 + 0.8 * t * t) * _trail_fade * near)
+		var col := Color(1, 1, 1, (0.08 + 0.55 * t * t) * _trail_fade * near_head * near)
 		trail_mesh.surface_set_color(col)
 		trail_mesh.surface_set_uv(Vector2(0, t))
 		trail_mesh.surface_add_vertex(p - side * w)

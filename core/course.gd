@@ -13,15 +13,26 @@ extends RefCounted
 enum Surface { TEE, FAIRWAY, ROUGH, DEEP_ROUGH, SAND, FRINGE, GREEN, WATER }
 const SURFACE_NAMES := ["départ", "allée", "rough", "gros rough", "sable", "collet", "green", "eau"]
 
-## Freinage au roulement, en multiple du freinage du green (Stimp).
-const ROLL_DECEL := [1.7, 1.7, 6.0, 12.0, 40.0, 3.0, 1.0, 40.0]
-## Rebond : part de la vitesse verticale gardée (multiplie le modèle de base) et adhérence.
-const BOUNCE := [1.0, 1.0, 0.55, 0.35, 0.08, 0.9, 0.9, 0.0]
-const GRIP := [0.5, 0.5, 0.6, 0.7, 0.9, 0.5, 0.55, 1.0]
+## Freinage au roulement, en multiple du freinage du green (Stimp). Une allée roule comme un green
+## à 4 ou 5 pieds au Stimpmeter : environ deux fois plus de freinage qu'un green à 10.
+const ROLL_DECEL := [2.2, 2.2, 7.0, 14.0, 40.0, 3.2, 1.0, 40.0]
+## Rebond : part de la vitesse verticale gardée (multiplie le modèle de base, mesuré sur un green).
+## Une allée tondue court sur un sol ferme rebondit nettement plus qu'un green arrosé.
+const BOUNCE := [1.7, 1.7, 0.6, 0.35, 0.08, 1.2, 1.0, 0.0]
+## Frottement de glissement balle-gazon (Penner : environ 0,4 sur un green).
+const GRIP := [0.42, 0.42, 0.55, 0.65, 0.9, 0.42, 0.45, 1.0]
 ## Le gazon s'enfonce à l'impact : part de la vitesse le long du sol gardée à chaque rebond.
-const TURF_KEEP := [0.86, 0.86, 0.45, 0.28, 0.1, 0.66, 0.7, 0.0]
+const TURF_KEEP := [0.88, 0.88, 0.5, 0.3, 0.1, 0.85, 0.9, 0.0]
 ## Freinage supplémentaire au roulement qui grandit avec la vitesse (herbe), par seconde.
-const ROLL_DRAG := [0.1, 0.1, 0.5, 0.9, 2.0, 0.25, 0.0, 2.0]
+const ROLL_DRAG := [0.14, 0.14, 0.55, 0.9, 2.0, 0.25, 0.0, 2.0]
+## Cratère creusé à l'impact (Penner) : la balle qui plonge fort « rentre » dans un sol mou et
+## ressort freinée, voire vers l'arrière. 1 = green réceptif; une allée est plus ferme.
+const CRATER := [0.55, 0.55, 0.5, 0.4, 1.4, 0.8, 1.0, 0.0]
+## Part de l'effet qui « mord » encore au sol : dans le rough, l'herbe entre la balle et le sol
+## empêche l'effet d'agir (pas de recul possible); sur un green, tout l'effet agit.
+const SPIN_BITE := [0.55, 0.55, 0.25, 0.1, 0.15, 0.7, 0.92, 0.0]
+## Le gazon freine la rotation de la balle qui glisse (par seconde) : le recul reste de quelques mètres.
+const SPIN_DAMP := [5.0, 5.0, 8.0, 10.0, 12.0, 5.0, 6.0, 12.0]
 
 const GREEN_HALF := Vector2(Green.W / 2.0, Green.H / 2.0)
 const MAX_BUNKERS := 6

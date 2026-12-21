@@ -160,10 +160,12 @@ func is_rolling() -> bool:
 
 ## Vrai quand on montre la vue de putting.
 func putting_view() -> bool:
-	# Un coup d'approche qui roule encore sur le green reste filmé d'en haut : la vue de putting vient après
-	# l'arrêt (vidéo du 19 déc. : la caméra tombait au ras du sol pendant le roulé)
-	var approach_rolling := play.flight != null and play.putt == null and play.is_moving()
-	return mode == "putting" or (play.on_green_area() and not chip and _green_timer < 0.0 and not approach_rolling)
+	# Une balle d'approche qui vole, rebondit ou recule sur le green n'est pas encore un putt : on
+	# garde la caméra du coup (sinon elle sautait en vue de putting, loin derrière, et on ne voyait
+	# pas la balle mordre)
+	if play.flight != null and play.putt == null and play.is_moving():
+		return false
+	return mode == "putting" or (play.on_green_area() and not chip and _green_timer < 0.0)
 
 
 ## Le prochain coup est-il un coup complet (bâton, tracé) ? Sinon, un putt.
@@ -885,6 +887,7 @@ func _show_report(f: FlightSim) -> void:
 	if f == null or play.shots.is_empty() or not ui.impact_inset.has_content:
 		return
 	var shot: Shot = play.shots[-1]
+	ui.impact_inset.set_spin(f.spin_summary(), shot)
 	var title := "%s à %d %%" % [Clubs.LIST[shot.club].name, roundi(minf(shot.level(), 1.0) * 100.0)]
 	if shot.style != Shot.Style.FULL:
 		title += " · " + Shot.STYLE_NAMES[shot.style].to_lower()
