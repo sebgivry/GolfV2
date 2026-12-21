@@ -63,9 +63,24 @@ choisissent dans le jeu. Les souliers de cuir sont pâlis en blanc, sans marque.
 
 `golfeur_elan.json` donne au jeu le moment de l'impact et la position de la balle.
 
+## Adaptation à chaque bâton (dans le jeu, `golfer_body.gd`)
+
+L'animation est cuite avec un bâton de 0,93 m. Pour chaque bâton, le jeu calcule une fois (au changement de
+bâton, environ 5 ms) puis applique à chaque image, sans toucher au bâton dans les poings :
+
+- **prise** : les doigts se referment autour du manche et chaque poing glisse sur la poignée (petite IK du bras) ;
+  la main gauche en haut, à 4,5 cm du bout ;
+- **posture** : le buste se redresse (bois 1, jusqu'à environ 9°) ou se penche (cocheurs) pour que la semelle
+  touche le sol à l'adresse ; à l'impact il plonge au plus de 6° de plus, le reste par le lie ;
+- **lie** : bâton un peu plus à plat pour les bois, plus droit pour le fer droit ;
+- **poignets** : à l'adresse, le manche s'incline de quelques degrés dans la ligne de jeu pour poser la face
+  derrière la balle (le golfeur ne glisse plus que de 0 à 3 cm pendant la descente) ;
+- **pieds** : stance plus large au bois 1 (surtout le pied arrière), plus serré aux cocheurs.
+
 ## Vérifier
 
 ```
 godot --headless --path golfpro --script res://tools/golfeur2/verif.gd          # la tête du bâton frappe la balle
 xvfb-run godot --path golfpro --script res://tools/golfeur2/sequence.gd -- /tmp/sequence.png 1   # images de l'élan
+xvfb-run godot --path . --script res://tools/golfeur2/batons.gd -- /tmp/batons.png 1,5,8,13,0 [mains|mains2]   # planche par bâton
 ```
