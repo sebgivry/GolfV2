@@ -54,9 +54,7 @@ func _initialize() -> void:
 
 ## Cadre d'un modèle (repère du modèle) : centre en hauteur, côté du carré vu de côté, côté vu d'en haut.
 static func cadre(md: TreeModels.Model) -> Array:
-	var box: AABB = md.cartes.custom_aabb if md.cartes != null else _maillage(md).get_aabb()
-	if md.cartes != null and md.mesh != null:
-		box = box.merge(md.mesh.get_aabb())
+	var box := _maillage(md).get_aabb()
 	var r := 0.0
 	for x in [box.position.x, box.end.x]:
 		for z in [box.position.z, box.end.z]:
@@ -67,8 +65,6 @@ static func cadre(md: TreeModels.Model) -> Array:
 
 
 static func _maillage(md: TreeModels.Model) -> Mesh:
-	if md.cartes != null:
-		return md.mesh # feuillage en 2D : le bois (les bouquets sont ajoutés à part)
 	return md.mesh if OS.get_environment("MAILLAGE") == "pres" else md.mid
 
 
@@ -76,26 +72,22 @@ func _show(mi: int, passe: int) -> void:
 	for c in holder.get_children():
 		c.free()
 	var md: TreeModels.Model = TreeModels.get_model(mi, true)
-	for m: Mesh in [_maillage(md), md.cartes]:
-		if m == null:
-			continue
-		var mat := (m.surface_get_material(0) as ShaderMaterial).duplicate() as ShaderMaterial
-		mat.set_shader_parameter("lod0", 0.0)
-		mat.set_shader_parameter("lod1", 1.0e6)
-		mat.set_shader_parameter("sortie", passe)
-		# Une instance de MultiMesh, comme dans le jeu (la teinte de l'instance vaut 1 : appliquée au jeu)
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.use_custom_data = true
-		mm.mesh = m
-		mm.instance_count = 1
-		mm.set_instance_transform(0, Transform3D.IDENTITY)
-		mm.set_instance_custom_data(0, Color(1, 1, 1, 1))
-		mm.custom_aabb = m.custom_aabb if m.custom_aabb.size != Vector3.ZERO else m.get_aabb()
-		var inst := MultiMeshInstance3D.new()
-		inst.multimesh = mm
-		inst.material_override = mat
-		holder.add_child(inst)
+	var mat := (_maillage(md).surface_get_material(0) as ShaderMaterial).duplicate() as ShaderMaterial
+	mat.set_shader_parameter("lod0", 0.0)
+	mat.set_shader_parameter("lod1", 1.0e6)
+	mat.set_shader_parameter("sortie", passe)
+	# Une instance de MultiMesh, comme dans le jeu (la teinte de l'instance vaut 1 : appliquée au jeu)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = _maillage(md)
+	mm.instance_count = 1
+	mm.set_instance_transform(0, Transform3D.IDENTITY)
+	mm.set_instance_custom_data(0, Color(1, 1, 1, 1))
+	var inst := MultiMeshInstance3D.new()
+	inst.multimesh = mm
+	inst.material_override = mat
+	holder.add_child(inst)
 
 
 func _process(_delta: float) -> bool:

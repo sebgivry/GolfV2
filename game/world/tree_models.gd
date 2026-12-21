@@ -64,7 +64,6 @@ class Model:
 	var mid: ArrayMesh ## style dessin : maillage de moyenne distance
 	var lod0: float ## style dessin : distances de bascule, de près à moyen, de moyen à lointain (m)
 	var lod1: float
-	var cartes: ArrayMesh ## feuillage en 2D (tree_feuilles.gdshader) ; mesh n'est alors que le bois
 
 
 static func models() -> Array:
@@ -116,17 +115,6 @@ static func _load_dessin() -> void:
 		m.crown_c = (lo + hi) * 0.5
 		m.crown_r = (hi - lo) * 0.5
 		var ec: Array = ECLAT.get(nom, [1.0, 1.0])
-		var cd: Array = cartes_2d().get(nom, [])
-		if not cd.is_empty():
-			# Feuillage en 2D : le bois du maillage proche jusqu'à la bascule vers l'image lointaine, plus les bouquets
-			m.lod0 = m.lod1
-			var bois := _bois(a)
-			if not (bois[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty(): # (le buisson n'a pas de bois)
-				m.mesh = _dessin(m, bois, 0.0, m.lod1)
-				(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("vers_image", true)
-			m.cartes = _cartes(m, nom, cd)
-			_toon.append(m)
-			continue
 		m.mesh = _dessin(m, a, 0.0, m.lod0, ec[0])
 		if m.lod1 > m.lod0:
 			m.mid = _dessin(m, (scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0), m.lod0, m.lod1, ec[1])
@@ -144,81 +132,6 @@ const ECLAT := {
 	"sapin_a": [1.50, 1.38], "sapin_b": [1.41, 1.22], "sapin_c": [1.38, 1.40],
 	"tremble": [1.05, 1.12], "buisson": [1.0, 1.065],
 }
-
-
-## Feuillage en 2D : les bouquets de chaque modèle (tools/blender/arbres.py) ; vide = feuillage en 3D (sapins).
-static var _cartes_2d := {}
-## Forme des feuilles (rangée de bouquets.png, tools/blender/bouquets_2d.py) : ovale, ronde, érable, chêne
-const FORME_2D := {"feuillu": 0, "buisson": 0, "tremble": 1, "erable": 2, "feuillu_b": 3}
-
-
-static func cartes_2d() -> Dictionary:
-	if _cartes_2d.is_empty():
-		_cartes_2d = JSON.parse_string(FileAccess.get_file_as_string("res://assets/parcours/objets/arbres_cartes.json"))
-	return _cartes_2d
-
-
-## Le bois seul (UV.x = 0) d'un maillage d'arbre.
-static func _bois(a: Array) -> Array:
-	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
-	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
-	var garde := PackedInt32Array()
-	for t in range(0, idx.size(), 3):
-		if uv[idx[t]].x < 0.5 and uv[idx[t + 1]].x < 0.5 and uv[idx[t + 2]].x < 0.5:
-			garde.append_array([idx[t], idx[t + 1], idx[t + 2]])
-	var b := a.duplicate()
-	b[Mesh.ARRAY_INDEX] = garde
-	return b
-
-
-## Les images des bouquets d'un modèle : 4 coins au centre de chacune (tree_feuilles.gdshader les déplie).
-static func _cartes(m: Model, nom: String, cd: Array) -> ArrayMesh:
-	var v := PackedVector3Array()
-	var n := PackedVector3Array()
-	var c := PackedColorArray()
-	var uv := PackedVector2Array()
-	var uv2 := PackedVector2Array()
-	var idx := PackedInt32Array()
-	var forme: int = FORME_2D.get(nom, 0)
-	var k := 0
-	# Les creux sombres d'abord (sorte 1), puis les bouquets
-	var tri := cd.duplicate()
-	tri.sort_custom(func(p, q): return p[11] > q[11])
-	for e: Array in tri:
-		var b := v.size()
-		var cas := float(forme * 4 + k % 4)
-		k += 1
-		for coin in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-			v.append(Vector3(e[0], e[1], e[2]))
-			n.append(Vector3(e[4], e[5], e[6]))
-			c.append(Color(e[7], e[8], e[9], e[10]))
-			uv.append(coin)
-			uv2.append(Vector2(cas, e[3] * (0.95 if int(e[11]) == 1 else 1.0)))
-		idx.append_array([b, b + 1, b + 2, b, b + 2, b + 3])
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_NORMAL] = n
-	arr[Mesh.ARRAY_COLOR] = c
-	arr[Mesh.ARRAY_TEX_UV] = uv
-	arr[Mesh.ARRAY_TEX_UV2] = uv2
-	arr[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	# Boîte : les bouquets dépliés (le maillage n'a que leurs centres)
-	var rmax := 0.0
-	for e: Array in cd:
-		rmax = maxf(rmax, float(e[3]))
-	var box := mesh.get_aabb().grow(rmax * 1.2)
-	mesh.custom_aabb = box
-	var mat := ShaderMaterial.new()
-	mat.shader = preload("res://game/world/tree_feuilles.gdshader")
-	mat.set_shader_parameter("bouquets", load("res://assets/parcours/objets/bouquets.png"))
-	mat.set_shader_parameter("bouquets_n", load("res://assets/parcours/objets/bouquets_n.png"))
-	mat.set_shader_parameter("lod1", m.lod1)
-	mat.set_shader_parameter("height", m.height)
-	mesh.surface_set_material(0, mat)
-	return mesh
 
 
 static var _image_mat: ShaderMaterial
