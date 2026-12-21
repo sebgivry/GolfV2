@@ -179,7 +179,9 @@ func _short(f: FlightSim, ball_pos: Vector3, d: Vector3, ground: Callable, delta
 
 
 func _landing_pos(d: Vector3, right: Vector3, side: float) -> Vector3:
-	return _land - d * 24.0 + right * 9.0 * side + Vector3(0, 7.0, 0)
+	# Plus près pour une approche : on doit voir la balle rebondir, mordre et reculer
+	var k := clampf(Vector2(_land.x - _start.x, _land.z - _start.z).length() / 160.0, 0.55, 1.0)
+	return _land - d * 24.0 * k + right * 9.0 * k * side + Vector3(0, 7.0 * k, 0)
 
 
 ## Vrai si aucun arbre n'occupe la place de la caméra (avec 2 m de marge autour de la couronne).
@@ -287,9 +289,12 @@ func relax_fov(delta: float) -> void:
 
 ## Temps avant que la balle touche le sol, en chute libre (sans l'air : pour cadrer, pas pour calculer).
 func _time_to_ground(f: FlightSim, ground: Callable) -> float:
-	var h := f.z - float(ground.call(f.x, f.y))
+	# Hauteur au-dessus du sol de la PHYSIQUE (f.z est dans son repère) : sur un vrai parcours,
+	# le sol affiché (ground) est décalé en hauteur, et la prévision tombait loin derrière la balle :
+	# la caméra d'arrivée se plaçait 50 m trop tôt et on ne voyait pas la balle rebondir.
+	var h := maxf(f.z - f.course.height(f.x, f.y), 0.0)
 	var g := FlightSim.G
-	return (f.vz + sqrt(maxf(f.vz * f.vz + 2.0 * g * h, 0.0))) / g
+	return maxf((f.vz + sqrt(maxf(f.vz * f.vz + 2.0 * g * h, 0.0))) / g, 0.0)
 
 
 func _predict_land(f: FlightSim, ground: Callable) -> Vector3:
