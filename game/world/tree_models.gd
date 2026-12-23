@@ -160,6 +160,27 @@ static func image_frames() -> Dictionary:
 	return _image_frames
 
 
+static var _sprite_mat: ShaderMaterial
+static var _sprite_frames := {}
+
+
+## Images lisses des arbres (tools/rendu/arbres_sprites.py) : par modèle, [centre en hauteur, côté].
+static func sprite_frames() -> Dictionary:
+	if _sprite_frames.is_empty():
+		_sprite_frames = JSON.parse_string(FileAccess.get_file_as_string("res://assets/parcours/objets/arbres_sprites.json"))
+	return _sprite_frames
+
+
+## Matériau des arbres du style dessin depuis le 23 déc. : une image lisse à toutes les distances.
+static func sprite_material() -> ShaderMaterial:
+	if _sprite_mat == null:
+		_sprite_mat = ShaderMaterial.new()
+		_sprite_mat.shader = preload("res://game/world/tree_sprite.gdshader")
+		_sprite_mat.set_shader_parameter("atlas", load("res://assets/parcours/objets/arbres_sprites.png"))
+		_sprite_mat.set_shader_parameter("atlas_n", load("res://assets/parcours/objets/arbres_sprites_n.png"))
+	return _sprite_mat
+
+
 ## Correction de couleur des images lointaines, par modèle et hauteur de regard (8 x 4), mesurée par
 ## tools/rendu/bascule.gd ; 1 partout si le fichier manque.
 static func image_corrections() -> PackedVector3Array:

@@ -52,6 +52,11 @@ static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Materia
 	if shrub_mat != null:
 		for zone in f._clumps:
 			parent.add_child(f._leaves_node(f._clumps[zone], shrub_mat))
+	if toon:
+		# Style dessin : une image lisse par arbre, de près comme de loin (aucune bascule selon la distance)
+		for zone in f._far:
+			parent.add_child(f._sprite_node(f._far[zone]))
+		return
 	for key in f._near:
 		parent.add_child(f._near_node(key.z, f._near[key]))
 		if toon and TreeModels.get_model(key.z, true).mid != null:
@@ -129,7 +134,7 @@ func _place(mi: int, foot: Vector3, h: float, r: float, rnd: float) -> void:
 		var fz := Vector3i(floori(foot.x / FAR_TOON_ZONE), floori(foot.z / FAR_TOON_ZONE), 1 if mi == TreeModels.BUISSON else 0)
 		if not _far.has(fz):
 			_far[fz] = []
-		_far[fz].append([tr, mi, fk])
+		_far[fz].append([tr, mi, fk, rnd])
 		return
 	if not _far.has(z):
 		_far[z] = []
@@ -263,6 +268,40 @@ func _far_mesh(list: Array) -> MeshInstance3D:
 	mat.shader = preload("res://game/world/tree_dessin_loin.gdshader")
 	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/feuilles.png"))
 	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Arbres du style dessin depuis le 23 déc. : une image lisse par arbre (tree_sprite.gdshader), à toutes les
+## distances, toute la zone en un seul appel de dessin. Rien ne change avec la distance : ni maillage qui
+## bascule, ni bouquets qui apparaissent, ni facettes ou grain de feuilles qui scintillent en bougeant.
+func _sprite_node(list: Array) -> MultiMeshInstance3D:
+	var qm := QuadMesh.new()
+	qm.size = Vector2.ONE
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = qm
+	mm.instance_count = list.size()
+	var cadres := TreeModels.sprite_frames()
+	var box := AABB()
+	for i in list.size():
+		var e: Array = list[i]
+		var t: Transform3D = e[0]
+		var md: TreeModels.Model = TreeModels.get_model(e[1], true)
+		var cd: Array = cadres[md.name]
+		var sxz := t.basis.x.length()
+		var sy := t.basis.y.length()
+		var version := int(fmod(float(e[3]) * 57.31, 1.0) * 8.0) % 8
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(cd[1] * sxz, cd[1] * sy, 1.0)), t.origin))
+		mm.set_instance_custom_data(i, Color(float(version), float(e[1]), float(cd[0]) * sy, e[2]))
+		var r := float(cd[1]) * maxf(sxz, sy)
+		var b := AABB(t.origin - Vector3(r, r, r), Vector3.ONE * r * 2.0)
+		box = b if i == 0 else box.merge(b)
+	mm.custom_aabb = box
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = TreeModels.sprite_material()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 

@@ -6,8 +6,9 @@ extends SceneTree
 ## puis : python3 tools/rendu/imposteurs_atlas.py dossier_sortie (assemble assets/parcours/objets/arbres_images*.png)
 
 var CELL := 384 ## rendu (réduit à la moitié à l'assemblage) ; CASE=n dans l'environnement pour un autre côté
-const AZ := 8
-const ELEV := [4.0, 19.0, 34.0, 49.0]
+var AZ := 8
+var ELEV := [4.0, 19.0, 34.0, 49.0]
+var DESSUS := 1 ## vue d'en haut (0 avec SPRITE=1)
 
 var frames := 0
 var out := "/tmp/imp"
@@ -25,6 +26,11 @@ func _initialize() -> void:
 		out = a[0]
 	DirAccess.make_dir_recursive_absolute(out)
 	# MODELE=n : un seul modèle ; MAILLAGE=pres : le maillage proche au lieu du moyen (essai « arbres proches en image »)
+	# SPRITE=1 : les images des arbres lisses (tools/rendu/arbres_sprites.py) : 4 côtés à 10°, sans vue d'en haut
+	if OS.get_environment("SPRITE") == "1":
+		AZ = 4
+		ELEV = [10.0]
+		DESSUS = 0
 	if OS.get_environment("CASE") != "":
 		CELL = int(OS.get_environment("CASE"))
 	# Une vue à part, de la taille d'une case (la fenêtre du jeu est étirée)
@@ -48,7 +54,7 @@ func _initialize() -> void:
 		if OS.get_environment("MODELE") != "" and mi != int(OS.get_environment("MODELE")):
 			continue
 		for passe in [1, 2, 3]:
-			for v in AZ * ELEV.size() + 1:
+			for v in AZ * ELEV.size() + DESSUS:
 				shots.append([mi, passe, v])
 
 
