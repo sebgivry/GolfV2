@@ -8,7 +8,7 @@ extends RefCounted
 ## de l'écran n'est pas dessinée).
 
 const ZONE := 100.0
-const TOON_ZONE := 25.0 ## zones des arbres proches du style dessin (petites : moins d'arbres cachés envoyés pour rien)
+const TOON_ZONE := 50.0 ## zones des arbres du style dessin (un appel de dessin par zone et par modèle)
 const FAR_TOON_ZONE := 60.0 ## zones des arbres lointains du style dessin
 ## Atlas des bouquets d'arbustes (assets/arbres/feuillage.png) : une rangée par feuillage, 4 variantes
 const ROW_OAK := 1
@@ -53,9 +53,9 @@ static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Materia
 		for zone in f._clumps:
 			parent.add_child(f._leaves_node(f._clumps[zone], shrub_mat))
 	if toon:
-		# Style dessin : une image lisse par arbre, de près comme de loin (aucune bascule selon la distance)
-		for zone in f._far:
-			parent.add_child(f._sprite_node(f._far[zone]))
+		# Style dessin : un seul maillage plein par arbre, de près comme de loin (aucune bascule selon la distance)
+		for key in f._near:
+			parent.add_child(f._near_node(key.z, f._near[key]))
 		return
 	for key in f._near:
 		parent.add_child(f._near_node(key.z, f._near[key]))

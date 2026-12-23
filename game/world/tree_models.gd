@@ -24,6 +24,8 @@ const TOON_LOD0 := 55.0
 const TOON_LOD1 := 185.0
 const BUISSON_LOD0 := 32.0
 const BUISSON_LOD1 := 85.0
+## Arbres du style dessin : un seul maillage, jusqu'à cette distance (au-delà de tout le décor)
+const UNIQUE := 100000.0
 
 
 ## Niveau de détail des arbres : 1 = normal (utilisé partout depuis le 21 déc.). DETAIL_HAUTE ne sert plus
@@ -118,8 +120,20 @@ static func _load_dessin() -> void:
 		# vers le maillage moyen à 55 m. Ses bouquets plus grossiers et ses feuilles repliées faisaient « apparaître
 		# et disparaître des bouquets selon la distance » (vidéos des 20 et 21 déc.). L'image lointaine est prise de ce
 		# même maillage (tools/rendu/imposteurs.gd).
+		# Depuis le 23 déc. (soir) : un seul maillage par arbre, à toutes les distances, sans image lointaine ni bascule.
+		# C'est le maillage proche (bouquets ronds), sans feuilles détachées : plein et opaque, avec une normale de boule
+		# parfaite à chaque pixel (_centres_bouquets) et sans grain de feuilles : lisse, sans facettes ni scintillement.
+		# ARBRE=moyen (essai) : le maillage moyen, 3 fois plus léger, mais aux contours de boules anguleux.
+		# Les images (tree_image, tree_sprite) coûtaient trop cher en remplissage sur le GPU du téléphone.
+		m.lod1 = UNIQUE
 		m.lod0 = m.lod1
-		m.mesh = _dessin(m, _sans_petites(a), 0.0, m.lod1)
+		var moyen := (scene.get_node(nom + ("_moyen" if OS.get_environment("ARBRE") == "moyen" else "_pres")) as MeshInstance3D).mesh.surface_get_arrays(0)
+		moyen = _sans_petites(moyen)
+		if not nom.begins_with("sapin"):
+			moyen[Mesh.ARRAY_CUSTOM0] = _centres_bouquets(moyen)
+		m.mesh = _dessin(m, moyen, 0.0, m.lod1)
+		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("boules", not nom.begins_with("sapin"))
+		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("grain_max", 0.0)
 		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("vers_image", true)
 		_toon.append(m)
 	scene.free()
@@ -133,6 +147,108 @@ const ECLAT := {
 	"sapin_a": [1.50, 1.38], "sapin_b": [1.41, 1.22], "sapin_c": [1.38, 1.40],
 	"tremble": [1.05, 1.12], "buisson": [1.0, 1.065],
 }
+
+
+## Centre de chaque bouquet (boule) du feuillage, par sommet (CUSTOM0 : x, y, z, 1 ; 0 hors des bouquets) : le
+## shader en tire une normale de boule parfaite à chaque pixel. L'ombrage ne dépend plus des facettes du maillage
+## (plus de triangles visibles), même avec des boules simples. Bouquet = morceau d'un seul tenant du maillage
+## (sommets soudés par position) ; centre = sphère la plus proche de ses sommets (moindres carrés).
+static func _centres_bouquets(a: Array) -> PackedFloat32Array:
+	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var n := vs.size()
+	var parent := [] # Array (référence) : les lambdas ci-dessous le modifient
+	parent.resize(n)
+	for i in n:
+		parent[i] = i
+	var trouve := func(i: int) -> int:
+		while parent[i] != i:
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		return i
+	var unir := func(x: int, y: int) -> void:
+		var rx: int = trouve.call(x)
+		var ry: int = trouve.call(y)
+		if rx != ry:
+			parent[rx] = ry
+	# Soudure des sommets à la même place (coutures d'UV)
+	var vus := {}
+	for i in n:
+		var cle := Vector3i((vs[i] * 1000.0).round())
+		if vus.has(cle):
+			unir.call(i, vus[cle])
+		else:
+			vus[cle] = i
+	for t in range(0, idx.size(), 3):
+		unir.call(idx[t], idx[t + 1])
+		unir.call(idx[t], idx[t + 2])
+	var groupes := {}
+	for i in n:
+		if uv[i].x > 0.5 and uv[i].x < 1.5:
+			var r: int = trouve.call(i)
+			if not groupes.has(r):
+				groupes[r] = []
+			(groupes[r] as Array).append(i)
+	var out := PackedFloat32Array()
+	out.resize(n * 4)
+	out.fill(0.0)
+	for r in groupes:
+		var g := PackedInt32Array(groupes[r])
+		if g.size() < 8:
+			continue
+		var c := _sphere(vs, g)
+		if c.w <= 0.0:
+			continue
+		for i in g:
+			out[i * 4] = c.x
+			out[i * 4 + 1] = c.y
+			out[i * 4 + 2] = c.z
+			out[i * 4 + 3] = 1.0
+	return out
+
+
+## Sphère la plus proche des points (moindres carrés) : x, y, z = centre, w = rayon (0 si le calcul échoue).
+static func _sphere(vs: PackedVector3Array, g: PackedInt32Array) -> Vector4:
+	# |p|² = 2 c·p + k : système normal 4 x 4, résolu par élimination de Gauss
+	var m := []
+	for r in 4:
+		m.append([0.0, 0.0, 0.0, 0.0, 0.0])
+	var moy := Vector3.ZERO
+	for i in g:
+		moy += vs[i]
+	moy /= g.size()
+	for i in g:
+		var p := vs[i] - moy
+		var row := [2.0 * p.x, 2.0 * p.y, 2.0 * p.z, 1.0]
+		var b := p.length_squared()
+		for r in 4:
+			for c in 4:
+				m[r][c] += row[r] * row[c]
+			m[r][4] += row[r] * b
+	for col in 4:
+		var piv := col
+		for r in range(col + 1, 4):
+			if absf(m[r][col]) > absf(m[piv][col]):
+				piv = r
+		if absf(m[piv][col]) < 1e-9:
+			return Vector4.ZERO
+		var tmp: Array = m[col]
+		m[col] = m[piv]
+		m[piv] = tmp
+		for r in 4:
+			if r != col:
+				var f: float = m[r][col] / m[col][col]
+				for c in range(col, 5):
+					m[r][c] -= f * m[col][c]
+	var cx: float = m[0][4] / m[0][0]
+	var cy: float = m[1][4] / m[1][1]
+	var cz: float = m[2][4] / m[2][2]
+	var k: float = m[3][4] / m[3][3]
+	var rr := k + cx * cx + cy * cy + cz * cz
+	if rr <= 0.0:
+		return Vector4.ZERO
+	return Vector4(cx + moy.x, cy + moy.y, cz + moy.z, sqrt(rr))
 
 
 ## Un maillage d'arbre sans ses petites feuilles détachées (UV.x = 2), que le shader ne montre plus.

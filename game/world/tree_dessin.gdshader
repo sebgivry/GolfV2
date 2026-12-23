@@ -19,6 +19,10 @@ uniform float eclat = 1.0;
 // Maillage moyen suivi d'images (game/world/tree_image.gdshader) : plus de glissement vers le maillage lointain,
 // l'image est prise de ce maillage même (tools/rendu/imposteurs.gd).
 uniform bool vers_image = false;
+// Un seul maillage à toutes les distances (23 déc.) : CUSTOM0 = centre du bouquet (x, y, z) et 1 (sinon 0). La
+// normale de chaque pixel est celle d'une boule parfaite : ombrage lisse, sans facettes.
+uniform bool boules = false;
+uniform float grain_max = 1.0; // force du grain des feuilles (de près)
 // Précalcul des images (tools/rendu/imposteurs.gd) : 0 = jeu ; 1 = couleur sans lumière ; 2 = normale ; 3 = occlusion.
 uniform int sortie = 0;
 uniform float height = 10.0;
@@ -30,6 +34,8 @@ uniform vec3 teinte2 = vec3(0.10, 0.16, 0.035); // mousse ou lichen ; marques no
 uniform float pied = 1.0; // 1 : la seconde teinte reste vers le pied (mousse), 0 : sur tout le tronc
 
 varying vec3 w_n;
+varying vec4 w_b; // centre du bouquet (monde), poids de la normale de boule
+varying vec3 w_cc; // centre de la couronne (monde)
 varying float leaf;
 varying vec3 w_p;
 varying vec3 tint;
@@ -70,15 +76,26 @@ void vertex() {
 		// Les petites feuilles frémissent
 		VERTEX += NORMAL * sin(TIME * 4.3 + VERTEX.x * 9.0 + VERTEX.y * 7.0 + ph) * 0.0045 * height * step(1.5, UV.x) * (1.0 - m);
 	}
+	w_b = vec4(0.0);
+	w_cc = (MODEL_MATRIX * vec4(crown_c, 1.0)).xyz;
+	if (boules && CUSTOM0.w > 0.5) {
+		w_b = vec4((MODEL_MATRIX * vec4(CUSTOM0.xyz, 1.0)).xyz, 1.0);
+	}
 	w_n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	w_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	haut = w_p.y - foot.y;
 	tint = mix(vec3(1.0), INSTANCE_CUSTOM.rgb, leaf);
-	grain = mix(1.0, 0.60, smoothstep(80.0, 160.0, dist));
+	// Le grain des feuilles s'efface doucement avec la distance (sous le pixel, il scintillait en bougeant)
+	grain = grain_max * mix(1.0, 0.0, smoothstep(30.0, 120.0, dist));
 }
 
 void fragment() {
 	vec3 n = normalize(w_n);
+	if (w_b.w > 0.5) {
+		// Comme arbres.py : direction depuis le centre du bouquet, mêlée à celle depuis le centre de la couronne
+		vec3 nb = normalize(normalize(w_p - w_b.xyz) * 0.68 + normalize(w_p - w_cc) * 0.45);
+		n = normalize(mix(n, nb, 0.85));
+	}
 	vec3 im = texture(feuilles, UV2).rgb;
 	float t = im.r - 0.5;
 	float g = 1.0 + t * grain;
