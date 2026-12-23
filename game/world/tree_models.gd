@@ -160,6 +160,23 @@ static func image_frames() -> Dictionary:
 	return _image_frames
 
 
+## Correction de couleur des images lointaines, par modèle et hauteur de regard (8 x 4), mesurée par
+## tools/rendu/bascule.gd ; 1 partout si le fichier manque.
+static func image_corrections() -> PackedVector3Array:
+	var out := PackedVector3Array()
+	out.resize(32)
+	out.fill(Vector3.ONE)
+	var f := FileAccess.open("res://assets/parcours/objets/arbres_images_corr.json", FileAccess.READ)
+	if f == null:
+		return out
+	var d: Variant = JSON.parse_string(f.get_as_text())
+	if d is Array:
+		for i in mini((d as Array).size(), 32):
+			var c: Array = d[i]
+			out[i] = Vector3(c[0], c[1], c[2])
+	return out
+
+
 static func image_material() -> ShaderMaterial:
 	if _image_mat == null:
 		_image_mat = ShaderMaterial.new()
@@ -167,6 +184,7 @@ static func image_material() -> ShaderMaterial:
 		_image_mat.set_shader_parameter("atlas", load("res://assets/parcours/objets/arbres_images.png"))
 		_image_mat.set_shader_parameter("atlas_n", load("res://assets/parcours/objets/arbres_images_n.png"))
 		_image_mat.set_shader_parameter("buisson", float(BUISSON))
+		_image_mat.set_shader_parameter("corr", image_corrections())
 	# Distances de bascule (elles suivent le niveau de détail)
 	_image_mat.set_shader_parameter("lod_arbre", TOON_LOD1 * detail)
 	_image_mat.set_shader_parameter("lod_buisson", BUISSON_LOD1 * detail)

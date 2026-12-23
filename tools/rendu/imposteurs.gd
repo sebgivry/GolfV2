@@ -1,13 +1,13 @@
 extends SceneTree
 ## Images des arbres stylisés vus de loin (outil de développement) : pour chaque modèle, son maillage moyen
-## vu de 8 côtés à 2 hauteurs de regard (5° et 40°), plus une vue d'en haut ; en 3 passes (couleur sans
+## vu de 8 côtés à 4 hauteurs de regard (4°, 19°, 34°, 49°), plus une vue d'en haut ; en 3 passes (couleur sans
 ## lumière, normale, occlusion). Le jeu les rallume comme le vrai arbre (game/world/tree_image.gdshader).
 ## xvfb-run godot --path . --script res://tools/rendu/imposteurs.gd -- dossier_sortie
 ## puis : python3 tools/rendu/imposteurs_atlas.py dossier_sortie (assemble assets/parcours/objets/arbres_images*.png)
 
 var CELL := 384 ## rendu (réduit à la moitié à l'assemblage) ; CASE=n dans l'environnement pour un autre côté
 const AZ := 8
-const ELEV := [5.0, 40.0]
+const ELEV := [4.0, 19.0, 34.0, 49.0]
 
 var frames := 0
 var out := "/tmp/imp"

@@ -1,7 +1,8 @@
 """Assemble les images des arbres vus de loin (tools/rendu/imposteurs.gd) en deux atlas :
 assets/parcours/objets/arbres_images.png   : couleur sans lumière (sRGB), alpha = couverture
 assets/parcours/objets/arbres_images_n.png : normale (RGB), occlusion (A)
-Une rangée par modèle, une colonne par vue (8 côtés à 5°, 8 côtés à 40°, vue d'en haut).
+Deux rangées par modèle, de 17 cases : 8 côtés à 4° puis 8 à 19°, vue d'en haut ;
+8 côtés à 34° puis 8 à 49° (la 17e case vide).
 python3 tools/rendu/imposteurs_atlas.py dossier_des_rendus
 """
 import json
@@ -15,6 +16,7 @@ SRC = sys.argv[1]
 DST = os.path.join(os.path.dirname(__file__), "..", "..", "assets", "parcours", "objets")
 CELL = 192
 VUES = 17
+VUES_FAITES = 33  # 8 côtés x 4 hauteurs + vue d'en haut
 LISTE = list(range(8))
 if len(sys.argv) > 4:  # essais : dossier de sortie, côté d'une case, modèles (ex. 0,2)
     DST, CELL, LISTE = sys.argv[2], int(sys.argv[3]), [int(x) for x in sys.argv[4].split(",")]
@@ -49,10 +51,10 @@ def etale(rgb, cov):
     return rgb
 
 
-couleur = np.zeros((MODELES * CELL, VUES * CELL, 4), np.uint8)
-normale = np.zeros((MODELES * CELL, VUES * CELL, 4), np.uint8)
+couleur = np.zeros((2 * MODELES * CELL, VUES * CELL, 4), np.uint8)
+normale = np.zeros((2 * MODELES * CELL, VUES * CELL, 4), np.uint8)
 for r, m in enumerate(LISTE):
-    for v in range(VUES):
+    for v in range(VUES_FAITES):
         p1 = np.asarray(Image.open(f"{SRC}/m{m}_p1_v{v:02d}.png").convert("RGBA"))
         p2 = np.asarray(Image.open(f"{SRC}/m{m}_p2_v{v:02d}.png").convert("RGBA"))
         p3 = np.asarray(Image.open(f"{SRC}/m{m}_p3_v{v:02d}.png").convert("RGBA"))
@@ -65,9 +67,15 @@ for r, m in enumerate(LISTE):
         c = etale(c, cov)
         n = etale(n, cov)
         o = etale(o, cov)
-        y, x = r * CELL, v * CELL
+        if v == 32:  # vue d'en haut
+            rr, col = 0, 16
+        else:
+            e, a = v // 8, v % 8
+            rr, col = e // 2, (e % 2) * 8 + a
+        y, x = (2 * r + rr) * CELL, col * CELL
         couleur[y:y + CELL, x:x + CELL, :3] = np.clip(c, 0, 255)
-        couleur[y:y + CELL, x:x + CELL, 3] = np.clip(cov * 255.0, 0, 255)
+        # Couverture renforcée : les pointes fines (sapins) disparaissaient sous le seuil de 0,5 du jeu
+        couleur[y:y + CELL, x:x + CELL, 3] = np.clip(np.power(cov, 0.55) * 255.0, 0, 255)
         normale[y:y + CELL, x:x + CELL, :3] = np.clip(n, 0, 255)
         normale[y:y + CELL, x:x + CELL, 3] = np.clip(o[..., 0], 0, 255)
 Image.fromarray(couleur).save(os.path.join(DST, "arbres_images.png"))
