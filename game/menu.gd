@@ -29,6 +29,7 @@ var b_putt: Button
 var b_music: Button
 var b_sfx: Button
 var b_grass: Button
+var b_arbres: Button
 var b_fps: Button
 var b_coach: Button
 var b_vibe: Button
@@ -684,6 +685,7 @@ func _build_options(holder: Control) -> void:
 	qd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_row_line(gfx)
 	b_grass = _toggle(gfx, "Herbe 3D", "Brins d'herbe dans le rough. Coupe-la si le jeu saccade.")
+	b_arbres = _toggle(gfx, "Arbres légers (essai)", "Boules plus simples, aux contours anguleux : 3 fois moins de triangles. Au trou suivant.")
 	b_fps = _toggle(gfx, "Compteur FPS", "Images par seconde, en haut de l'écran.")
 	_row_line(gfx)
 	var bb := MenuStyle.big_button(gfx, "BANC D'ESSAI FPS", "Environ 1 minute, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)
@@ -757,6 +759,10 @@ func set_fps_label(on: bool) -> void:
 
 func set_quality_label(q: int) -> void:
 	_set_segment(_quality_buttons, q)
+
+
+func set_arbres_label(on: bool) -> void:
+	_set_toggle(b_arbres, on)
 
 
 func set_grass_label(on: bool) -> void:

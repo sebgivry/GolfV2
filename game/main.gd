@@ -1310,6 +1310,12 @@ func _make_menu() -> void:
 		sound.play("click")
 		_close_menu()
 		open_scorecard())
+	menu.set_arbres_label(TreeModels.legers)
+	menu.b_arbres.pressed.connect(func():
+		sound.play("click")
+		TreeModels.set_legers(not TreeModels.legers)
+		menu.set_arbres_label(TreeModels.legers)
+		_save_settings())
 	menu.set_fps_label(show_fps)
 	ui.fps_label.visible = show_fps
 	menu.b_fps.pressed.connect(func():
@@ -1475,6 +1481,7 @@ func _load_settings() -> void:
 		sound.music_on = cfg.get_value("son", "musique", true)
 		sound.sfx_on = cfg.get_value("son", "bruitages", true)
 		grass_3d = cfg.get_value("affichage", "herbe_3d", true)
+		TreeModels.set_legers(cfg.get_value("affichage", "arbres_legers", false))
 		show_fps = cfg.get_value("affichage", "fps", false)
 		_coach = cfg.get_value("jeu", "aide_pas_a_pas", true)
 		vibrate_on = cfg.get_value("jeu", "vibrations", true)
@@ -1488,6 +1495,7 @@ func _save_settings() -> void:
 	cfg.set_value("son", "musique", sound.music_on)
 	cfg.set_value("son", "bruitages", sound.sfx_on)
 	cfg.set_value("affichage", "herbe_3d", grass_3d)
+	cfg.set_value("affichage", "arbres_legers", TreeModels.legers)
 	cfg.set_value("affichage", "fps", show_fps)
 	cfg.set_value("jeu", "aide_pas_a_pas", ui.coach_enabled)
 	cfg.set_value("jeu", "vibrations", vibrate_on)

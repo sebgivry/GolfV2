@@ -43,6 +43,16 @@ static func grass_radius() -> float:
 	return 8.0 if detail > 1.0 else 5.0
 
 
+## Arbres légers (réglage d'essai, 23 déc.) : le maillage moyen au lieu du proche, partout. Au trou suivant.
+static var legers := false
+
+
+static func set_legers(on: bool) -> void:
+	if on != legers:
+		legers = on
+		_toon.clear()
+
+
 static func set_detail(d: float) -> void:
 	if not is_equal_approx(d, detail):
 		detail = d
@@ -127,7 +137,7 @@ static func _load_dessin() -> void:
 		# Les images (tree_image, tree_sprite) coûtaient trop cher en remplissage sur le GPU du téléphone.
 		m.lod1 = UNIQUE
 		m.lod0 = m.lod1
-		var moyen := (scene.get_node(nom + ("_moyen" if OS.get_environment("ARBRE") == "moyen" else "_pres")) as MeshInstance3D).mesh.surface_get_arrays(0)
+		var moyen := (scene.get_node(nom + ("_moyen" if legers or OS.get_environment("ARBRE") == "moyen" else "_pres")) as MeshInstance3D).mesh.surface_get_arrays(0)
 		moyen = _sans_petites(moyen)
 		if not nom.begins_with("sapin"):
 			moyen[Mesh.ARRAY_CUSTOM0] = _centres_bouquets(moyen)
