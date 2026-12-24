@@ -8,19 +8,21 @@ extends Node
 const WARM := 0.8
 const MEASURE := 2.0
 const LATE_MS := 20.5 ## image en retard : plus d'un rafraîchissement de 120 Hz au-delà de 60 images/s
-const VIEWS := ["Départ", "Vol", "Green"]
-## [nom, lissage (0 = aucun, 2, 4), sol simple, sans arbres, sans flore, résolution (1 = celle de l'écran)]
-## Sans limite de cadence pendant le banc, et sans le repli automatique (qui faussait la 1re version).
-## ★ = réglage actuel du jeu.
-## Banc 4 : sans limite de cadence. À 60 images/s, le téléphone baisse la fréquence de sa carte graphique
-## (elle prend alors ~13 ms quoi qu'on dessine) : seul le nombre d'images au-dessus de 60 dit la marge réelle.
-## Deux passes, détails normaux puis ceux de la Haute (arbres, fleurs, herbe ; le trou est rechargé).
-## (Suréchantillonnage à 115 % essayé le 19 déc. : 50 images/s en vol, retiré.)
+const VIEWS := ["Départ", "Vol"]
+## Banc 5 (24 déc.) : où passe le temps de la carte graphique au réglage du jeu (Haute, lissage 4x). Trous 1 et 2
+## (le 2 a de l'eau) ; pour chaque vue, la scène complète puis sans une partie à la fois. Ce qu'une ligne gagne
+## sur « tout » est le coût de la partie retirée.
+## [nom, lissage, partie cachée ("" = rien)]
 const CONFIGS := [
-	["Équilibrée 2x 90 %", 2, false, false, false, 0.9],
-	["Haute 4x 100 %", 4, false, false, false, 1.0],
+	["tout", 4, ""],
+	["sans grappes de feuilles", 4, "cartes"],
+	["sans arbres", 4, "arbres"],
+	["sans herbe ni fleurs", 4, "flore"],
+	["sans eau", 4, "eau"],
+	["sans sol", 4, "sol"],
+	["lissage 2x", 2, ""],
 ]
-const PASSES := [["détails normaux", 1.0], ["détails Haute", TreeModels.DETAIL_HAUTE]]
+const PASSES := [["trou 1", 0], ["trou 2", 1]]
 
 var main: Node
 var _pi := 0
@@ -65,8 +67,7 @@ func _ready() -> void:
 
 
 func _load_pass() -> void:
-	TreeModels.set_detail(PASSES[_pi][1])
-	main._load_hole(int(main.round_course.get("first_seed", 1)))
+	main._load_hole(int(main.round_course.get("first_seed", 1)) + int(PASSES[_pi][1]))
 	main.world.set_process(false)
 	main.world.golfer.visible = false
 
@@ -123,7 +124,7 @@ func _apply() -> void:
 	var w: Node = main.world
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[cfg[1]]
-	var k: float = main.ui.native_scale() * cfg[5]
+	var k: float = main.ui.native_scale()
 	main.ui.view_container.scale = Vector2.ONE / k
 	main.ui.view_container.size = main.ui.size * k
 	_show(w._hole, cfg)
@@ -143,44 +144,56 @@ func _apply() -> void:
 
 func _show(n: Node, cfg: Array) -> void:
 	for ch in n.get_children():
-		if ch is MeshInstance3D:
-			var mi := ch as MeshInstance3D
-			if not mi.has_meta("bench_mat"):
-				mi.set_meta("bench_mat", mi.material_override)
-			var orig = mi.get_meta("bench_mat")
-			var is_ground: bool = orig == main.world._terrain_mat
-			mi.material_override = _plain if is_ground and cfg[2] else orig
-			if orig is ShaderMaterial and String((orig as ShaderMaterial).shader.resource_path).contains("tree"):
-				mi.visible = not cfg[3]
-		elif ch is MultiMeshInstance3D:
-			var mm := ch as MultiMeshInstance3D
-			var flore: bool = mm.multimesh != null and mm.multimesh.mesh != null and String(mm.multimesh.mesh.resource_name).begins_with("flore")
-			mm.visible = not (cfg[4] if flore else cfg[3])
+		if ch is GeometryInstance3D:
+			var gi := ch as GeometryInstance3D
+			if not gi.has_meta("bench_vis"):
+				gi.set_meta("bench_vis", gi.visible)
+			var part := _part(gi)
+			gi.visible = bool(gi.get_meta("bench_vis")) and (part == "" or part != cfg[2])
 		_show(ch, cfg)
 
 
+## La partie de la scène que dessine un objet, d'après son matériau.
+func _part(gi: GeometryInstance3D) -> String:
+	var m: Material = gi.material_override
+	if m == null and gi is MeshInstance3D and (gi as MeshInstance3D).mesh != null and (gi as MeshInstance3D).mesh.get_surface_count() > 0:
+		m = (gi as MeshInstance3D).mesh.surface_get_material(0)
+	if m == null and gi is MultiMeshInstance3D:
+		var mm := (gi as MultiMeshInstance3D).multimesh
+		if mm != null and mm.mesh != null and mm.mesh.get_surface_count() > 0:
+			m = mm.mesh.surface_get_material(0)
+	if m == main.world._terrain_mat and gi is MeshInstance3D and not (gi is MultiMeshInstance3D):
+		return "sol"
+	if not (m is ShaderMaterial) or (m as ShaderMaterial).shader == null:
+		return ""
+	var path := String((m as ShaderMaterial).shader.resource_path)
+	if path.contains("tree_cartes"):
+		return "cartes"
+	if path.contains("tree"):
+		return "arbres"
+	if path.contains("water"):
+		return "eau"
+	if path.contains("flore") or path.contains("grass") or path.contains("foliage"):
+		return "flore"
+	return ""
+
+
 func _finish() -> void:
-	var cfg: Array = CONFIGS[0]
-	cfg = cfg.duplicate()
-	cfg[2] = false
-	cfg[3] = false
-	cfg[4] = false
-	_show(main.world._hole, cfg)
+	_show(main.world._hole, CONFIGS[0])
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = _saved_msaa
 	main.bench_on = false
-	TreeModels.set_detail(1.0)
 	main._pace = 60
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI 4 · %s · sans limite (max 120)\nGPU = carte graphique, CPU = préparation du rendu,\nscr = étape du jeu, attentes comprises (ms par image) ; retard = images > 20 ms\n\n" % OS.get_model_name()
+	var txt := "BANC D'ESSAI 5 · %s · Haute, sans limite (max 120)\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % OS.get_model_name()
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:
 			txt += "— %s —\n" % r[0]
 			last = r[0]
-		txt += "%s  %d FPS · GPU %.1f · CPU %.1f · scr %.1f · retard %d %%\n" % [r[1], roundi(r[2]), r[3], r[4], r[5], roundi(r[6])]
+		txt += "%s  %d FPS · GPU %.1f · CPU %.1f\n" % [r[1], roundi(r[2]), r[3], r[4]]
 	print(txt)
 	_label.text = txt + "\nFais une capture d'écran, puis touche ici."
 	_label.add_theme_font_size_override("font_size", 24)

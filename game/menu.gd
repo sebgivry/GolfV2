@@ -688,7 +688,7 @@ func _build_options(holder: Control) -> void:
 	b_arbres = _toggle(gfx, "Arbres légers (essai)", "Sans les grappes de feuilles dessinées : si le jeu saccade. Au trou suivant.")
 	b_fps = _toggle(gfx, "Compteur FPS", "Images par seconde, en haut de l'écran.")
 	_row_line(gfx)
-	var bb := MenuStyle.big_button(gfx, "BANC D'ESSAI FPS", "Environ 1 minute, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)
+	var bb := MenuStyle.big_button(gfx, "BANC D'ESSAI FPS", "Environ 1 minute 30, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)
 	bb.pressed.connect(func(): bench.emit())
 	var version := str(ProjectSettings.get_setting("application/config/version", ""))
 	var ver := MenuStyle.label(list, "GolfPro" + (" · version " + version if version != "" else ""), 24, MenuStyle.FAINT)
