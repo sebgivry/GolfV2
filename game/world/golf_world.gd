@@ -645,6 +645,8 @@ func _process(delta: float) -> void:
 	var dist_cam := camera.global_position.distance_to(ball.position)
 	var bs := 1.0
 	var bp: Vector3
+	var shadow_s := 0.0 ## 0 : ombre de la vue du green
+	var shadow_basis := Basis()
 	var on_green_ball: bool = play.putt != null or g._drop >= 0.0 or holed or (putting and not moving)
 	if on_green_ball:
 		# Au putting (et dans la coupe), la balle suit les coordonnées du green ; ball_z < 0 dans le trou
@@ -672,7 +674,14 @@ func _process(delta: float) -> void:
 		var in_cup: bool = moving and play.flight != null and play.flight.in_cup # elle peut descendre sous le gazon
 		bp = Vector3(play.x, (bz if in_cup else maxf(bz, ground)) - dip * near_g + BALL_R * bs, play.y)
 		ball_shadow.visible = not holed
-		ball_shadow.position = Vector3(play.x + 0.01, ground - dip + 0.004, play.y + 0.008)
+		# L'ombre grossit comme la balle et se couche sur la pente : sans elle, un rebond vu de loin ressemblait
+		# à une balle qui glisse sur l'allée (vidéo du 24 déc.)
+		var sg := course.gradient(play.x, play.y)
+		var up := Vector3(-sg[0], 1.0, -sg[1]).normalized()
+		var side := Vector3.RIGHT.slide(up).normalized()
+		shadow_s = bs * (1.0 + 0.8 * smoothstep(0.02, 0.25, bz - ground) + 0.15 * clampf(bz - ground, 0.0, 3.0))
+		shadow_basis = Basis(side, up, side.cross(up))
+		ball_shadow.position = Vector3(play.x + 0.01, ground - dip, play.y + 0.008) + up * 0.004 * bs
 		if moving and bz <= ground + 0.05:
 			var fl: FlightSim = play.flight
 			if fl != null and fl.phase == FlightSim.Phase.ROLL:
@@ -684,7 +693,7 @@ func _process(delta: float) -> void:
 				Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
 	ball.scale = Vector3.ONE * bs
 	ball.position = bp
-	ball_shadow.scale = Vector3.ONE * minf(bs, 1.5)
+	ball_shadow.basis = shadow_basis.scaled(Vector3.ONE * shadow_s) if shadow_s > 0.0 else Basis().scaled(Vector3.ONE * minf(bs, 1.5))
 	ball.visible = not holed or g.view3d
 	if _vif and not moving:
 		Flore.degager(bp) # l'herbe s'écarte de la balle
