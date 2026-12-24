@@ -599,7 +599,7 @@ func _process(delta: float) -> void:
 	var dist_cam := camera.global_position.distance_to(ball.position)
 	var bs := 1.0
 	var bp: Vector3
-	var on_green_ball: bool = play.putt != null or g._drop >= 0.0 or (putting and not moving)
+	var on_green_ball: bool = play.putt != null or g._drop >= 0.0 or holed or (putting and not moving)
 	if on_green_ball:
 		# Au putting (et dans la coupe), la balle suit les coordonnées du green ; ball_z < 0 dans le trou
 		if not g.view3d:
@@ -623,7 +623,8 @@ func _process(delta: float) -> void:
 		# Le creux affiché des bunkers : la balle au sol (ou qui y descend) s'y pose
 		var dip: float = self.ground.sand_dip(play.x, play.y) if self.ground != null else 0.0
 		var near_g := 1.0 - clampf((bz - ground) / 1.5, 0.0, 1.0)
-		bp = Vector3(play.x, maxf(bz, ground) - dip * near_g + BALL_R * bs, play.y)
+		var in_cup: bool = moving and play.flight != null and play.flight.in_cup # elle peut descendre sous le gazon
+		bp = Vector3(play.x, (bz if in_cup else maxf(bz, ground)) - dip * near_g + BALL_R * bs, play.y)
 		ball_shadow.visible = not holed
 		ball_shadow.position = Vector3(play.x + 0.01, ground - dip + 0.004, play.y + 0.008)
 		if moving and bz <= ground + 0.05:
@@ -824,7 +825,8 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 	var pos: Vector3
 	var look: Vector3
 	var ballp := ball.position
-	var flying: bool = moving and play.flight != null
+	# Chip ou coup complet dans le trou : la caméra du coup reste là pendant que la balle tombe
+	var flying: bool = play.flight != null and (moving or play.holed)
 	if _was_flying and not flying and not play.holed and play.penalty == "" and g._awaiting:
 		_settle = SETTLE_S
 	_was_flying = flying

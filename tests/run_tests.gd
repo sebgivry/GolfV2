@@ -44,6 +44,10 @@ func _initialize() -> void:
 	print("— Parcours Longchamp")
 	test_longchamp()
 	test_longchamp_greens()
+	print("— Trou, poteau et pentes pour tous les coups")
+	test_pin_and_cup()
+	test_slopes_everywhere()
+	test_rolls_back_down()
 	print("— Ronde : sauvegarde, statistiques, records")
 	test_round_stats()
 	print("")
@@ -1223,3 +1227,125 @@ func test_round_stats() -> void:
 	for f in [r.round_path, r.records_path]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+
+
+# ---------------------------------------------------------------- le trou, le poteau et les pentes, pour tous les coups
+
+## Balle qui roule sans glisser depuis (x, y), comme après un chip.
+func _rolling(c: Course, x: float, y: float, a: float, v: float) -> FlightSim:
+	var f := FlightSim.new(c, x, y)
+	f.vx = cos(a) * v
+	f.vy = sin(a) * v
+	f.qx = f.vx
+	f.qy = f.vy
+	f._hx = cos(a)
+	f._hy = sin(a)
+	f.phase = FlightSim.Phase.ROLL
+	return f
+
+
+func test_pin_and_cup() -> void:
+	var c := Course.flat()
+	c.length = c.hole_y
+	# Le chip de la vidéo du 24 déc. : plein centre à 3 m/s. La balle traversait le poteau et finissait 7 m plus loin.
+	var f := _rolling(c, c.hole_x, c.hole_y - 0.5, PI / 2.0, 3.0)
+	f.run_to_end()
+	var d := Course.dist(f.x, f.y, c.hole_x, c.hole_y)
+	print("  chip plein centre à 3 m/s : %s" % ("dans le trou" if f.holed else "reste à %.2f m" % d))
+	check(f.pin_hit and (f.holed or d < 1.5), "plein centre à 3 m/s : la balle frappe le poteau et reste tout près")
+	for v in [0.9, 1.2, 1.7]:
+		f = _rolling(c, c.hole_x, c.hole_y - 0.4, PI / 2.0, v)
+		f.run_to_end()
+		check(f.holed, "plein centre à %.1f m/s : dans le trou" % v)
+	# Aucune vitesse ne traverse le poteau
+	for v in [6.0, 15.0, 40.0]:
+		f = _rolling(c, c.hole_x, c.hole_y - 0.6, PI / 2.0, v)
+		f.run_to_end()
+		check(f.pin_hit, "à %d m/s : le poteau est touché" % v)
+	# À côté du trou : rien ne change
+	f = _rolling(c, c.hole_x + 0.06, c.hole_y - 0.5, PI / 2.0, 1.5)
+	f.run_to_end()
+	check(not f.holed and not f.pin_hit and not f.lip, "à 6 cm du centre : la balle passe à côté")
+	# En vol : la balle frappe le poteau, ou tombe directement dans le trou
+	f = FlightSim.new(c, c.hole_x, c.hole_y - 1.0)
+	f.z = 1.0
+	f.vy = 25.0
+	f.phase = FlightSim.Phase.AIR
+	f.run_to_end()
+	check(f.pin_hit, "en vol à 1 m de haut : la balle frappe le poteau")
+	f = FlightSim.new(c, c.hole_x + 0.032, c.hole_y)
+	f.z = 0.3
+	f.phase = FlightSim.Phase.AIR
+	f.run_to_end()
+	check(f.holed, "balle qui tombe droit dans le trou : dedans, sans rebond sur le gazon")
+
+
+## Même pente pour un putt et pour un chip, sur les 18 greens; et la balle suit la pente sur toutes les surfaces.
+func test_slopes_everywhere() -> void:
+	var worst := 0.0
+	var curve := 0.0
+	var moved := {}
+	for n in range(1, 19):
+		var c := Course.from_map("longchamp", n)
+		c._trees = TreeField.new()
+		c.hole_x += 500.0 # le trou ne gêne pas la mesure
+		c.green.hole_x += 500.0
+		for i in 4:
+			var a := TAU * i / 4.0 + n
+			var p := PuttSim.new(c.green, c.green_half.x, c.green_half.y)
+			p.course = c
+			p.vx = cos(a) * 1.8
+			p.vy = sin(a) * 1.8
+			p.rolling = true
+			p.run_to_end()
+			var f := _rolling(c, c.green_cx, c.green_cy, a, 1.8)
+			f.run_to_end()
+			worst = maxf(worst, Course.dist(p.x + c.green_origin_x(), p.y + c.green_origin_y(), f.x, f.y))
+			curve = maxf(curve, absf((f.y - c.green_cy) * cos(a) - (f.x - c.green_cx) * sin(a)))
+		# Balle lancée en travers de la pente : elle doit dévier vers le bas sur chaque surface
+		var r := Mulberry32.new(n)
+		for i in 200:
+			var x := c.green_cx + (r.next() - 0.5) * 80.0
+			var y := c.green_cy + (r.next() - 0.5) * 80.0 if i % 2 == 0 else r.next() * c.length
+			var s := c.surface_at(x, y)
+			var g := c.roll_gradient(x, y)
+			var sl := Vector2(g[0], g[1])
+			if sl.length() < 0.05 or s == Course.Surface.WATER or c.out_of_bounds(x, y) or (moved.has(s) and moved[s].size() >= 40):
+				continue
+			var f := _rolling(c, x, y, sl.angle() + PI / 2.0, 1.5)
+			f.run_to_end()
+			if c.surface_at(f.x, f.y) != s:
+				continue
+			if not moved.has(s):
+				moved[s] = []
+			moved[s].append(-Vector2(f.x - x, f.y - y).dot(sl.normalized()))
+	print("  greens : écart putt/chip %.4f m, courbe jusqu'à %.2f m" % [worst, curve])
+	check(worst < 0.01 and curve > 0.3, "18 greens : un chip et un putt suivent exactement la même pente")
+	for s in [Course.Surface.FAIRWAY, Course.Surface.ROUGH, Course.Surface.DEEP_ROUGH, Course.Surface.SAND, Course.Surface.GREEN]:
+		var l: Array = moved.get(s, [])
+		l.sort()
+		var down := l.filter(func(q: float) -> bool: return q > 0.0).size()
+		print("  %s : %d balles en travers de la pente, déviation médiane %.0f cm" % [Course.SURFACE_NAMES[s], l.size(), (l[l.size() / 2] if not l.is_empty() else 0.0) * 100.0])
+		check(l.size() >= 5 and down >= l.size() * 0.9, "%s : la balle dévie vers le bas" % Course.SURFACE_NAMES[s])
+
+
+## Une balle que la pente ramène vers le golfeur roule comme un putt (elle freinait trop).
+class _Ramp extends Course:
+	func surface_at(_x: float, _y: float) -> int:
+		return Course.Surface.GREEN
+	func gradient(_x: float, _y: float) -> PackedFloat64Array:
+		return PackedFloat64Array([0.0, 0.12])
+	func height(_x: float, y: float) -> float:
+		return 0.12 * y
+
+
+func test_rolls_back_down() -> void:
+	var c := _Ramp.new()
+	c.green = Green.flat(10.0)
+	c.green_cy = 2000.0
+	c.hole_y = 2000.0
+	c._trees = TreeField.new()
+	var f := _rolling(c, 0.0, 0.0, PI / 2.0, 2.0)
+	while f.phase != FlightSim.Phase.DONE and f.y > -3.0:
+		f.step()
+	check(f.y <= -3.0, "pente de 12 % : la balle monte, s'arrête et redescend")

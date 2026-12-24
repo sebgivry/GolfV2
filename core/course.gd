@@ -15,7 +15,10 @@ const SURFACE_NAMES := ["départ", "allée", "rough", "gros rough", "sable", "co
 
 ## Freinage au roulement, en multiple du freinage du green (Stimp). Une allée roule comme un green
 ## à 4 ou 5 pieds au Stimpmeter : environ deux fois plus de freinage qu'un green à 10.
-const ROLL_DECEL := [2.2, 2.2, 7.0, 14.0, 40.0, 3.2, 1.0, 40.0]
+## Dans l'herbe haute et le sable, l'essentiel du freinage vient de ROLL_DRAG (il grandit avec la vitesse) :
+## la balle s'arrête aussi vite qu'avant, mais une balle lente suit la pente. Elle redescend toute seule
+## au-delà d'environ 35 % de pente dans le rough, 60 % dans le gros rough et 28 % dans le sable.
+const ROLL_DECEL := [2.2, 2.2, 4.5, 8.0, 3.6, 3.2, 1.0, 40.0]
 ## Rebond : part de la vitesse verticale gardée (multiplie le modèle de base, mesuré sur un green).
 ## Une allée tondue court sur un sol ferme rebondit nettement plus qu'un green arrosé.
 const BOUNCE := [1.7, 1.7, 0.6, 0.35, 0.08, 1.2, 1.0, 0.0]
@@ -24,7 +27,7 @@ const GRIP := [0.42, 0.42, 0.55, 0.65, 0.9, 0.42, 0.45, 1.0]
 ## Le gazon s'enfonce à l'impact : part de la vitesse le long du sol gardée à chaque rebond.
 const TURF_KEEP := [0.88, 0.88, 0.5, 0.3, 0.1, 0.85, 0.9, 0.0]
 ## Freinage supplémentaire au roulement qui grandit avec la vitesse (herbe), par seconde.
-const ROLL_DRAG := [0.14, 0.14, 0.55, 0.9, 2.0, 0.25, 0.0, 2.0]
+const ROLL_DRAG := [0.14, 0.14, 1.6, 3.0, 4.0, 0.25, 0.0, 2.0]
 ## Cratère creusé à l'impact (Penner) : la balle qui plonge fort « rentre » dans un sol mou et
 ## ressort freinée, voire vers l'arrière. 1 = green réceptif; une allée est plus ferme.
 const CRATER := [0.55, 0.55, 0.5, 0.4, 1.4, 0.8, 1.0, 0.0]
@@ -440,6 +443,35 @@ func gradient(x: float, y: float) -> PackedFloat64Array:
 	var e := 0.05
 	return PackedFloat64Array([(height(x + e, y) - height(x - e, y)) / (2.0 * e),
 		(height(x, y + e) - height(x, y - e)) / (2.0 * e)])
+
+
+## Pente que suit une balle qui ROULE. Comme gradient(), plus le creux dessiné des fosses : la balle descend
+## la face qu'on voit à l'écran.
+func roll_gradient(x: float, y: float) -> PackedFloat64Array:
+	var g := gradient(x, y)
+	if map == null or map.sdf(CourseMap.Ch.SAND, x, y) >= 0.05:
+		return g
+	var e := 0.05
+	g[0] -= (sand_dip(x + e, y) - sand_dip(x - e, y)) / (2.0 * e)
+	g[1] -= (sand_dip(x, y + e) - sand_dip(x, y - e)) / (2.0 * e)
+	return g
+
+
+## Creux des fosses ajouté au relief à l'affichage (game/world/terrain.gd) : la face descend nettement
+## sous la berge, comme dans les jeux, au lieu des 40 cm du relevé. Depuis le 21 déc., une marche franche
+## dès le bord (16 cm sur 60 cm : la lèvre se voit comme une berge, pas comme du sable peint sur l'herbe),
+## puis la pente douce jusqu'au fond. L'altitude de la balle (height) ne le compte pas : golf_world l'y pose.
+const SAND_DIP := 0.46
+const SAND_LIP := 0.16
+
+
+func sand_dip(x: float, y: float) -> float:
+	if map == null:
+		return 0.0
+	var s := map.sdf(CourseMap.Ch.SAND, x, y)
+	if s >= 0.0:
+		return 0.0
+	return SAND_LIP * smoothstep(0.0, -0.6, s) + (SAND_DIP - SAND_LIP) * smoothstep(-0.4, -2.6, s)
 
 
 ## Sur le green ou son collet (là où le relief est exactement celui du putting).

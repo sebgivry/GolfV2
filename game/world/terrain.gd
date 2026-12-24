@@ -136,18 +136,9 @@ func area() -> Rect2:
 	return _area
 
 
-## Creux ajouté aux bunkers (affichage seulement) : la face descend nettement sous la berge, comme
-## dans les jeux, au lieu des 40 cm du relevé. La balle posée dans le sable suit ce creux (golf_world).
-## Depuis le 21 déc., une marche franche dès le bord (16 cm sur 60 cm : la lèvre se voit comme une
-## berge, pas comme du sable peint sur l'herbe), puis la pente douce jusqu'au fond.
-const SAND_DIP := 0.46
-const SAND_LIP := 0.16
-
+## Creux ajouté aux bunkers : le même que suit la balle qui roule (Course.sand_dip).
 func sand_dip(x: float, y: float) -> float:
-	var s := course.map.sdf(CourseMap.Ch.SAND, x, y)
-	if s >= 0.0:
-		return 0.0
-	return SAND_LIP * smoothstep(0.0, -0.6, s) + (SAND_DIP - SAND_LIP) * smoothstep(-0.4, -2.6, s)
+	return course.sand_dip(x, y)
 
 
 static func _has_sand(c: Course, r: Rect2) -> bool:

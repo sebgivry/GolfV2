@@ -163,7 +163,7 @@ func putting_view() -> bool:
 	# Une balle d'approche qui vole, rebondit ou recule sur le green n'est pas encore un putt : on
 	# garde la caméra du coup (sinon elle sautait en vue de putting, loin derrière, et on ne voyait
 	# pas la balle mordre)
-	if play.flight != null and play.putt == null and play.is_moving():
+	if play.flight != null and play.putt == null and (play.is_moving() or play.holed):
 		return false
 	return mode == "putting" or (play.on_green_area() and not chip and _green_timer < 0.0)
 
@@ -507,7 +507,7 @@ func _process(delta: float) -> void:
 	_update_render_freeze()
 	# Coup complet : les commandes se rangent dès que la balle part, et reviennent au coup suivant
 	var full_in_play := play != null and play.putt == null and play.flight != null \
-		and ((is_rolling() and _hold <= 0.0) or _awaiting)
+		and ((is_rolling() and _hold <= 0.0) or _awaiting or _drop >= 0.0)
 	ui.show_controls(not full_in_play)
 	_tick_celebration(delta)
 	_tick_next_hole(delta)
@@ -530,16 +530,26 @@ func _process(delta: float) -> void:
 	# le résultat ne dépend pas du nombre d'images par seconde.
 	# Ralenti quand la balle arrive au bord du trou : on la voit tomber
 	var dt := minf(delta, 0.05)
-	if play.putt != null and play.distance_to_hole() < SLOWMO_RADIUS:
+	if play.distance_to_hole() < SLOWMO_RADIUS and (play.putt != null or play.flight.phase == FlightSim.Phase.ROLL):
 		dt *= SLOWMO
 	_acc += dt
+	var pin_before := play.flight != null and play.flight.pin_hit
 	while _acc >= PuttSim.DT and play.is_moving():
 		play.step()
 		_acc -= PuttSim.DT
-	if play.holed and play.putt != null:
+	if play.flight != null and play.flight.pin_hit and not pin_before: # toc sur le poteau
+		sound.play("click")
+		_buzz(40, 0.6)
+	if play.holed:
 		# La physique a fini (balle dans le trou). À l'écran, on la laisse descendre en douceur jusqu'au fond.
 		_drop_from = Vector3(ball_x, ball_y, ball_z)
-		_drop_v = Vector3(play.putt.vx, play.putt.vy, play.putt.vz)
+		if play.putt != null:
+			_drop_v = Vector3(play.putt.vx, play.putt.vy, play.putt.vz)
+		else:
+			# Chip ou coup complet : ball_z est une altitude du parcours, la coupe compte depuis le green
+			var f := play.flight
+			ball_z = clampf(ball_z - play.course.height(f.x, f.y), -PuttSim.CUP_DEPTH, 0.0)
+			_drop_v = Vector3(f.vx, f.vy, f.vz)
 		_cup_sounded = false
 		_drop = 0.0
 		return
@@ -670,7 +680,7 @@ var _cup_sounded := false
 
 func _animate_drop(delta: float) -> void:
 	_drop += delta
-	var g: Green = play.putt.green
+	var g: Green = play.green
 	var r := PuttSim.HOLE_R - PuttSim.BALL_R
 	var floor_z := -PuttSim.CUP_DEPTH
 	# Le ralenti du bord du trou se relâche en douceur pendant la chute
@@ -741,8 +751,11 @@ func _finish() -> void:
 		var to_hole := Vector2(g.hole_x - start_x, g.hole_y - start_y)
 		var along := Vector2(ball_x - start_x, ball_y - start_y).dot(to_hole) / to_hole.length()
 		var where: String = ["", " (dans le collet)", " (dans le rough)"][g.surface_at(ball_x, ball_y)]
-		say(("Horseshoe ! La balle a fait le tour du trou. " if play.putt.horseshoe else ("Lèvre ! " if play.putt.lip else "")) + ("Court" if along < to_hole.length() else "Long") +
+		var said := play.penalty
+		if said == "":
+			said = (("Horseshoe ! La balle a fait le tour du trou. " if play.putt.horseshoe else ("Lèvre ! " if play.putt.lip else "")) + ("Court" if along < to_hole.length() else "Long") +
 			", reste " + Fmt.feet(d) + where + ".")
+		say(said)
 		_prepare_next_shot()
 		# Putt raté : on enchaîne tout de suite (pas de « Coup suivant »), la phrase reste affichée
 		var m := ui.msg.text
@@ -871,7 +884,7 @@ func _finish_full() -> void:
 	var left := Fmt.yards(play.distance_to_hole()) if not play.on_green_area() else Fmt.feet(play.distance_to_hole())
 	var lie_txt: String = Course.SURFACE_NAMES[surf]
 	ui.set_result("%s de vol · %s au total" % [Fmt.yards(f.carry), Fmt.yards(total)],
-		("Dans les arbres ! " if f.in_leaves or f.tree_hits > 0 else "") + "%s · reste %s" % [lie_txt.left(1).to_upper() + lie_txt.substr(1), left],
+		("Poteau ! " if f.pin_hit else ("Lèvre ! " if f.lip else ("Dans les arbres ! " if f.in_leaves or f.tree_hits > 0 else ""))) + "%s · reste %s" % [lie_txt.left(1).to_upper() + lie_txt.substr(1), left],
 		ui.pow_label.text)
 	say("")
 	if play.on_green_area():

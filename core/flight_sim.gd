@@ -51,6 +51,11 @@ var ax_y := 0.0
 var ax_z := 0.0
 var steps := 0
 var holed := false
+var in_cup := false ## la balle est au-dessus du trou ou dedans (voir Cup)
+var pin_hit := false ## la balle a touché le poteau du drapeau
+var lip := false ## la balle a accroché le trou et est ressortie
+var _cup := Cup.new()
+var _back_spin := false ## la balle recule à cause de son rétro-effet (et non parce que la pente la ramène)
 var in_water := false ## la balle est tombée ou a roulé dans l'eau (point : x, y)
 var carry := 0.0 ## distance du premier impact (m)
 var bounces := 0
@@ -320,7 +325,9 @@ func step() -> void:
 	if steps >= MAX_STEPS:
 		phase = Phase.DONE
 		return
-	if phase == Phase.AIR:
+	if in_cup:
+		_cup_step()
+	elif phase == Phase.AIR:
 		_air_step()
 		apex = maxf(apex, z - course.height(start_x, start_y))
 	else:
@@ -356,14 +363,20 @@ func _air_step() -> void:
 		vz += (-G - k * (cd * rz - cl * lz)) * DT
 	else:
 		vz -= G * DT
+	var px := x
+	var py := y
 	x += vx * DT
 	y += vy * DT
 	z += vz * DT
+	_hit_pin(px, py)
 	spin *= exp(-DT / SPIN_TAU)
 	var ground := course.height(x, y)
 	if trees.size() > 0 and z - ground < trees.max_h + 2.0:
 		_hit_trees()
 	if z <= ground and vz < 0.0:
+		if _over_hole():
+			_enter_cup(z - ground, vz) # directement dans le trou, sans rebond sur le gazon
+			return
 		z = ground
 		_bounce()
 	if absf(x - course.center_x(y)) > 160.0 or y < -80.0 or y > course.length + 150.0:
@@ -439,18 +452,20 @@ func _bounce() -> void:
 	if e * an < 1.0 or vz < 1.4:
 		# La balle ne rebondit presque plus : elle glisse puis roule
 		phase = Phase.ROLL
+		_back_spin = vx * _hx + vy * _hy < 0.0
 		vz = 0.0
 		z = course.height(x, y)
 
 
 func _roll_step() -> void:
-	var gr := course.gradient(x, y)
+	var gr := course.roll_gradient(x, y)
 	var gx := gr[0]
 	var gy := gr[1]
 	var sp := sqrt(vx * vx + vy * vy)
 	var ux := vx - qx
 	var uy := vy - qy
 	var ul := sqrt(ux * ux + uy * uy)
+	var forward := vx * _hx + vy * _hy
 	if ul > 0.03:
 		# La balle glisse sur l'herbe (rétro-effet ou coulé pas encore « absorbé ») : le frottement
 		# freine la balle et change sa rotation, jusqu'au roulement pur. Un gros rétro-effet la fait
@@ -471,9 +486,13 @@ func _roll_step() -> void:
 			vy = (5.0 * vy + 2.0 * qy) / 7.0
 			qx = vx
 			qy = vy
+		_back_spin = vx * _hx + vy * _hy < 0.0
 	else:
 		var f := course.decel(x, y) + course.roll_drag(x, y) * sp
-		if vx * _hx + vy * _hy < 0.0:
+		# (une balle que la pente ramène roule comme n'importe quel putt)
+		if _back_spin and forward >= 0.0:
+			_back_spin = false
+		if _back_spin and ROLL * G * sqrt(gx * gx + gy * gy) < f:
 			# La balle revient vers le golfeur grâce à son rétro-effet : elle remonte le « grain »
 			# du gazon qu'elle vient d'écraser, et freine plus vite qu'un putt
 			f += BACK_DECEL
@@ -490,8 +509,11 @@ func _roll_step() -> void:
 		vy += ayy * DT
 		qx = vx
 		qy = vy
+	var px := x
+	var py := y
 	x += vx * DT
 	y += vy * DT
+	_hit_pin(px, py)
 	z = course.height(x, y)
 	if trees.size() > 0:
 		_hit_trees()
@@ -499,19 +521,68 @@ func _roll_step() -> void:
 		in_water = true # la balle roule dans l'eau
 		phase = Phase.DONE
 		return
-	# Le trou
-	var dx := x - course.hole_x
-	var dy := y - course.hole_y
-	if dx * dx + dy * dy < PuttSim.HOLE_R * PuttSim.HOLE_R:
-		var v := sqrt(vx * vx + vy * vy)
-		var off := absf(dx * vy - dy * vx) / maxf(v, 1e-6) / PuttSim.HOLE_R
-		if v < 1.3 * (1.0 - 0.6 * off * off):
-			holed = true
-			x = course.hole_x
-			y = course.hole_y
-			phase = Phase.DONE
+	if _over_hole():
+		_enter_cup(0.0, 0.0)
+		return
 	if absf(x - course.center_x(y)) > 160.0:
 		phase = Phase.DONE
+
+
+func _over_hole() -> bool:
+	var dx := x - course.hole_x
+	var dy := y - course.hole_y
+	return dx * dx + dy * dy < Cup.HOLE_R * Cup.HOLE_R
+
+
+## Le poteau du drapeau est planté pour tous les coups joués ici (on ne le retire que pour putter).
+func _hit_pin(px: float, py: float) -> void:
+	if absf(x - course.hole_x) > 0.5 or absf(y - course.hole_y) > 0.5:
+		return
+	if z - course.height(course.hole_x, course.hole_y) > Cup.PIN_H:
+		return
+	var r := Cup.pin_contact(px - course.hole_x, py - course.hole_y, x - course.hole_x, y - course.hole_y, vx, vy, vz)
+	if r.is_empty():
+		return
+	pin_hit = true
+	x = course.hole_x + r[0]
+	y = course.hole_y + r[1]
+	vx = r[2]
+	vy = r[3]
+	vz = r[4]
+	spin *= 0.5
+	qx = vx
+	qy = vy
+
+
+func _enter_cup(lift: float, p_vz: float) -> void:
+	in_cup = true
+	_cup.pin = true
+	_cup.enter(x - course.hole_x, y - course.hole_y, vx, vy, lift + Cup.BALL_R, p_vz)
+
+
+## Un pas au-dessus (ou dans) le trou : exactement le même trou que pour un putt, avec le poteau.
+func _cup_step() -> void:
+	var st := _cup.step(DT)
+	x = course.hole_x + _cup.x
+	y = course.hole_y + _cup.y
+	z = course.height(x, y) + _cup.zc - Cup.BALL_R
+	vx = _cup.vx
+	vy = _cup.vy
+	vz = _cup.vz
+	pin_hit = pin_hit or _cup.pin_hit
+	if st == Cup.State.HOLED:
+		holed = true
+		in_cup = false
+		phase = Phase.DONE
+		x = course.hole_x
+		y = course.hole_y
+	elif st == Cup.State.OUT:
+		in_cup = false
+		lip = true
+		phase = Phase.ROLL
+		qx = vx
+		qy = vy
+		_back_spin = false
 
 
 ## Arbres : seul le tronc fait rebondir la balle (un peu); le feuillage la laisse passer en la freinant,
