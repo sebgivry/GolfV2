@@ -681,7 +681,7 @@ func _build_options(holder: Control) -> void:
 	gfx.add_child(q)
 	MenuStyle.label(q, "Qualité 3D", 32, MenuStyle.INK, "demi")
 	_quality_buttons = _segmented(q, GameUI.QUALITY_NAMES, func(i: int): quality_chosen.emit(i))
-	var qd := MenuStyle.label(q, "Équilibrée : bords lissés 2x. Haute : bords lissés 4x, pleine résolution, arbres détaillés plus loin et forêt plus dense (au trou suivant). Économie : si le jeu saccade.", 24, MenuStyle.DIM)
+	var qd := MenuStyle.label(q, "Équilibrée (conseillée) : bords lissés 2x. Haute : bords lissés 4x, pleine résolution, pour les téléphones puissants. Économie : sans lissage, résolution réduite et arbres légers, pour les téléphones plus anciens.", 24, MenuStyle.DIM)
 	qd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_row_line(gfx)
 	b_grass = _toggle(gfx, "Herbe 3D", "Brins d'herbe dans le rough. Coupe-la si le jeu saccade.")

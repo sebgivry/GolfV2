@@ -24,7 +24,7 @@ var spin_ctl := 0
 var side_ctl := 0
 var mode_ft := 50
 var style := "shade"
-var _quality := 1 ## netteté de la 3D (réglage lu avant que l'interface existe)
+var _quality := 0 ## netteté de la 3D (réglage lu avant que l'interface existe)
 var grass_3d := true ## herbe 3D dans le rough (réglage, purement visuel)
 var show_fps := false ## compteur FPS (réglage)
 var _coach := true ## aide pas à pas (réglage lu avant que l'interface existe)
@@ -1348,6 +1348,10 @@ func _make_menu() -> void:
 	menu.quality_chosen.connect(func(q: int):
 		sound.play("click")
 		ui.render_quality = q
+		# Économie : arbres légers aussi (sans les grappes de feuilles), au trou suivant ; on peut les remettre
+		if q == 2 and not TreeModels.legers:
+			TreeModels.set_legers(true)
+			menu.set_arbres_label(true)
 		ui.dyn_scale = 1.0
 		ui.apply_render_scale()
 		course_view.realtime_shadows = ui.render_quality == 1
@@ -1499,7 +1503,7 @@ func _load_settings() -> void:
 		show_fps = cfg.get_value("affichage", "fps", false)
 		_coach = cfg.get_value("jeu", "aide_pas_a_pas", true)
 		vibrate_on = cfg.get_value("jeu", "vibrations", true)
-		_quality = clampi(cfg.get_value("affichage", "nettete", 1), 0, GameUI.QUALITY_NAMES.size() - 1)
+		_quality = clampi(cfg.get_value("affichage", "nettete", 0), 0, GameUI.QUALITY_NAMES.size() - 1)
 		difficulty = clampi(cfg.get_value("jeu", "niveau", Shot.DEFAULT_LEVEL), 0, Shot.LEVELS.size() - 1)
 
 

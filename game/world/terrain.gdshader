@@ -53,6 +53,12 @@ uniform bool use_baked = false;
 // Banc d'essai 6 (game/bench.gd) : 0 = jeu ; 1 = sans grain ni taches ; 2 = carte des zones en une lecture ;
 // 3 = sans la lumière ; 4 = couleur unie (le coût fixe du sol)
 uniform int banc = 0;
+// Sol précalculé (24 déc.) : au chargement du trou, le sol peint est rendu vu de dessus dans une image
+// (cuisson = vrai pendant ce rendu, game/world/golf_world.gd) ; au-delà de 50 à 65 m, une seule lecture de cette
+// image remplace tout le calcul. Le green et ses abords gardent le calcul complet (contour net, couleurs de lecture).
+uniform bool cuisson = false;
+uniform bool use_loin = false;
+uniform sampler2D sol_loin : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D baked_tint : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D baked_light : filter_linear_mipmap, repeat_disable;
 uniform vec2 baked_origin;
@@ -113,14 +119,35 @@ vec3 ramp(float t) {
 
 void fragment() {
 	vec2 p = wpos.xz;
-	float dist = length(CAMERA_POSITION_WORLD - wpos);
+	float dist = cuisson ? 60.0 : length(CAMERA_POSITION_WORLD - wpos);
 	// Le trou : le gazon est ouvert au-dessus de la coupe (la coupe 3D est dessous)
 	if (length(p - hole_pos) < hole_r) {
 		discard;
 	}
+	vec2 luv = (p - map_origin) / map_size;
+	vec2 lg = (p - green_origin) / green_size;
+	float wl = 0.0;
+	if (use_loin && !cuisson && banc != 4 && luv.x > 0.0 && luv.y > 0.0 && luv.x < 1.0 && luv.y < 1.0
+			&& (lg.x < -0.05 || lg.y < -0.05 || lg.x > 1.05 || lg.y > 1.05)) {
+		wl = smoothstep(50.0, 65.0, dist);
+	}
+	vec3 loin = vec3(0.0);
+	if (wl > 0.0) {
+		loin = texture(sol_loin, luv).rgb * 2.0;
+		// Ce qui dépend du regard ou du temps est remis ici : le velours de l'herbe en rasant, les ombres de nuages
+		float herbe = smoothstep(0.0, 0.04, loin.g - loin.r) * vif;
+		float ras_l = 1.0 - max(dot(normalize(wnrm), normalize(CAMERA_POSITION_WORLD - wpos)), 0.0);
+		loin *= 1.0 + vec3(0.30, 0.26, 0.10) * pow(ras_l, 4.0) * (1.0 - smoothstep(60.0, 220.0, dist)) * herbe;
+		float nuage_l = smoothstep(0.50, 0.72, texture(detail, p / 310.0 + vec2(TIME * 0.0035, TIME * 0.0016)).a);
+		loin *= 1.0 - vif * 0.24 * 0.55 * nuage_l;
+	}
 	if (banc == 4) {
 		ALBEDO = vec3(0.0);
 		EMISSION = vec3(0.25, 0.5, 0.15);
+		sun_part = vec3(0.0);
+	} else if (wl >= 1.0) {
+		ALBEDO = vec3(0.0);
+		EMISSION = vec3(0.0);
 		sun_part = vec3(0.0);
 	} else {
 	vec2 muv = (p - map_origin) / map_size;
@@ -221,7 +248,7 @@ void fragment() {
 	float across = dot(p - tee, vec2(-ax.y, ax.x));
 	float st = stripes(across + 0.0, 9.0);
 	// Style vif : comme du velours, les bandes s'éclairent ou s'assombrissent avec l'angle du regard
-	float velours_a = clamp(dot(normalize(CAMERA_POSITION_WORLD.xz - p + vec2(1e-4)), -ax), -1.0, 1.0);
+	float velours_a = cuisson ? 0.0 : clamp(dot(normalize(CAMERA_POSITION_WORLD.xz - p + vec2(1e-4)), -ax), -1.0, 1.0);
 	// Bandes de tonte un peu moins marquées (lumière rasante sur l'herbe couchée, pas deux peintures)
 	vec3 fair_c = mix(srgb(FAIRWAY_DARK), srgb(FAIRWAY_LIGHT), st * mix(0.26, 0.38 + 0.16 * velours_a, vif) + 0.5);
 	// Style vif : tonte croisée (bandes en biais, plus discrètes), comme un allée soignée
@@ -359,7 +386,7 @@ void fragment() {
 		vec3 plage = mix(vec3(0.90, 1.0, 1.10), vec3(1.16, 1.05, 0.80), smoothstep(0.30, 0.70, texture(detail, p / 23.0 + 0.11).a));
 		vc *= mix(plage, vec3(1.0), max(max(fair, tee_in), max(on_green, collar)));
 		// Velours de l'herbe : elle s'éclaire au ras du regard et sur la crête des bosses
-		float ras = 1.0 - max(dot(normalize(wnrm), normalize(CAMERA_POSITION_WORLD - wpos)), 0.0);
+		float ras = cuisson ? 0.0 : 1.0 - max(dot(normalize(wnrm), normalize(CAMERA_POSITION_WORLD - wpos)), 0.0);
 		vc *= 1.0 + vec3(0.30, 0.26, 0.10) * pow(ras, 4.0) * (1.0 - smoothstep(60.0, 220.0, dist)) * (green_mode == 0 ? 1.0 : 1.0 - on_green); // couleurs de lecture intactes
 		c = mix(c, max(vc, vec3(0.0)), gw);
 	}
@@ -415,12 +442,21 @@ void fragment() {
 	base *= mix(vec3(1.0), vec3(1.34, 1.16, 0.92), vif * in_sand);
 	sun_part *= 1.0 + 0.3 * vif;
 	// Ombres de nuages, très douces, qui traversent lentement le trou (presque rien sur le green : on y lit les pentes)
-	float nuage = smoothstep(0.50, 0.72, texture(detail, p / 310.0 + vec2(TIME * 0.0035, TIME * 0.0016)).a);
+	float nuage = cuisson ? 0.0 : smoothstep(0.50, 0.72, texture(detail, p / 310.0 + vec2(TIME * 0.0035, TIME * 0.0016)).a);
 	sun_part *= 1.0 - vif * 0.24 * nuage * (1.0 - 0.75 * on_green);
 	}
 	ALBEDO = c;
 	EMISSION = c * base;
+	if (cuisson) {
+		// L'image garde la couleur finale (soleil compris), à moitié pour ne pas saturer les 8 bits
+		EMISSION = c * (base + sun_part) * 0.5;
+		ALBEDO = vec3(0.0);
+		sun_part = vec3(0.0);
 	}
+	}
+	ALBEDO *= 1.0 - wl;
+	sun_part *= 1.0 - wl;
+	EMISSION = EMISSION * (1.0 - wl) + loin * wl;
 	ROUGHNESS = 1.0;
 }
 

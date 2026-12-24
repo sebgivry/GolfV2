@@ -9,7 +9,7 @@ const WARM := 0.8
 const MEASURE := 2.0
 const LATE_MS := 20.5 ## image en retard : plus d'un rafraîchissement de 120 Hz au-delà de 60 images/s
 const VIEWS := ["Départ", "Vol"]
-## Banc 6 (24 déc.) : d'où vient le coût du sol (9 à 11 ms par image au banc 5) au réglage Haute. Trous 1 et 2,
+## Banc 7 (24 déc., sol précalculé au loin) : d'où vient le coût du sol (9 à 11 ms par image au banc 5) au réglage Haute. Trous 1 et 2,
 ## départ et vol ; la scène complète, puis le sol allégé d'une partie de son calcul à la fois.
 ## [nom, lissage, partie cachée ("" = rien), mode du sol (terrain.gdshader, banc), résolution]
 const CONFIGS := [
@@ -20,6 +20,7 @@ const CONFIGS := [
 	["sol uni", 4, "", 4, 1.0],
 	["sans sol", 4, "sol", 0, 1.0],
 	["Équilibrée (2x, 90 %)", 2, "", 0, 0.9],
+	["Économie (sans lissage, 75 %)", 0, "", 0, 0.75],
 ]
 const PASSES := [["trou 1", 0], ["trou 2", 1]]
 
@@ -188,7 +189,7 @@ func _finish() -> void:
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI 6 · %s · Haute, sans limite (max 120)\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % OS.get_model_name()
+	var txt := "BANC D'ESSAI 7 · %s · Haute, sans limite (max 120)\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % OS.get_model_name()
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:

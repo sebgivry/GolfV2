@@ -307,6 +307,67 @@ func set_course(c: Course) -> void:
 	_has_cam = false
 	_cup_cam = false
 	flyover_t = 0.0
+	_cuire_sol(c)
+
+
+## Calque des tuiles du sol, pour la cuisson vue de dessus (rien d'autre n'y est dessiné).
+const SOL_LAYER := 1 << 19
+## Côté d'un pixel de l'image du sol lointain (m), et taille maximale de l'image.
+const LOIN_RES := 0.25
+const LOIN_MAX := 2048
+var _cuisson_n := 0
+
+
+## Sol précalculé (24 déc., banc d'essai 5 : le sol coûtait 8 à 11 ms par image au téléphone) : le sol peint est
+## rendu une fois vu de dessus dans une image ; au loin, le shader n'en fait qu'une lecture (terrain.gdshader).
+func _cuire_sol(c: Course) -> void:
+	_terrain_mat.set_shader_parameter("use_loin", false)
+	if c.map == null:
+		return
+	_cuisson_n += 1
+	var n := _cuisson_n
+	var org: Vector2 = _terrain_mat.get_shader_parameter("map_origin")
+	var sz: Vector2 = _terrain_mat.get_shader_parameter("map_size")
+	var res := maxf(LOIN_RES, maxf(sz.x, sz.y) / LOIN_MAX)
+	var px := Vector2i(maxi(roundi(sz.x / res), 2), maxi(roundi(sz.y / res), 2))
+	for ch in _hole.get_children():
+		if ch is MeshInstance3D and (ch as MeshInstance3D).material_override == _terrain_mat:
+			(ch as MeshInstance3D).layers |= SOL_LAYER
+	var vp := SubViewport.new()
+	vp.size = px
+	vp.msaa_3d = Viewport.MSAA_DISABLED
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = sz.y
+	cam.near = 1.0
+	cam.far = 4000.0
+	cam.cull_mask = SOL_LAYER
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color.BLACK
+	cam.environment = env
+	# Vue de dessus : la droite de l'image vers +x, le bas de l'image vers +z (comme la carte du parcours)
+	cam.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)),
+		Vector3(org.x + sz.x * 0.5, 1500.0, org.y + sz.y * 0.5))
+	vp.add_child(cam)
+	_hole.add_child(vp)
+	_terrain_mat.set_shader_parameter("cuisson", true)
+	await RenderingServer.frame_post_draw
+	_terrain_mat.set_shader_parameter("cuisson", false)
+	if n != _cuisson_n or not is_instance_valid(vp):
+		return
+	var img := vp.get_texture().get_image()
+	vp.queue_free()
+	if img == null or img.is_empty():
+		return
+	img.convert(Image.FORMAT_RGBA8)
+	img.generate_mipmaps()
+	_terrain_mat.set_shader_parameter("sol_loin", ImageTexture.create_from_image(img))
+	_terrain_mat.set_shader_parameter("use_loin", true)
 
 
 ## Le sol du trou suivant, calculé en arrière-plan pendant qu'on joue (le chargement d'un trou à
