@@ -654,7 +654,7 @@ func _process(delta: float) -> void:
 	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
 	pin.visible = _pin_out < 0.98 and not (holed and putting)
-	_update_golfer(g, play, putting, moving, holed)
+	_update_golfer(g, play, putting, moving, holed or (g._drop >= 0.0 and play.putt == null))
 	# ---- aides : cible, flèche, drapeau lointain
 	var bx: float = play.x
 	var by: float = play.y
