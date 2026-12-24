@@ -41,7 +41,13 @@ void vertex() {
 	w_cc = (MODEL_MATRIX * vec4(crown_c, 1.0)).xyz;
 	tint = INSTANCE_CUSTOM.rgb;
 	sorte = CUSTOM0.w;
-	VERTEX = (VIEW_MATRIX * vec4(w, 1.0)).xyz;
+	// Grappe avancée vers la caméra (taille à l'écran inchangée) : elle ne traverse plus le cœur plein et reste
+	// nettement devant lui, même au loin où la précision de profondeur du téléphone ne suffit plus (scintillement).
+	vec3 vc = (VIEW_MATRIX * vec4(wc + vent, 1.0)).xyz;
+	vec3 vw = (VIEW_MATRIX * vec4(w, 1.0)).xyz;
+	float pres = -vc.z;
+	float s = clamp((pres - 0.75 * UV2.x * sc) / max(pres, 0.01), 0.35, 1.0);
+	VERTEX = vw * s;
 	NORMAL = vec3(0.0, 0.0, 1.0);
 }
 
@@ -50,7 +56,11 @@ void fragment() {
 	vec3 n = normalize(normalize(w_p - w_b) * 0.68 + normalize(w_p - w_cc) * 0.45);
 	vec3 v = normalize(CAMERA_POSITION_WORLD - w_p);
 	ALBEDO = COLOR.rgb * tint * g.r * eclat * foliage_light(n, v, COLOR.a);
-	ALPHA = g.a;
+	// Couverture gardée au loin : les petites mipmaps moyennent la découpe et feraient s'ouvrir des trous qui
+	// clignotent d'une image à l'autre ; on remonte l'alpha selon le niveau de mipmap (grappe plus pleine au loin).
+	vec2 tx = UV * vec2(textureSize(grappe, 0)) * vec2(0.5, 1.0);
+	float mip = max(0.0, 0.5 * log2(max(dot(dFdx(tx), dFdx(tx)), dot(dFdy(tx), dFdy(tx)))));
+	ALPHA = g.a * (1.0 + mip * 0.3);
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	ALPHA_ANTIALIASING_EDGE = 0.25;
 	ALPHA_TEXTURE_COORDINATE = UV * vec2(textureSize(grappe, 0)) * vec2(0.5, 1.0);
