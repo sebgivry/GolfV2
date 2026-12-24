@@ -25,6 +25,8 @@ uniform bool boules = false;
 uniform float grain_max = 1.0; // force du grain des feuilles (de près)
 // Avec les grappes de feuilles (tree_cartes) : les boules rentrent vers leur centre, les grappes font le contour
 uniform float retrait = 1.0;
+// Sapins (24 déc.) : étages ombrés comme un sapin dessiné, sombres près du tronc, clairs au bout des branches
+uniform bool sapin = false;
 // Précalcul des images (tools/rendu/imposteurs.gd) : 0 = jeu ; 1 = couleur sans lumière ; 2 = normale ; 3 = occlusion.
 uniform int sortie = 0;
 uniform float height = 10.0;
@@ -44,6 +46,7 @@ varying vec3 tint;
 varying float haut; // m au-dessus du pied
 varying float grain; // le grain des feuilles s'adoucit au loin
 varying float glisse; // avancement du glissement vers le maillage suivant (0..1)
+varying vec3 l_p; // position dans le modèle
 
 void vertex() {
 	vec3 foot = MODEL_MATRIX[3].xyz;
@@ -86,6 +89,7 @@ void vertex() {
 	if (boules && CUSTOM0.w > 0.5) {
 		w_b = vec4((MODEL_MATRIX * vec4(CUSTOM0.xyz, 1.0)).xyz, 1.0);
 	}
+	l_p = VERTEX;
 	w_n = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	w_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	haut = w_p.y - foot.y;
@@ -110,6 +114,17 @@ void fragment() {
 	// Feuilles plus ou moins tournées vers le soleil : taches de lumière franches du côté éclairé
 	vec3 nf = normalize(n + SUN_DIR * t * 1.5 * leaf * grain);
 	vec3 alb = mix(ecorce, COLOR.rgb * tint * g, leaf);
+	if (sapin) {
+		// Rayon relatif dans le cône (0 au tronc, 1 au bout des branches) : chaque étage passe de l'ombre du cœur
+		// au vert clair des pointes, et la cime est un peu plus claire que le bas
+		float bas = crown_c.y - crown_r.y;
+		float hr = clamp((l_p.y - bas) / max(height - bas, 0.1), 0.0, 1.0);
+		float rc = max(max(crown_r.x, crown_r.z) * (1.0 - hr), 0.15);
+		float rad = length(l_p.xz - crown_c.xz) / rc;
+		float pointe = smoothstep(0.30, 1.0, rad);
+		alb *= mix(1.0, mix(0.50, 1.28, pointe) * mix(0.94, 1.10, hr), leaf);
+		alb = mix(alb, alb * vec3(1.06, 1.10, 0.86), leaf * pointe * 0.6); // pointes plus jaunes (jeunes pousses)
+	}
 	// Sous les grappes de feuilles, le cœur des bouquets est l'ombre du feuillage : plus sombre
 	alb *= mix(1.0, mix(1.0, 0.55, leaf), step(retrait, 0.999));
 	ALBEDO = alb * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a) * mix(1.0, eclat, glisse);

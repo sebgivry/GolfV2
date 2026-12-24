@@ -155,7 +155,8 @@ static func _load_dessin() -> void:
 				m.cartes_dessus = _cartes(m, boules, 1.0 if nom in ["tremble", "buisson"] else 0.0, true)
 		m.mesh = _dessin(m, moyen, 0.0, m.lod1)
 		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("boules", not nom.begins_with("sapin"))
-		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("grain_max", 0.0)
+		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("grain_max", 0.7 if nom.begins_with("sapin") else 0.0)
+		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("sapin", nom.begins_with("sapin"))
 		if m.cartes != null:
 			(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("retrait", 0.82)
 		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("vers_image", true)
