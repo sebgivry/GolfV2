@@ -85,6 +85,7 @@ func _ready() -> void:
 	green_view = world
 	course_view = world
 	ui.viewport.add_child(world)
+	ui.aim_marks.world = world
 
 	ui.meter.started.connect(func():
 		say("")

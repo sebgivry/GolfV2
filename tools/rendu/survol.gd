@@ -48,7 +48,6 @@ func _process(_delta: float) -> bool:
 		main.ui.view_container.size = main.ui.size
 		main.world.set_process(false)
 		main.world.golfer.visible = false
-		main.world.aim_arrow.visible = false
 	if frames < 20:
 		return false
 	if frames > 20: # l'image de la position posée au tour précédent

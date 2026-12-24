@@ -23,6 +23,7 @@ const OUTLINE := Color("#0b1a3a")
 
 var hud: Control ## toutes les commandes du jeu (cachées quand le menu est ouvert)
 var viewport: SubViewport
+var aim_marks: AimMarks ## flèche du point visé et drapeau lointain, par-dessus la 3D
 var view_container: SubViewportContainer
 var msg: Label ## message du jeu (court), au-dessus des commandes
 var coach: PanelContainer ## guide pas à pas (pastille numérotée)
@@ -143,6 +144,9 @@ func _ready() -> void:
 	viewport.msaa_3d = Viewport.MSAA_4X
 	viewport.audio_listener_enable_3d = true
 	view_container.add_child(viewport)
+	aim_marks = AimMarks.new()
+	aim_marks.view = view_container
+	add_child(aim_marks)
 	resized.connect(apply_render_scale)
 	apply_render_scale.call_deferred()
 

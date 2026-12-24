@@ -54,11 +54,13 @@ var cup: MeshInstance3D
 var cup3d: MeshInstance3D
 var pin: Node3D
 var target_ring: MeshInstance3D
-var pin_label := Label3D.new()
-var pin_dist := Label3D.new()
-var aim_arrow := MeshInstance3D.new()
-var _arrow_mesh := ImmediateMesh.new()
-var _arrow_key := Vector4(INF, 0, 0, 0)
+# Repères de visée, dessinés par-dessus la vue par AimMarks (game/aim_marks.gd)
+var aim_shown := false
+var aim_point := Vector3.ZERO ## point visé, au sol
+var aim_text := "" ## sa distance ("" quand c'est celle du drapeau)
+var pin_shown := false
+var pin_point := Vector3.ZERO ## pied du drapeau
+var pin_text := ""
 var trail_mesh := ImmediateMesh.new()
 var _trail_fade := 1.0 ## opacité de la trace (1 en vol, s'efface après l'arrêt)
 var _trail_mat := ShaderMaterial.new()
@@ -197,31 +199,10 @@ func _make_props() -> void:
 	add_child(cup3d)
 	pin = Props.make_pin()
 	add_child(pin)
-	for l: Label3D in [pin_label, pin_dist]:
-		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		l.fixed_size = true
-		l.pixel_size = 0.0012
-		l.no_depth_test = true
-		l.outline_size = 8
-		l.modulate = Color("#f3efe2")
-		l.outline_modulate = Color(0.05, 0.12, 0.07, 0.85)
-		l.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-		add_child(l)
-	pin_label.text = "▼"
-	pin_label.font_size = 22
-	pin_label.offset = Vector2(0, -6)
-	pin_dist.font_size = 26
-	pin_dist.offset = Vector2(0, 20)
 	target_ring = Props.flat_decal(1.0, Props.radial([[0.0, Color(1, 1, 1, 0)], [0.78, Color(1, 1, 1, 0)],
 		[0.84, Color(1, 1, 1, 0.85)], [0.94, Color(1, 1, 1, 0.85)], [1.0, Color(1, 1, 1, 0)]]))
 	target_ring.material_override.no_depth_test = true
 	add_child(target_ring)
-	aim_arrow.mesh = _arrow_mesh
-	var am := ShaderMaterial.new()
-	am.shader = preload("res://game/world/aim_arrow.gdshader")
-	aim_arrow.material_override = am
-	aim_arrow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(aim_arrow)
 	var trail_mi := MeshInstance3D.new()
 	trail_mi.mesh = trail_mesh
 	trail_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -313,15 +294,13 @@ func set_course(c: Course) -> void:
 	pin.position = hp
 	_hole_p = hp
 	_pin_out = 0.0
-	pin_label.position = hp + Vector3(0, 2.15, 0)
-	pin_dist.position = hp + Vector3(0, 2.15, 0)
+	pin_point = hp
 	rig.trees = c.trees()
 	rig.hole = hp
 	_fly_path = PackedVector2Array()
 	_has_cam = false
 	_cup_cam = false
 	flyover_t = 0.0
-	_arrow_key = Vector4(INF, 0, 0, 0)
 
 
 ## Le sol du trou suivant, calculé en arrière-plan pendant qu'on joue (le chargement d'un trou à
@@ -655,7 +634,7 @@ func _process(delta: float) -> void:
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
 	pin.visible = _pin_out < 0.98 and not (holed and putting)
 	_update_golfer(g, play, putting, moving, holed or (g._drop >= 0.0 and play.putt == null))
-	# ---- aides : cible, flèche, drapeau lointain
+	# ---- aides : point visé, drapeau lointain
 	var bx: float = play.x
 	var by: float = play.y
 	target_ring.visible = not moving and not holed and g.full_shot() and not g._awaiting and not g.menu.visible
@@ -666,11 +645,13 @@ func _process(delta: float) -> void:
 		target_ring.position = p3(tx, ty, 0.05)
 		var s := clampf(carry * 0.035, 0.8, 9.0)
 		target_ring.scale = Vector3(s, 1, s)
-	pin_dist.text = Fmt.yards(Course.dist(bx, by, course.hole_x, course.hole_y))
-	pin_label.visible = (not holed and (not g.view3d or Course.dist(bx, by, course.hole_x, course.hole_y) > 25.0)) \
+		aim_point = p3(tx, ty)
+		# À portée du drapeau, la distance visée est la sienne : on ne l'écrit pas deux fois
+		aim_text = Fmt.yards(carry) if carry < play.distance_to_hole() - 1.0 else ""
+	aim_shown = target_ring.visible and flyover_t < 0.0
+	pin_text = Fmt.yards(Course.dist(bx, by, course.hole_x, course.hole_y))
+	pin_shown = (not holed and (not g.view3d or Course.dist(bx, by, course.hole_x, course.hole_y) > 25.0)) \
 		and not g.menu.visible and not putting
-	pin_dist.visible = pin_label.visible
-	aim_arrow.visible = target_ring.visible and g.view3d
 	marker.visible = putting and not moving and not holed and g.view3d
 	if marker.visible:
 		var a := gp3(g.ball_x + cos(g.aim) * 0.06, g.ball_y + sin(g.aim) * 0.06, 0.004)
@@ -692,13 +673,6 @@ func _process(delta: float) -> void:
 	_update_trail(pts if _trail_fade > 0.0 else PackedVector3Array())
 	_update_putt_trail(g.trail, play.putt != null and moving, g.ball_x, g.ball_y)
 	_update_camera(g, delta, putting)
-	if aim_arrow.visible:
-		var vis_aim: float = g.aim
-		if _has_cam and flyover_t < 0.0:
-			var la := Vector2(_look.x - bx, _look.z - by)
-			if la.length() > 5.0:
-				vis_aim = la.angle()
-		_update_arrow(bx, by, vis_aim, g.aim_carry())
 
 
 ## Le golfeur : en vue 3D, à côté de la balle pour les coups hors du green. Il reste à sa place
@@ -716,33 +690,6 @@ func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed:
 		golfer.place(Vector3(play.x, vis_height(play.x, play.y), play.y), g.aim)
 		golfer.address()
 	golfer.visible = true
-
-
-func _update_arrow(bx: float, by: float, aim: float, carry: float) -> void:
-	var key := Vector4(bx, by, aim, carry)
-	if key.is_equal_approx(_arrow_key):
-		return
-	_arrow_key = key
-	_arrow_mesh.clear_surfaces()
-	var d := Vector2(cos(aim), sin(aim))
-	var side := Vector2(-d.y, d.x)
-	var start := 1.2
-	var stop := clampf(carry - 2.0, 6.0, 30.0)
-	var half := 0.32
-	_arrow_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	var n := 24
-	for i in n + 1:
-		var t := float(i) / n
-		var dist := lerpf(start, stop, t)
-		var c := Vector2(bx, by) + d * dist
-		var w := half * lerpf(0.75, 1.15, t)
-		var a := smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.7, 1.0, t))
-		for k in 2:
-			var q := c + side * w * (1.0 if k == 0 else -1.0)
-			_arrow_mesh.surface_set_color(Color(1, 1, 1, a))
-			_arrow_mesh.surface_set_uv(Vector2(float(k), dist))
-			_arrow_mesh.surface_add_vertex(p3(q.x, q.y, 0.07))
-	_arrow_mesh.surface_end()
 
 
 func _update_trail(points: PackedVector3Array) -> void:

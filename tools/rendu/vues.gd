@@ -56,7 +56,6 @@ func _process(_delta: float) -> bool:
 	else:
 		main.world.set_process(false)
 		main.world.golfer.visible = false
-		main.world.aim_arrow.visible = false
 		var cam: Camera3D = main.world.camera
 		cam.fov = float(v[4]) if v.size() > 4 else 52.0
 		cam.look_at_from_position(_pt(v[2]), _pt(v[3]))
