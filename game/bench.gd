@@ -9,18 +9,17 @@ const WARM := 0.8
 const MEASURE := 2.0
 const LATE_MS := 20.5 ## image en retard : plus d'un rafraîchissement de 120 Hz au-delà de 60 images/s
 const VIEWS := ["Départ", "Vol"]
-## Banc 5 (24 déc.) : où passe le temps de la carte graphique au réglage du jeu (Haute, lissage 4x). Trous 1 et 2
-## (le 2 a de l'eau) ; pour chaque vue, la scène complète puis sans une partie à la fois. Ce qu'une ligne gagne
-## sur « tout » est le coût de la partie retirée.
-## [nom, lissage, partie cachée ("" = rien)]
+## Banc 6 (24 déc.) : d'où vient le coût du sol (9 à 11 ms par image au banc 5) au réglage Haute. Trous 1 et 2,
+## départ et vol ; la scène complète, puis le sol allégé d'une partie de son calcul à la fois.
+## [nom, lissage, partie cachée ("" = rien), mode du sol (terrain.gdshader, banc), résolution]
 const CONFIGS := [
-	["tout", 4, ""],
-	["sans grappes de feuilles", 4, "cartes"],
-	["sans arbres", 4, "arbres"],
-	["sans herbe ni fleurs", 4, "flore"],
-	["sans eau", 4, "eau"],
-	["sans sol", 4, "sol"],
-	["lissage 2x", 2, ""],
+	["tout", 4, "", 0, 1.0],
+	["sol sans grain ni taches", 4, "", 1, 1.0],
+	["sol : zones en 1 lecture", 4, "", 2, 1.0],
+	["sol sans lumière", 4, "", 3, 1.0],
+	["sol uni", 4, "", 4, 1.0],
+	["sans sol", 4, "sol", 0, 1.0],
+	["Équilibrée (2x, 90 %)", 2, "", 0, 0.9],
 ]
 const PASSES := [["trou 1", 0], ["trou 2", 1]]
 
@@ -124,7 +123,8 @@ func _apply() -> void:
 	var w: Node = main.world
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = {0: Viewport.MSAA_DISABLED, 2: Viewport.MSAA_2X, 4: Viewport.MSAA_4X}[cfg[1]]
-	var k: float = main.ui.native_scale()
+	var k: float = main.ui.native_scale() * cfg[4]
+	(main.world._terrain_mat as ShaderMaterial).set_shader_parameter("banc", cfg[3])
 	main.ui.view_container.scale = Vector2.ONE / k
 	main.ui.view_container.size = main.ui.size * k
 	_show(w._hole, cfg)
@@ -180,6 +180,7 @@ func _part(gi: GeometryInstance3D) -> String:
 
 func _finish() -> void:
 	_show(main.world._hole, CONFIGS[0])
+	(main.world._terrain_mat as ShaderMaterial).set_shader_parameter("banc", 0)
 	var vp: SubViewport = main.ui.viewport
 	vp.msaa_3d = _saved_msaa
 	main.bench_on = false
@@ -187,7 +188,7 @@ func _finish() -> void:
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI 5 · %s · Haute, sans limite (max 120)\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % OS.get_model_name()
+	var txt := "BANC D'ESSAI 6 · %s · Haute, sans limite (max 120)\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % OS.get_model_name()
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:

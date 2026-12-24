@@ -50,6 +50,9 @@ uniform float nb = 1.0;
 // sans grain photo, couleurs franches, ombres claires et bleutées. 0 = style photo.
 uniform float vif = 0.0;
 uniform bool use_baked = false;
+// Banc d'essai 6 (game/bench.gd) : 0 = jeu ; 1 = sans grain ni taches ; 2 = carte des zones en une lecture ;
+// 3 = sans la lumière ; 4 = couleur unie (le coût fixe du sol)
+uniform int banc = 0;
 uniform sampler2D baked_tint : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D baked_light : filter_linear_mipmap, repeat_disable;
 uniform vec2 baked_origin;
@@ -115,6 +118,11 @@ void fragment() {
 	if (length(p - hole_pos) < hole_r) {
 		discard;
 	}
+	if (banc == 4) {
+		ALBEDO = vec3(0.0);
+		EMISSION = vec3(0.25, 0.5, 0.15);
+		sun_part = vec3(0.0);
+	} else {
 	vec2 muv = (p - map_origin) / map_size;
 	// Hors de la carte : « loin de tout » (16 m), mais en fondu sur 3 m depuis son bord (un saut
 	// brusque laissait une fine ligne claire le long du bord de la carte)
@@ -125,7 +133,7 @@ void fragment() {
 		// De près, B-spline lisse en pleine résolution ; au loin (au-delà de 60 m), une seule lecture dans les
 		// mipmaps : quatre lectures de la grande carte par pixel saturaient la carte graphique du téléphone.
 		vec2 cuv = clamp(muv, vec2(0.0), vec2(1.0));
-		float lp = smoothstep(45.0, 60.0, dist);
+		float lp = banc == 2 ? 1.0 : smoothstep(45.0, 60.0, dist);
 		vec4 raw = vec4(0.0);
 		if (lp < 1.0) {
 			raw = bspline(map_tex, cuv, msz);
@@ -151,11 +159,15 @@ void fragment() {
 	// coûte le plus à la carte graphique du téléphone)
 	float near_f = 1.0 - smoothstep(35.0, 120.0, dist);
 	vec4 ph = vec4(0.0);
-	if (near_f > 0.0) {
+	if (near_f > 0.0 && banc != 1) {
 		ph = texture(photo, p / photo_m) * 2.0 - 1.0;
 	}
-	float big = texture(detail, p / 41.0).a;
-	float big2 = texture(detail, p / 7.3 + 0.37).a;
+	float big = 0.5;
+	float big2 = 0.5;
+	if (banc != 1) {
+		big = texture(detail, p / 41.0).a;
+		big2 = texture(detail, p / 7.3 + 0.37).a;
+	}
 	// Tout près (sous le golfeur, autour de la balle) : le même scan, tourné et plus fin, par-dessus
 	float close_f = 1.0 - smoothstep(3.0, 20.0, dist);
 	// (style vif : coups de pinceau étirés dans le sens de la tonte)
@@ -164,7 +176,7 @@ void fragment() {
 	close_f = mix(close_f, 1.0 - smoothstep(6.0, 42.0, dist), vif);
 	vec4 ph2 = vec4(0.0);
 	vec4 pn = vec4(0.0);
-	if (dist < 45.0) {
+	if (dist < 45.0 && banc != 1) {
 		ph2 = texture(photo, uv2 + 0.31) * 2.0 - 1.0;
 		// Relief du scan (normale), au soleil : brins, creux, mottes
 		pn = texture(photo_n, p / photo_m) * 2.0 - 1.0;
@@ -353,6 +365,9 @@ void fragment() {
 	}
 
 	// ---- la lumière
+	vec3 base = vec3(1.0);
+	sun_part = vec3(0.0);
+	if (banc != 3) {
 	vec2 suv2 = (p - shade_origin) / shade_size;
 	vec2 sh = vec2(1.0);
 	float sunlit = 1.0;
@@ -391,7 +406,7 @@ void fragment() {
 	// Un peu moins de ciel, un peu plus de soleil : les bosses et les pentes se lisent mieux
 	// Ciel plus faible, soleil plus fort : ombres franches (arbres, golfeur) et relief lisible
 	// Ombres d'un jour de soleil : le ciel éclaire encore bien l'ombre (environ 1/3 du plein soleil)
-	vec3 base = sky_light(n) * mix(0.8, 1.0, ao) * 0.92 + SUN_COL * ndl * 1.4 * SHADOW_FLOOR;
+	base = sky_light(n) * mix(0.8, 1.0, ao) * 0.92 + SUN_COL * ndl * 1.4 * SHADOW_FLOOR;
 	sun_part = SUN_COL * ndl * 1.4 * (1.0 - SHADOW_FLOOR) * sunlit;
 	// Style vif : l'ombre reste claire et bleutée (ciel plus fort), jamais un trou noir
 	// Style vif : soleil franc et ciel plus faible (ombres nettes, golfeur compris), ombre bleutée
@@ -402,8 +417,10 @@ void fragment() {
 	// Ombres de nuages, très douces, qui traversent lentement le trou (presque rien sur le green : on y lit les pentes)
 	float nuage = smoothstep(0.50, 0.72, texture(detail, p / 310.0 + vec2(TIME * 0.0035, TIME * 0.0016)).a);
 	sun_part *= 1.0 - vif * 0.24 * nuage * (1.0 - 0.75 * on_green);
+	}
 	ALBEDO = c;
 	EMISSION = c * base;
+	}
 	ROUGHNESS = 1.0;
 }
 
