@@ -25,7 +25,7 @@ uniform float collar_m = 1.08;
 uniform sampler2D shade_tex : filter_linear_mipmap, repeat_disable; // R soleil, V occlusion
 uniform vec2 shade_origin;
 uniform vec2 shade_size;
-uniform sampler2D detail : filter_linear_mipmap_anisotropic, repeat_enable; // A : grandes taches (variation de couleur)
+uniform sampler2D detail : filter_linear_mipmap, repeat_enable; // A : grandes taches (variation de couleur)
 // Grain photo (scans Poly Haven, tools/sol/make_photo_ground.py), codé autour de 0,5 (= teinte de la palette) :
 // R gazon ras, V rough (brins), B sable, A touffes du rough. Normales : RG gazon ras, BA rough.
 uniform sampler2D photo : filter_linear_mipmap, repeat_enable;
@@ -147,19 +147,28 @@ void fragment() {
 	}
 	// Grain photo : gazon, brins et touffes du rough, sable (rapport à la teinte de la palette, 0 = neutre).
 	// Au loin, les mipmaps ramènent le grain à 0 : seules les grandes taches restent.
-	vec4 ph = texture(photo, p / photo_m) * 2.0 - 1.0;
+	// (Les lectures dont l'effet est nul à cette distance sont sautées : banc 5 du 24 déc., le sol est ce qui
+	// coûte le plus à la carte graphique du téléphone)
+	float near_f = 1.0 - smoothstep(35.0, 120.0, dist);
+	vec4 ph = vec4(0.0);
+	if (near_f > 0.0) {
+		ph = texture(photo, p / photo_m) * 2.0 - 1.0;
+	}
 	float big = texture(detail, p / 41.0).a;
 	float big2 = texture(detail, p / 7.3 + 0.37).a;
-	float near_f = 1.0 - smoothstep(35.0, 120.0, dist);
 	// Tout près (sous le golfeur, autour de la balle) : le même scan, tourné et plus fin, par-dessus
 	float close_f = 1.0 - smoothstep(3.0, 20.0, dist);
 	// (style vif : coups de pinceau étirés dans le sens de la tonte)
 	vec2 sens = normalize(axis_dir);
 	vec2 uv2 = vif > 0.5 ? vec2(dot(p, vec2(-sens.y, sens.x)), dot(p, sens) * 0.20) / (photo_m * 0.34) : vec2(p.y, -p.x) / (photo_m * 0.37);
-	vec4 ph2 = texture(photo, uv2 + 0.31) * 2.0 - 1.0;
 	close_f = mix(close_f, 1.0 - smoothstep(6.0, 42.0, dist), vif);
-	// Relief du scan (normale), au soleil : brins, creux, mottes
-	vec4 pn = texture(photo_n, p / photo_m) * 2.0 - 1.0;
+	vec4 ph2 = vec4(0.0);
+	vec4 pn = vec4(0.0);
+	if (dist < 45.0) {
+		ph2 = texture(photo, uv2 + 0.31) * 2.0 - 1.0;
+		// Relief du scan (normale), au soleil : brins, creux, mottes
+		pn = texture(photo_n, p / photo_m) * 2.0 - 1.0;
+	}
 	// Style vif : gazon peint (sol_dessin.py) ; herbe rase très douce, touffes franches dans le rough
 	ph *= mix(vec4(1.0), vec4(0.60, 1.0, 1.0, 0.35), vif);
 	ph2 *= mix(vec4(1.0), vec4(0.62, 0.0, 0.4, 0.3), vif);
@@ -242,7 +251,7 @@ void fragment() {
 	c *= 1.0 - col_in * 0.26 * edge_band(gd, 0.16, 0.02);
 	float gs = stripes(dot(p - hole_pos, ax), 1.6);
 	vec3 green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), gs * 0.5 + 0.5);
-	if (vif > 0.0) {
+	if (vif > 0.0 && gd < 1.0) { // (seulement sur le green et juste autour)
 		// Tonte en damier : bandes dans le sens du jeu et en travers (les bandes en travers, plus marquées,
 		// donnent les distances) ; vert franc et lumineux, et un velours qui change avec l'angle du regard
 		float gt = stripes(dot(p - hole_pos, vec2(-ax.y, ax.x)), 1.6);
@@ -294,7 +303,7 @@ void fragment() {
 	// Sous la lèvre, le sable est dans l'ombre de la bordure (côté soleil surtout) : la fosse a du creux
 	float under = 1.0 - smoothstep(0.0, 1.4, -sand);
 	vec3 sand_c = srgb(mix(SAND, vec3(0.90, 0.80, 0.60), vif)) * (1.0 + ph.b * mix(1.0, 0.45, vif) * near_f) * (1.0 - 0.28 * under * under);
-	if (vif > 0.0) {
+	if (vif > 0.0 && sand < 1.0) { // (seulement dans le sable et juste autour)
 		// Râteau : sillons qui suivent le bord de la fosse, crêtes chaudes, creux plus froids ; puis la coupe de terre sous la lèvre
 		float r = (sd.g + (big - 0.5) * 1.6) / 0.24;
 		float net = (1.0 - smoothstep(0.22, 0.55, fwidth(r))) * smoothstep(0.25, 0.7, -sand);
@@ -312,7 +321,7 @@ void fragment() {
 	// l'eau commence), puis la vase sous l'eau
 	float bank = inside(water - 0.55, 0.03) * (1.0 - inside(water, 0.03));
 	c = mix(c, c * vec3(0.55, 0.58, 0.48), bank * (1.0 - vif));
-	if (vif > 0.0) {
+	if (vif > 0.0 && water < 3.0) { // (seulement près de l'eau)
 		// Berge dessinée : herbe haute plus sombre, au bord festonné, puis une lèvre de terre chaude
 		float fest = (big2 - 0.5) * 1.1 + (texture(detail, p / 2.3).a - 0.5) * 0.7;
 		c *= 1.0 - 0.26 * inside(water - 1.7 - fest, 0.10) * vif;
@@ -346,15 +355,18 @@ void fragment() {
 	// ---- la lumière
 	vec2 suv2 = (p - shade_origin) / shade_size;
 	vec2 sh = vec2(1.0);
-	if (suv2.x > 0.0 && suv2.y > 0.0 && suv2.x < 1.0 && suv2.y < 1.0) {
-		sh = texture(shade_tex, suv2).rg; // déjà flou : le bilinéaire suffit
+	float sunlit = 1.0;
+	if (bk < 1.0) { // (sous la lumière cuite, la carte d'ombre et son motif ne comptent plus)
+		if (suv2.x > 0.0 && suv2.y > 0.0 && suv2.x < 1.0 && suv2.y < 1.0) {
+			sh = texture(shade_tex, suv2).rg; // déjà flou : le bilinéaire suffit
+		}
+		sunlit = clamp((sh.r - 0.46) / 0.54, 0.0, 1.0); // la carte garde 46 % dans l'ombre (make_shade.py) : ici, ombre franche
+		// Ombre des arbres découpée par le feuillage : la carte (floue, 1 pixel = plusieurs dizaines de cm)
+		// donne la part de soleil ; un motif de feuillage (taches de 0,5 à 2 m) la tranche en taches nettes,
+		// avec des trouées de soleil sous les couronnes. Bord franc, comme une vraie ombre d'arbre au soleil.
+		float leaf = texture(detail, p / 3.1 + 0.53).a * 0.6 + texture(detail, p / 1.3 + 0.17).a * 0.4;
+		sunlit = smoothstep(0.42, 0.58, sunlit + (leaf - 0.5) * 0.9 * (1.0 - abs(sunlit * 2.0 - 1.0) * 0.6));
 	}
-	float sunlit = clamp((sh.r - 0.46) / 0.54, 0.0, 1.0); // la carte garde 46 % dans l'ombre (make_shade.py) : ici, ombre franche
-	// Ombre des arbres découpée par le feuillage : la carte (floue, 1 pixel = plusieurs dizaines de cm)
-	// donne la part de soleil ; un motif de feuillage (taches de 0,5 à 2 m) la tranche en taches nettes,
-	// avec des trouées de soleil sous les couronnes. Bord franc, comme une vraie ombre d'arbre au soleil.
-	float leaf = texture(detail, p / 3.1 + 0.53).a * 0.6 + texture(detail, p / 1.3 + 0.17).a * 0.4;
-	sunlit = smoothstep(0.42, 0.58, sunlit + (leaf - 0.5) * 0.9 * (1.0 - abs(sunlit * 2.0 - 1.0) * 0.6));
 	if (bk > 0.0) {
 		// Trou fini dans Blender : ombres des vrais arbres (feuilles comprises) et part du ciel, cuites
 		vec2 lb = texture(baked_light, buv).rg;
