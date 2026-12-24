@@ -12,6 +12,7 @@ render_mode cull_disabled, ambient_light_disabled, specular_disabled;
 #include "res://game/world/look.gdshaderinc"
 
 uniform sampler2D map_tex : filter_linear, repeat_disable; // R allée, V sable, B eau, A autres greens
+uniform sampler2D map_loin : filter_linear_mipmap_anisotropic, repeat_disable; // la même, 8 bits avec mipmaps (au loin)
 uniform vec2 map_origin;
 uniform vec2 map_size;
 uniform float map_scale = 8.0;
@@ -121,7 +122,18 @@ void fragment() {
 	float out_m = length(max(max(-muv, muv - 1.0), vec2(0.0)) * map_size);
 	vec4 sd = vec4(16.0);
 	if (out_m < 3.0) {
-		sd = mix((bspline(map_tex, clamp(muv, vec2(0.0), vec2(1.0)), msz) * 255.0 - 128.0) / map_scale, vec4(16.0), smoothstep(0.0, 3.0, out_m));
+		// De près, B-spline lisse en pleine résolution ; au loin (au-delà de 60 m), une seule lecture dans les
+		// mipmaps : quatre lectures de la grande carte par pixel saturaient la carte graphique du téléphone.
+		vec2 cuv = clamp(muv, vec2(0.0), vec2(1.0));
+		float lp = smoothstep(45.0, 60.0, dist);
+		vec4 raw = vec4(0.0);
+		if (lp < 1.0) {
+			raw = bspline(map_tex, cuv, msz);
+		}
+		if (lp > 0.0) {
+			raw = mix(raw, texture(map_loin, cuv), lp);
+		}
+		sd = mix((raw * 255.0 - 128.0) / map_scale, vec4(16.0), smoothstep(0.0, 3.0, out_m));
 	}
 	float fw = sd.r;
 	float sand = sd.g;

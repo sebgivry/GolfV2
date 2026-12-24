@@ -95,7 +95,9 @@ static func image(path: String) -> Image:
 ## donnent des polygones aux coins pointus. La carte de distance est lissée (réduite puis agrandie en
 ## bicubique) : les bords droits ne bougent pas (une distance y varie en ligne droite), les coins
 ## s'arrondissent sur environ ROUND_PX pixels (1 m à 12,5 cm le pixel). Le jeu et le dessin lisent la même carte.
-const ROUND_PX := 8
+## Depuis le 24 déc. : 16 pixels (2 m) en réductions par moitiés ; à 8 pixels en une seule réduction, le contour
+## gardait ses segments droits (« des angles de 20 degrés », vidéo du 24 déc.).
+const ROUND_PX := 16
 
 
 static func rounded_sdf(img: Image, k: int) -> Image:
@@ -103,8 +105,13 @@ static func rounded_sdf(img: Image, k: int) -> Image:
 		return img
 	var w := img.get_width()
 	var h := img.get_height()
+	# Réduction par moitiés successives (chaque pixel est la moyenne de 4 : un vrai flou, sans repliement),
+	# puis agrandissement bicubique : le contour devient une courbe continue
 	var r := img.duplicate() as Image
-	r.resize(maxi(w / k, 2), maxi(h / k, 2), Image.INTERPOLATE_BILINEAR)
+	var s := 1
+	while s < k:
+		r.resize(maxi(r.get_width() / 2, 2), maxi(r.get_height() / 2, 2), Image.INTERPOLATE_BILINEAR)
+		s *= 2
 	r.resize(w, h, Image.INTERPOLATE_CUBIC)
 	return r
 

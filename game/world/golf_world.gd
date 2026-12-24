@@ -258,6 +258,12 @@ func set_course(c: Course) -> void:
 		_terrain_mat.set_shader_parameter(k, v)
 	var map_tex := ImageTexture.create_from_image(_precise(m.map))
 	tp.call("map_tex", map_tex)
+	# Au loin, la même carte en 8 bits avec mipmaps (banc 5 du 24 déc. : le sol coûtait 9 à 12 ms par image au
+	# téléphone ; lire au loin la carte pleine résolution, 4 fois par pixel, débordait la mémoire de la carte graphique)
+	var loin := m.map.duplicate() as Image
+	loin.convert(Image.FORMAT_RGBA8)
+	loin.generate_mipmaps()
+	tp.call("map_loin", ImageTexture.create_from_image(loin))
 	tp.call("map_origin", Vector2(m.mx0, m.my0))
 	tp.call("map_size", Vector2(m.mnx, m.mny) * m.mres)
 	tp.call("map_scale", m.mscale)
