@@ -126,26 +126,35 @@ void fragment() {
 	}
 	vec2 luv = (p - map_origin) / map_size;
 	vec2 lg = (p - green_origin) / green_size;
+	// Dérivées prises hors des branches : dans une branche que tous les pixels d'un carré 2x2 ne suivent pas,
+	// elles sont indéfinies (ligne pointillée en travers de l'allée au raccord, vidéo du 24 déc. 15 h 31)
+	vec2 luv_dx = dFdx(luv);
+	vec2 luv_dy = dFdy(luv);
+	vec2 nuv = p / 310.0 + vec2(TIME * 0.0035, TIME * 0.0016);
+	vec2 nuv_dx = dFdx(nuv);
+	vec2 nuv_dy = dFdy(nuv);
 	float wl = 0.0;
 	if (use_loin && !cuisson && banc != 4 && luv.x > 0.0 && luv.y > 0.0 && luv.x < 1.0 && luv.y < 1.0
 			&& (lg.x < -0.05 || lg.y < -0.05 || lg.x > 1.05 || lg.y > 1.05)) {
-		wl = smoothstep(50.0, 65.0, dist);
+		wl = smoothstep(50.0, 62.0, dist);
 	}
 	vec3 loin = vec3(0.0);
 	if (wl > 0.0) {
-		loin = texture(sol_loin, luv).rgb * 2.0;
+		loin = textureGrad(sol_loin, luv, luv_dx, luv_dy).rgb * 2.0;
 		// Ce qui dépend du regard ou du temps est remis ici : le velours de l'herbe en rasant, les ombres de nuages
 		float herbe = smoothstep(0.0, 0.04, loin.g - loin.r) * vif;
 		float ras_l = 1.0 - max(dot(normalize(wnrm), normalize(CAMERA_POSITION_WORLD - wpos)), 0.0);
 		loin *= 1.0 + vec3(0.30, 0.26, 0.10) * pow(ras_l, 4.0) * (1.0 - smoothstep(60.0, 220.0, dist)) * herbe;
-		float nuage_l = smoothstep(0.50, 0.72, texture(detail, p / 310.0 + vec2(TIME * 0.0035, TIME * 0.0016)).a);
+		float nuage_l = smoothstep(0.50, 0.72, textureGrad(detail, nuv, nuv_dx, nuv_dy).a);
 		loin *= 1.0 - vif * 0.24 * 0.55 * nuage_l;
 	}
 	if (banc == 4) {
 		ALBEDO = vec3(0.0);
 		EMISSION = vec3(0.25, 0.5, 0.15);
 		sun_part = vec3(0.0);
-	} else if (wl >= 1.0) {
+	} else if (wl >= 1.0 && dist > 66.0) {
+		// (calcul complet sauté seulement au-delà de 66 m : entre 62 et 66 m, il est fait mais pèse zéro, et le bord
+		// où il s'arrête, aux dérivées incertaines, ne se voit donc jamais)
 		ALBEDO = vec3(0.0);
 		EMISSION = vec3(0.0);
 		sun_part = vec3(0.0);
@@ -290,7 +299,7 @@ void fragment() {
 	c *= 1.0 - col_in * 0.26 * edge_band(gd, 0.16, 0.02);
 	float gs = stripes(dot(p - hole_pos, ax), 1.6);
 	vec3 green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), gs * 0.5 + 0.5);
-	if (vif > 0.0 && gd < 1.0) { // (seulement sur le green et juste autour)
+	if (vif > 0.0) {
 		// Tonte en damier : bandes dans le sens du jeu et en travers (les bandes en travers, plus marquées,
 		// donnent les distances) ; vert franc et lumineux, et un velours qui change avec l'angle du regard
 		float gt = stripes(dot(p - hole_pos, vec2(-ax.y, ax.x)), 1.6);
@@ -342,7 +351,7 @@ void fragment() {
 	// Sous la lèvre, le sable est dans l'ombre de la bordure (côté soleil surtout) : la fosse a du creux
 	float under = 1.0 - smoothstep(0.0, 1.4, -sand);
 	vec3 sand_c = srgb(mix(SAND, vec3(0.90, 0.80, 0.60), vif)) * (1.0 + ph.b * mix(1.0, 0.45, vif) * near_f) * (1.0 - 0.28 * under * under);
-	if (vif > 0.0 && sand < 1.0) { // (seulement dans le sable et juste autour)
+	if (vif > 0.0) {
 		// Râteau : sillons qui suivent le bord de la fosse, crêtes chaudes, creux plus froids ; puis la coupe de terre sous la lèvre
 		float r = (sd.g + (big - 0.5) * 1.6) / 0.24;
 		float net = (1.0 - smoothstep(0.22, 0.55, fwidth(r))) * smoothstep(0.25, 0.7, -sand);
@@ -360,7 +369,7 @@ void fragment() {
 	// l'eau commence), puis la vase sous l'eau
 	float bank = inside(water - 0.55, 0.03) * (1.0 - inside(water, 0.03));
 	c = mix(c, c * vec3(0.55, 0.58, 0.48), bank * (1.0 - vif));
-	if (vif > 0.0 && water < 3.0) { // (seulement près de l'eau)
+	if (vif > 0.0) {
 		// Berge dessinée : herbe haute plus sombre, au bord festonné, puis une lèvre de terre chaude
 		float fest = (big2 - 0.5) * 1.1 + (texture(detail, p / 2.3).a - 0.5) * 0.7;
 		c *= 1.0 - 0.26 * inside(water - 1.7 - fest, 0.10) * vif;
@@ -454,9 +463,15 @@ void fragment() {
 		sun_part = vec3(0.0);
 	}
 	}
-	ALBEDO *= 1.0 - wl;
-	sun_part *= 1.0 - wl;
-	EMISSION = EMISSION * (1.0 - wl) + loin * wl;
+	if (wl >= 1.0) {
+		ALBEDO = vec3(0.0);
+		sun_part = vec3(0.0);
+		EMISSION = loin;
+	} else if (wl > 0.0) {
+		ALBEDO *= 1.0 - wl;
+		sun_part *= 1.0 - wl;
+		EMISSION = EMISSION * (1.0 - wl) + loin * wl;
+	}
 	ROUGHNESS = 1.0;
 }
 
