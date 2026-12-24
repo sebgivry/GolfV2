@@ -25,8 +25,14 @@ varying float sorte;
 void vertex() {
 	vec3 wc = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float sc = length(MODEL_MATRIX[0].xyz);
-	vec3 right = INV_VIEW_MATRIX[0].xyz;
-	vec3 up = INV_VIEW_MATRIX[1].xyz;
+	// Tournée vers la POSITION de la caméra (et non vers son plan de vue) : quand on fait pivoter la caméra sur
+	// place (alignement), les grappes ne bougent pas et leur ordre de superposition non plus (sinon des
+	// feuilles passent devant / derrière d'une image à l'autre : scintillement).
+	vec3 cam = INV_VIEW_MATRIX[3].xyz;
+	vec3 vers = normalize(cam - wc);
+	vec3 right = cross(vec3(0.0, 1.0, 0.0), vers);
+	right = length(right) > 0.05 ? normalize(right) : INV_VIEW_MATRIX[0].xyz;
+	vec3 up = cross(vers, right);
 	float a = UV2.y;
 	vec2 k = (UV - 0.5) * vec2(1.0, -1.0);
 	k = vec2(k.x * cos(a) - k.y * sin(a), k.x * sin(a) + k.y * cos(a));
@@ -43,11 +49,9 @@ void vertex() {
 	sorte = CUSTOM0.w;
 	// Grappe avancée vers la caméra (taille à l'écran inchangée) : elle ne traverse plus le cœur plein et reste
 	// nettement devant lui, même au loin où la précision de profondeur du téléphone ne suffit plus (scintillement).
-	vec3 vc = (VIEW_MATRIX * vec4(wc + vent, 1.0)).xyz;
-	vec3 vw = (VIEW_MATRIX * vec4(w, 1.0)).xyz;
-	float pres = -vc.z;
+	float pres = length(wc + vent - cam);
 	float s = clamp((pres - 0.75 * UV2.x * sc) / max(pres, 0.01), 0.35, 1.0);
-	VERTEX = vw * s;
+	VERTEX = (VIEW_MATRIX * vec4(cam + (w - cam) * s, 1.0)).xyz;
 	NORMAL = vec3(0.0, 0.0, 1.0);
 }
 
