@@ -74,6 +74,8 @@ class Model:
 	var mesh: ArrayMesh
 	var far: Array ## style dessin : tableaux du maillage lointain (sommets, normales, couleurs, indices)
 	var mid: ArrayMesh ## style dessin : maillage de moyenne distance
+	var cartes: ArrayMesh ## style dessin : grappes de feuilles dessinées sur les bouquets (tree_cartes.gdshader)
+	var cartes_dessus: ArrayMesh ## les mêmes, seulement celles tournées vers le haut (arbres du fond de la forêt)
 	var lod0: float ## style dessin : distances de bascule, de près à moyen, de moyen à lointain (m)
 	var lod1: float
 
@@ -137,13 +139,25 @@ static func _load_dessin() -> void:
 		# Les images (tree_image, tree_sprite) coûtaient trop cher en remplissage sur le GPU du téléphone.
 		m.lod1 = UNIQUE
 		m.lod0 = m.lod1
-		var moyen := (scene.get_node(nom + ("_moyen" if legers or OS.get_environment("ARBRE") == "moyen" else "_pres")) as MeshInstance3D).mesh.surface_get_arrays(0)
+		var moyen := (scene.get_node(nom + ("_moyen" if legers or nom.begins_with("sapin") else "_loin")) as MeshInstance3D).mesh.surface_get_arrays(0)
 		moyen = _sans_petites(moyen)
+		if not legers and not nom.begins_with("sapin") and nom != "buisson":
+			# Cœur léger (bouquets du maillage lointain), tronc et branches du maillage moyen
+			var bois := _sans_petites((scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0))
+			moyen = _fusion(_garde(bois, false), _garde(moyen, true))
 		if not nom.begins_with("sapin"):
 			moyen[Mesh.ARRAY_CUSTOM0] = _centres_bouquets(moyen)
+			# Feuillage dessiné (24 déc.) : grappes de feuilles sur les bouquets du maillage proche
+			if not legers:
+				var boules := []
+				_centres_bouquets(a, boules)
+				m.cartes = _cartes(m, boules, 1.0 if nom in ["tremble", "buisson"] else 0.0)
+				m.cartes_dessus = _cartes(m, boules, 1.0 if nom in ["tremble", "buisson"] else 0.0, true)
 		m.mesh = _dessin(m, moyen, 0.0, m.lod1)
 		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("boules", not nom.begins_with("sapin"))
 		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("grain_max", 0.0)
+		if m.cartes != null:
+			(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("retrait", 0.82)
 		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("vers_image", true)
 		_toon.append(m)
 	scene.free()
@@ -163,7 +177,7 @@ const ECLAT := {
 ## shader en tire une normale de boule parfaite à chaque pixel. L'ombrage ne dépend plus des facettes du maillage
 ## (plus de triangles visibles), même avec des boules simples. Bouquet = morceau d'un seul tenant du maillage
 ## (sommets soudés par position) ; centre = sphère la plus proche de ses sommets (moindres carrés).
-static func _centres_bouquets(a: Array) -> PackedFloat32Array:
+static func _centres_bouquets(a: Array, boules: Array = []) -> PackedFloat32Array:
 	var vs: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
 	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
 	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
@@ -210,12 +224,115 @@ static func _centres_bouquets(a: Array) -> PackedFloat32Array:
 		var c := _sphere(vs, g)
 		if c.w <= 0.0:
 			continue
+		# Pour les grappes de feuilles : centre, rayon, couleur moyenne (occlusion dans a)
+		var cols: PackedColorArray = a[Mesh.ARRAY_COLOR]
+		var moy := Color(0, 0, 0, 0)
+		for i in g:
+			moy += cols[i]
+		boules.append([Vector3(c.x, c.y, c.z), c.w, moy / g.size()])
 		for i in g:
 			out[i * 4] = c.x
 			out[i * 4 + 1] = c.y
 			out[i * 4 + 2] = c.z
 			out[i * 4 + 3] = 1.0
 	return out
+
+
+## Les triangles du feuillage (feuillage = true, UV.x = 1) ou du bois (UV.x = 0) d'un maillage.
+static func _garde(a: Array, feuillage: bool) -> Array:
+	var uv: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var garde := PackedInt32Array()
+	for t in range(0, idx.size(), 3):
+		if (uv[idx[t]].x > 0.5) == feuillage:
+			garde.append_array([idx[t], idx[t + 1], idx[t + 2]])
+	var b := a.duplicate()
+	b[Mesh.ARRAY_INDEX] = garde
+	return b
+
+
+## Deux maillages de même format en un seul.
+static func _fusion(a: Array, b: Array) -> Array:
+	var out := a.duplicate(true)
+	var n := (a[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+	for k in Mesh.ARRAY_MAX:
+		if k == Mesh.ARRAY_INDEX or a[k] == null or b[k] == null:
+			continue
+		out[k] = a[k] + b[k]
+	var idx: PackedInt32Array = (a[Mesh.ARRAY_INDEX] as PackedInt32Array).duplicate()
+	for i in (b[Mesh.ARRAY_INDEX] as PackedInt32Array):
+		idx.append(i + n)
+	out[Mesh.ARRAY_INDEX] = idx
+	return out
+
+
+## Grappes de feuilles posées en couronne sur les bouquets (un quad par grappe, tourné vers la caméra par le shader).
+## Une grappe par direction (répartie sur la boule), sauf vers le bas et dans un bouquet voisin (cachée).
+static func _cartes(m: Model, boules: Array, sorte: float, dessus := false) -> ArrayMesh:
+	const N := 14
+	var vs := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var c0 := PackedFloat32Array()
+	var col := PackedColorArray()
+	var idx := PackedInt32Array()
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = hash(m.name)
+	for b: Array in boules:
+		var c: Vector3 = b[0]
+		var r: float = b[1]
+		# Le cœur sombre (grande boule) et les tout petits morceaux n'en portent pas
+		if r > m.crown_r.length() * 0.6 or r < 0.15:
+			continue
+		for k in N:
+			# Points de Fibonacci sur la sphère, tournés au hasard
+			var y := 1.0 - 2.0 * (k + 0.5) / N
+			var rr := sqrt(maxf(0.0, 1.0 - y * y))
+			var phi := k * 2.39996 + rnd.randf() * TAU
+			var d := Vector3(cos(phi) * rr, y, sin(phi) * rr)
+			if d.y < (0.15 if dessus else -0.55):
+				continue
+			var p := c + d * r * 0.92
+			var cache := false
+			for o: Array in boules:
+				if o != b and p.distance_to(o[0]) < float(o[1]) * 0.80:
+					cache = true
+					break
+			if cache:
+				continue
+			var base := vs.size()
+			var cote := r * rnd.randf_range(1.25, 1.55)
+			var ang := rnd.randf() * TAU
+			var cl: Color = b[2]
+			for q in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+				vs.append(p)
+				uv.append(q)
+				uv2.append(Vector2(cote, ang))
+				c0.append_array([c.x, c.y, c.z, sorte])
+				col.append(cl)
+			idx.append_array([base, base + 1, base + 2, base, base + 2, base + 3])
+	if vs.is_empty():
+		return null
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = vs
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	arr[Mesh.ARRAY_CUSTOM0] = c0
+	arr[Mesh.ARRAY_COLOR] = col
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	# Boîte : les grappes débordent des centres
+	var box := mesh.get_aabb().grow(boules.reduce(func(acc: float, x: Array) -> float: return maxf(acc, x[1]), 0.0))
+	mesh.custom_aabb = box
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://game/world/tree_cartes.gdshader")
+	mat.set_shader_parameter("grappe", load("res://assets/parcours/objets/grappe_feuilles.png"))
+	mat.set_shader_parameter("crown_c", m.crown_c)
+	mat.set_shader_parameter("height", m.height)
+	mesh.surface_set_material(0, mat)
+	return mesh
 
 
 ## Sphère la plus proche des points (moindres carrés) : x, y, z = centre, w = rayon (0 si le calcul échoue).

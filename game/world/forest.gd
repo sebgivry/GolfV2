@@ -8,7 +8,7 @@ extends RefCounted
 ## de l'écran n'est pas dessinée).
 
 const ZONE := 100.0
-const TOON_ZONE := 50.0 ## zones des arbres du style dessin (un appel de dessin par zone et par modèle)
+const TOON_ZONE := 70.0 ## zones des arbres du style dessin (un appel de dessin par zone et par modèle)
 const FAR_TOON_ZONE := 60.0 ## zones des arbres lointains du style dessin
 ## Atlas des bouquets d'arbustes (assets/arbres/feuillage.png) : une rangée par feuillage, 4 variantes
 const ROW_OAK := 1
@@ -54,8 +54,22 @@ static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Materia
 			parent.add_child(f._leaves_node(f._clumps[zone], shrub_mat))
 	if toon:
 		# Style dessin : un seul maillage plein par arbre, de près comme de loin (aucune bascule selon la distance)
+		var fond := f._fond_de_foret()
 		for key in f._near:
 			parent.add_child(f._near_node(key.z, f._near[key]))
+			var md := TreeModels.get_model(key.z, true)
+			if md.cartes == null:
+				continue
+			# Grappes de feuilles : toutes au bord de la forêt ; au fond, seulement celles du dessus (le reste est
+			# caché par les arbres de devant, mais se voit d'en haut pendant le survol). Fixe, selon la place de l'arbre.
+			var bord := []
+			var fond_l := []
+			for e: Array in f._near[key]:
+				(fond_l if fond.has(e) else bord).append(e)
+			if not bord.is_empty():
+				parent.add_child(f._near_node(key.z, bord, false, true))
+			if not fond_l.is_empty():
+				parent.add_child(f._near_node(key.z, fond_l, false, true, true))
 		return
 	for key in f._near:
 		parent.add_child(f._near_node(key.z, f._near[key]))
@@ -148,19 +162,81 @@ static func _toon_tint(mi: int, rnd: float) -> Color:
 	return c * (0.94 + 0.12 * fmod(rnd * 5.3, 1.0))
 
 
-func _near_node(model: int, list: Array, mid := false) -> MultiMeshInstance3D:
+## Arbres du fond de la forêt (style dessin) : à plus de PROFONDEUR m de toute clairière (aucun pied d'arbre à moins de
+## 8 m). Rend l'ensemble des entrées de _near concernées.
+const PROFONDEUR := 22.0
+func _fond_de_foret() -> Dictionary:
+	const CASE := 4.0
+	var tous := []
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for key in _near:
+		for e: Array in _near[key]:
+			var o: Vector3 = (e[0] as Transform3D).origin
+			tous.append([e, Vector2(o.x, o.z)])
+			lo = lo.min(Vector2(o.x, o.z))
+			hi = hi.max(Vector2(o.x, o.z))
+	var out := {}
+	if tous.is_empty():
+		return out
+	lo -= Vector2.ONE * 12.0
+	hi += Vector2.ONE * 12.0
+	var nx := int((hi.x - lo.x) / CASE) + 1
+	var ny := int((hi.y - lo.y) / CASE) + 1
+	# Cases occupées : un pied d'arbre à moins de 8 m
+	var occ := PackedByteArray()
+	occ.resize(nx * ny)
+	occ.fill(0)
+	var r := int(ceil(8.0 / CASE))
+	for t: Array in tous:
+		var c: Vector2 = (t[1] - lo) / CASE
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var x := int(c.x) + dx
+				var y := int(c.y) + dy
+				if x >= 0 and y >= 0 and x < nx and y < ny and Vector2(dx, dy).length() * CASE <= 8.0:
+					occ[y * nx + x] = 1
+	# Distance (en cases) à la plus proche case libre : parcours en largeur depuis les cases libres
+	var dist := PackedInt32Array()
+	dist.resize(nx * ny)
+	dist.fill(1 << 20)
+	var file := PackedInt32Array()
+	for i in nx * ny:
+		if occ[i] == 0:
+			dist[i] = 0
+			file.append(i)
+	var k := 0
+	while k < file.size():
+		var i := file[k]
+		k += 1
+		var x := i % nx
+		var y := i / nx
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var x2 := x + d.x
+			var y2 := y + d.y
+			if x2 >= 0 and y2 >= 0 and x2 < nx and y2 < ny and dist[y2 * nx + x2] > dist[i] + 1:
+				dist[y2 * nx + x2] = dist[i] + 1
+				file.append(y2 * nx + x2)
+	for t: Array in tous:
+		var c: Vector2 = (t[1] - lo) / CASE
+		if dist[int(c.y) * nx + int(c.x)] * CASE > PROFONDEUR:
+			out[t[0]] = true
+	return out
+
+
+func _near_node(model: int, list: Array, mid := false, cartes := false, dessus := false) -> MultiMeshInstance3D:
 	var md: TreeModels.Model = TreeModels.get_model(model, _toon)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	mm.mesh = md.mid if mid else md.mesh
+	mm.mesh = (md.cartes_dessus if dessus else md.cartes) if cartes else (md.mid if mid else md.mesh)
 	mm.instance_count = list.size()
 	var box := AABB((list[0][0] as Transform3D).origin, Vector3.ZERO)
 	for i in list.size():
 		var t: Transform3D = list[i][0]
 		mm.set_instance_transform(i, t)
 		mm.set_instance_custom_data(i, list[i][1])
-		box = box.merge(t * md.mesh.get_aabb())
+		box = box.merge(t * (md.cartes.custom_aabb if cartes else md.mesh.get_aabb()))
 	mm.custom_aabb = box
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm

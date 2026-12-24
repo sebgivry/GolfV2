@@ -685,7 +685,7 @@ func _build_options(holder: Control) -> void:
 	qd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_row_line(gfx)
 	b_grass = _toggle(gfx, "Herbe 3D", "Brins d'herbe dans le rough. Coupe-la si le jeu saccade.")
-	b_arbres = _toggle(gfx, "Arbres légers (essai)", "Boules plus simples, aux contours anguleux : 3 fois moins de triangles. Au trou suivant.")
+	b_arbres = _toggle(gfx, "Arbres légers (essai)", "Sans les grappes de feuilles dessinées : si le jeu saccade. Au trou suivant.")
 	b_fps = _toggle(gfx, "Compteur FPS", "Images par seconde, en haut de l'écran.")
 	_row_line(gfx)
 	var bb := MenuStyle.big_button(gfx, "BANC D'ESSAI FPS", "Environ 1 minute, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)

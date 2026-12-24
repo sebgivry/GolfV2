@@ -23,6 +23,8 @@ uniform bool vers_image = false;
 // normale de chaque pixel est celle d'une boule parfaite : ombrage lisse, sans facettes.
 uniform bool boules = false;
 uniform float grain_max = 1.0; // force du grain des feuilles (de près)
+// Avec les grappes de feuilles (tree_cartes) : les boules rentrent vers leur centre, les grappes font le contour
+uniform float retrait = 1.0;
 // Précalcul des images (tools/rendu/imposteurs.gd) : 0 = jeu ; 1 = couleur sans lumière ; 2 = normale ; 3 = occlusion.
 uniform int sortie = 0;
 uniform float height = 10.0;
@@ -76,6 +78,9 @@ void vertex() {
 		// Les petites feuilles frémissent
 		VERTEX += NORMAL * sin(TIME * 4.3 + VERTEX.x * 9.0 + VERTEX.y * 7.0 + ph) * 0.0045 * height * step(1.5, UV.x) * (1.0 - m);
 	}
+	if (boules && CUSTOM0.w > 0.5 && retrait < 1.0) {
+		VERTEX = CUSTOM0.xyz + (VERTEX - CUSTOM0.xyz) * retrait;
+	}
 	w_b = vec4(0.0);
 	w_cc = (MODEL_MATRIX * vec4(crown_c, 1.0)).xyz;
 	if (boules && CUSTOM0.w > 0.5) {
@@ -105,6 +110,8 @@ void fragment() {
 	// Feuilles plus ou moins tournées vers le soleil : taches de lumière franches du côté éclairé
 	vec3 nf = normalize(n + SUN_DIR * t * 1.5 * leaf * grain);
 	vec3 alb = mix(ecorce, COLOR.rgb * tint * g, leaf);
+	// Sous les grappes de feuilles, le cœur des bouquets est l'ombre du feuillage : plus sombre
+	alb *= mix(1.0, mix(1.0, 0.55, leaf), step(retrait, 0.999));
 	ALBEDO = alb * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a) * mix(1.0, eclat, glisse);
 	if (sortie > 0) {
 		// Valeurs écrites telles quelles dans l'image (la sortie de l'écran les encode en sRGB : on l'annule)
