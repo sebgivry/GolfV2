@@ -71,7 +71,21 @@ des données du parcours (`data/longchamp/`, voir plus bas) : mêmes licences qu
 
 ## Sons et musique
 
-Synthétisés par le jeu lui-même (`tools/make_audio.py`) : aucune ressource externe.
+Musique : synthétisée par `tools/make_audio.py`, aucune ressource externe.
+
+Bruitages et ambiance : montés par `tools/make_sfx.py` à partir d'enregistrements du domaine public
+(CC0, aucune attribution exigée) et de synthèse (face du bâton, coupe, sifflement de l'élan).
+
+| Source (CC0) | Sert à |
+| --- | --- |
+| « Impact Sounds » de Kenney (kenney.nl) : gazon, neige, bois, métal, chocs sourds | Frappes, rebonds, sable, tronc, poteau, clic |
+| Freesound 174797, toiletrolltube (pierres dans un bain) | Balle dans l'eau |
+| Freesound 218304, MentalSanityOff (pas dans les feuilles) | Balle dans un arbre |
+| Freesound 187769, dwareing ; 181132 et 223127, keweldog ; 122616, urupin | Oiseaux |
+| Freesound 117504, klangfabrik | Vent |
+
+Les extraits Freesound ont été pris dans la copie du jeu de données ESC-50 (K. J. Piczak), dont le fichier
+LICENSE indique la licence de chaque extrait ; seuls des extraits marqués CC0 sont utilisés.
 
 ## Parcours Longchamp (Sherbrooke)
 
