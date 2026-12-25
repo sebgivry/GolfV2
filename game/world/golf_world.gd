@@ -57,6 +57,11 @@ var target_ring: MeshInstance3D
 # Repères de visée, dessinés par-dessus la vue par AimMarks (game/aim_marks.gd)
 var aim_shown := false
 var aim_point := Vector3.ZERO ## point visé, au sol
+# Direction affichée du point visé. La caméra rejoint la visée en douceur : la flèche passe par le même
+# ressort, sinon elle suit le doigt d'un coup, s'éloigne du centre puis y revient (vidéo du 25 déc.).
+var _aim_dir := Vector3.RIGHT
+var _aim_dir_vel := Vector3.ZERO
+var _aim_dir_set := false ## calculée par la caméra pour cette image
 var aim_text := "" ## sa distance ("" quand c'est celle du drapeau)
 var pin_shown := false
 var pin_point := Vector3.ZERO ## pied du drapeau
@@ -724,16 +729,6 @@ func _process(delta: float) -> void:
 	var bx: float = play.x
 	var by: float = play.y
 	target_ring.visible = not moving and not holed and g._drop < 0.0 and g.full_shot() and not g._awaiting and not g.menu.visible
-	if target_ring.visible:
-		var carry: float = g.aim_carry()
-		var tx: float = bx + cos(g.aim) * carry
-		var ty: float = by + sin(g.aim) * carry
-		target_ring.position = p3(tx, ty, 0.05)
-		var s := clampf(carry * 0.035, 0.8, 9.0)
-		target_ring.scale = Vector3(s, 1, s)
-		aim_point = p3(tx, ty)
-		# À portée du drapeau, la distance visée est la sienne : on ne l'écrit pas deux fois
-		aim_text = Fmt.yards(carry) if carry < play.distance_to_hole() - 1.0 else ""
 	aim_shown = target_ring.visible and flyover_t < 0.0
 	pin_text = Fmt.yards(Course.dist(bx, by, course.hole_x, course.hole_y))
 	pin_shown = (not holed and (not g.view3d or Course.dist(bx, by, course.hole_x, course.hole_y) > 25.0)) \
@@ -760,7 +755,22 @@ func _process(delta: float) -> void:
 	# La trace du putt s'efface dès que la balle tombe dans le trou
 	_putt_fade = maxf(_putt_fade - delta / 0.4, 0.0) if holed or dropping or (moving and play.putt != null and g.ball_z < -BALL_R) else 1.0
 	_update_putt_trail(g.trail, play.putt != null and moving, Vector2(g.ball_x, g.ball_y), _putt_fade)
+	_aim_dir_set = false
 	_update_camera(g, delta, putting)
+	if not _aim_dir_set:
+		_aim_dir = Vector3(cos(g.aim), 0, sin(g.aim))
+		_aim_dir_vel = Vector3.ZERO
+	# Après la caméra : le point visé avance au même rythme qu'elle
+	if target_ring.visible:
+		var carry: float = g.aim_carry()
+		var tx := bx + _aim_dir.x * carry
+		var ty := by + _aim_dir.z * carry
+		target_ring.position = p3(tx, ty, 0.05)
+		var s := clampf(carry * 0.035, 0.8, 9.0)
+		target_ring.scale = Vector3(s, 1, s)
+		aim_point = p3(tx, ty)
+		# À portée du drapeau, la distance visée est la sienne : on ne l'écrit pas deux fois
+		aim_text = Fmt.yards(carry) if carry < play.distance_to_hole() - 1.0 else ""
 
 
 ## Le golfeur : en vue 3D, à côté de la balle pour les coups hors du green. Il reste à sa place
@@ -987,6 +997,11 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var b: Array = CameraRig.smooth_damp(_look, look, _look_vel, st, delta)
 		_look = b[0]
 		_look_vel = b[1]
+		if not flying:
+			var c: Array = CameraRig.smooth_damp(_aim_dir, Vector3(cos(g.aim), 0, sin(g.aim)), _aim_dir_vel, st, delta)
+			_aim_dir = c[0]
+			_aim_dir_vel = c[1]
+			_aim_dir_set = true
 	camera.position = _cam_pos + rig.shake_offset(Time.get_ticks_msec() / 1000.0)
 	camera.fov = rig.fov
 	camera.look_at(_look)
