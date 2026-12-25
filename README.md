@@ -14,7 +14,7 @@ et ses doublons ne sont pas repris.
 | `game/` | Scène principale, menus, HUD, barre de puissance, vent, encart d'impact | Menus et HUD à refaire |
 | `game/world/` | Monde 3D : terrain, forêt, herbe, eau, ciel, golfeur, caméras | Golfeur, élan, caméras, eau, ciel à garder ; arbres, sol, éclairage à refaire |
 | `assets/` | Golfeur (MakeHuman + élan), feuillage, balle, grain du sol | |
-| `audio/` | Musique et bruitages (synthétisés par `tools/make_audio.py`) | |
+| `audio/` | Musique (`tools/make_audio.py`), bruitages et ambiance (`tools/make_sfx.py`) | |
 | `tests/` | Tests sans affichage de la physique, du putting et du parcours | |
 | `tools/` | Outils hors du jeu (exclus de l'APK) : golfeur et élan (Blender), feuillage, textures, captures de rendu, parcours Longchamp | |
 | `signature/` | Clé de **debug** des APK d'essai (publique) | |

@@ -42,6 +42,8 @@ var scores := {} ## coups par trou de la ronde en cours (numéro du trou -> coup
 var rstats := RoundStats.new() ## statistiques de la ronde, sauvegarde et records (game/round_stats.gd)
 var vibrate_on := true ## vibrations (réglage)
 var _hold := 0.0 ## attente avant l'impact (le golfeur fait son élan)
+var _ball_sounds: BallSounds
+var _swished := false ## le sifflement de l'élan est parti
 var _acc := 0.0
 var _dragging := false
 var _drag_x := 0.0
@@ -70,6 +72,7 @@ var _trail_landed := false ## la balle a touché le sol : la trace ne s'allonge 
 func _ready() -> void:
 	sound = Sound.new()
 	add_child(sound)
+	_ball_sounds = BallSounds.new(sound)
 	_load_settings()
 	ui = GameUI.new()
 	ui.render_quality = _quality
@@ -493,18 +496,25 @@ func _launch(up_us: int, down_us: int, line: PackedInt32Array, trace: PackedInt3
 		amp = 0.15 + 0.15 * amp
 	_hold = world.golfer.swing(amp) if world.golfer.visible and full else 0.0
 	if _hold <= 0.0:
-		sound.play("hit", 0.0 if full else -8.0)
+		_play_strike()
 		_buzz(35 if full else 15, 0.6 if full else 0.3)
 	trail = PackedVector2Array([Vector2(ball_x, ball_y)])
 	flight_trail = PackedVector3Array()
 	_trail_landed = false
 	_acc = 0.0
+	_swished = false
 	ui.meter.enabled = false
 	say("")
 	_update_hud()
 
 
+func _play_strike() -> void:
+	sound.strike(play.shots[-1], play.flight.lie if play.flight != null else Course.Surface.GREEN)
+
+
 func _process(delta: float) -> void:
+	sound.on_course = menu != null and not menu.visible
+	sound.wind_ms = Vector2(play.course.wind_x, play.course.wind_y).length() if play != null and play.course != null else 0.0
 	_update_render_freeze()
 	# Coup complet : les commandes se rangent dès que la balle part, et reviennent au coup suivant
 	var full_in_play := play != null and play.putt == null and play.flight != null \
@@ -524,9 +534,13 @@ func _process(delta: float) -> void:
 		return
 	if _hold > 0.0:
 		_hold -= delta
+		if _hold <= Sound.SWISH_LEAD and not _swished:
+			_swished = true
+			if play.shots[-1].club != 0:
+				sound.play("elan", lerpf(-26.0, -11.0, clampf(play.shots[-1].level(), 0.0, 1.0)))
 		if _hold > 0.0:
 			return
-		sound.play("hit", 0.0)
+		_play_strike()
 	# La simulation avance au rythme du temps réel, mais toujours par pas FIXES :
 	# le résultat ne dépend pas du nombre d'images par seconde.
 	# Ralenti quand la balle arrive au bord du trou : on la voit tomber
@@ -536,10 +550,11 @@ func _process(delta: float) -> void:
 	_acc += dt
 	var pin_before := play.flight != null and play.flight.pin_hit
 	while _acc >= PuttSim.DT and play.is_moving():
+		_ball_sounds.before(play)
 		play.step()
+		_ball_sounds.after()
 		_acc -= PuttSim.DT
-	if play.flight != null and play.flight.pin_hit and not pin_before: # toc sur le poteau
-		sound.play("click")
+	if play.flight != null and play.flight.pin_hit and not pin_before: # le toc vient de _ball_sounds
 		_buzz(40, 0.6)
 	if play.holed:
 		# La physique a fini (balle dans le trou). À l'écran, on la laisse descendre en douceur jusqu'au fond.
@@ -720,13 +735,17 @@ func _animate_drop(delta: float) -> void:
 			ball_y = g.hole_y + ry * r
 			var vr := _drop_v.x * rx + _drop_v.y * ry
 			if vr > 0.0:
+				if vr > 0.12:
+					sound.play("coupe_paroi", Sound.impact_db(vr, 1.5) - 4.0)
 				_drop_v.x -= (1.0 + CUP_WALL_E) * vr * rx
 				_drop_v.y -= (1.0 + CUP_WALL_E) * vr * ry
 		if ball_z <= floor_z: # le fond
 			ball_z = floor_z
 			if not _cup_sounded:
 				_cup_sounded = true
-				sound.play("cup")
+				sound.play("coupe_fond", 0.0)
+			elif _drop_v.z < -0.12: # les petits rebonds au fond
+				sound.play("coupe_fond", Sound.impact_db(-_drop_v.z, 1.4) - 2.0, 1.04)
 			if _drop_v.z < -0.25:
 				_drop_v.z = -_drop_v.z * CUP_FLOOR_E
 			else:
@@ -965,7 +984,7 @@ func _release_report_tasks() -> void:
 
 func _finish_holed() -> void:
 	if not _cup_sounded: # au putting, le son part quand la balle claque au fond (_animate_drop)
-		sound.play("cup")
+		sound.play("coupe_fond")
 	_cup_sounded = false
 	ui.continue_btn.visible = false # il arrive après la bannière (_tick_celebration)
 	_celebrate = 0.0

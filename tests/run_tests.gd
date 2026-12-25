@@ -50,6 +50,8 @@ func _initialize() -> void:
 	test_edge_of_hole()
 	test_slopes_everywhere()
 	test_rolls_back_down()
+	print("— Sons")
+	test_sounds()
 	print("— Ronde : sauvegarde, statistiques, records")
 	test_round_stats()
 	print("")
@@ -1398,3 +1400,37 @@ func test_rolls_back_down() -> void:
 	while f.phase != FlightSim.Phase.DONE and f.y > -3.0:
 		f.step()
 	check(f.y <= -3.0, "pente de 12 % : la balle monte, s'arrête et redescend")
+
+
+## Les bruitages : chaque son existe, la frappe dépend du bâton, et les écouter ne change pas la physique.
+func test_sounds() -> void:
+	for k: String in Sound.SFX:
+		for s in Sound.SFX[k]:
+			check(s is AudioStreamOggVorbis and s.get_length() > 0.03, "bruitage « %s » lisible" % k)
+	check(Sound.club_sound(1) == "bois1" and Sound.club_sound(4) == "bois" and Sound.club_sound(5) == "fer"
+		and Sound.club_sound(10) == "fer" and Sound.club_sound(11) == "cocheur", "le son suit le bâton")
+	check(Sound.putt_db(0.5) < Sound.putt_db(5.0) and Sound.putt_db(40.0) <= -3.0, "putt : plus fort = plus sonore")
+	check(Sound.wind_db(0.0) < Sound.wind_db(3.0) and Sound.wind_db(3.0) < Sound.wind_db(8.0), "vent : plus fort = plus sonore")
+	var ends := []
+	var heard := _Ear.new()
+	for listen in [false, true]:
+		var p := HolePlay.full_hole(20261208)
+		var ears := BallSounds.new(heard)
+		p.begin(Shot.make_full(PI / 2.0, 8, 1_500_000, 720_000))
+		while p.is_moving():
+			if listen:
+				ears.before(p)
+			p.step()
+			if listen:
+				ears.after()
+		ends.append(Vector3(p.x, p.y, p.flight.bounces))
+	check(ends[0] == ends[1], "écouter la balle ne change pas le coup")
+	check(heard.names.filter(func(n: String) -> bool: return n.begins_with("sol_")).size() == int(ends[1].z) and ends[1].z > 0,
+		"un bruit de sol par rebond (%d)" % int(ends[1].z))
+	heard.free()
+
+
+class _Ear extends Sound:
+	var names: Array[String] = []
+	func play(sfx: String, _volume_db := 0.0, _pitch := 1.0) -> void:
+		names.append(sfx)
