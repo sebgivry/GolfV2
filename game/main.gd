@@ -637,6 +637,10 @@ func _update_render_freeze() -> void:
 	Engine.max_fps = 0 if swinging else (60 if in_menu else _pace_cap())
 	if freeze != _frozen:
 		_frozen = freeze
+		if not freeze:
+			# La 3D reprend après l'élan (image figée) : les premières images sont lentes le temps que la carte
+			# graphique remonte en fréquence ; le régulateur ne les compte pas (sinon : 40 images/s tout le vol)
+			_pace_grace = maxf(_pace_grace, PACE_RESUME_S)
 		ui.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED if freeze else SubViewport.UPDATE_ALWAYS
 
 
@@ -663,6 +667,16 @@ const PACE_GRACE_S := 4.0
 ## À 40 images/s, on revient à 60 dès que la carte graphique n'a plus besoin que de ce temps par image (ms),
 ## même pendant un vol (changer de cadence ne coûte rien, contrairement à la résolution).
 const PACE_BACK_MS := 12.5
+## Après l'élan, la 3D figée reprend : pas de repli pendant ce temps (s)
+const PACE_RESUME_S := 1.2
+## À 40 images/s, on réessaie 60 après ce temps sans retard (s), même pendant un vol ; si 60 ne tient pas
+## (repli de nouveau peu après), l'attente double, jusqu'à PACE_RETRY_MAX. Vidéo du 24 déc. au soir : bloqué
+## à 40 pendant 20 s et plus, parce qu'à 40 la carte graphique ralentit sa fréquence et que son temps par
+## image (18 à 22 ms) ne repassait jamais sous PACE_BACK_MS.
+const PACE_RETRY_S := 4.5
+const PACE_RETRY_MAX := 24.0
+var _pace_retry := PACE_RETRY_S
+var _pace_since60 := 99.0 ## temps passé à 60 depuis le dernier retour (s)
 var bench_on := false ## banc d'essai : sans limite de cadence (jusqu'à 120 sur ton écran), pas d'adaptation
 
 
@@ -693,6 +707,8 @@ func _pace_cap() -> int:
 	_pace_late = 0
 	_pace_work = 0.0
 	var moving := is_rolling()
+	if _pace == 60:
+		_pace_since60 += PACE_WINDOW
 	if late > 0.2:
 		_pace_calm = 0.0
 		if _pace == 60:
@@ -701,14 +717,14 @@ func _pace_cap() -> int:
 				return _pace
 			if ui.dyn_scale <= GameUI.DYN_MIN + 0.001:
 				_pace = 40
+				# 60 vient d'échouer juste après un essai : on attendra plus longtemps avant le prochain
+				_pace_retry = minf(_pace_retry * 2.0, PACE_RETRY_MAX) if _pace_since60 < 10.0 else PACE_RETRY_S
 	elif late < 0.04:
 		_pace_calm += PACE_WINDOW
-		if _pace == 40 and work > 0.0 and work < PACE_BACK_MS:
-			_pace = 60 # la scène est redevenue légère
+		if _pace == 40 and ((work > 0.0 and work < PACE_BACK_MS) or _pace_calm >= _pace_retry):
+			_pace = 60 # la scène est redevenue légère, ou on réessaie 60
 			_pace_calm = 0.0
-		elif _pace == 40 and _pace_calm >= 8.0 and not moving:
-			_pace = 60 # on réessaie 60
-			_pace_calm = 0.0
+			_pace_since60 = 0.0
 		elif _pace == 60 and _pace_calm >= 6.0 and not moving and ui.raise_dyn_scale():
 			_pace_calm = 0.0
 	return _pace

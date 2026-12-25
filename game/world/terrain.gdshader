@@ -67,6 +67,10 @@ uniform vec2 baked_size = vec2(1.0);
 varying vec3 wpos;
 varying vec3 wnrm;
 varying vec3 sun_part; // part directe du soleil (avant l'ombre en temps réel)
+// Poids de l'ombre en temps réel : nul avant le bout de la carte d'ombre du soleil (22 m). Au bout, le téléphone
+// lisait hors de la carte : double trait sombre en pointillé en travers de l'allée, qui suivait la caméra en vol
+// (vidéos du 24 déc.).
+varying float ombre_w;
 
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -472,10 +476,11 @@ void fragment() {
 		sun_part *= 1.0 - wl;
 		EMISSION = EMISSION * (1.0 - wl) + loin * wl;
 	}
+	ombre_w = 1.0 - smoothstep(14.0, 18.0, dist);
 	ROUGHNESS = 1.0;
 }
 
 void light() {
 	// Seul le soleil éclaire; ATTENUATION porte l'ombre des objets proches (masque d'ombre du soleil)
-	DIFFUSE_LIGHT += sun_part * ATTENUATION;
+	DIFFUSE_LIGHT += sun_part * mix(1.0, ATTENUATION, ombre_w);
 }

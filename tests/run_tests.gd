@@ -46,6 +46,7 @@ func _initialize() -> void:
 	test_longchamp_greens()
 	print("— Trou, poteau et pentes pour tous les coups")
 	test_pin_and_cup()
+	test_fairway_first_bounce()
 	test_slopes_everywhere()
 	test_rolls_back_down()
 	print("— Ronde : sauvegarde, statistiques, records")
@@ -1355,6 +1356,24 @@ func test_pin_and_cup() -> void:
 	f.phase = FlightSim.Phase.AIR
 	f.run_to_end()
 	check(f.holed, "balle qui tombe droit dans le trou : dedans, sans rebond sur le gazon")
+
+
+## Allée : la balle garde son élan au premier rebond (vidéo du 24 déc. : elle flottait à 2 m de haut en avançant à peine).
+func test_fairway_first_bounce() -> void:
+	for club in [Clubs.DRIVER, 2, 8]:
+		var f := FlightSim.new(Course.flat(), 0.0, 0.0)
+		f.start(Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new())
+		var before := 0.0
+		while f.bounces == 0:
+			before = f.vy
+			f.step()
+		var after := f.vy
+		var hop := 0.0
+		while f.bounces == 1 and f.phase == FlightSim.Phase.AIR:
+			f.step()
+			hop = maxf(hop, f.z)
+		check(after > before * 0.33 and hop > 0.3 and hop < 1.2,
+			"%s dans l'allée : premier rebond vers l'avant (%.0f puis %.0f m/s), %.1f m de haut" % [Clubs.LIST[club].name, before, after, hop])
 
 
 ## Même pente pour un putt et pour un chip, sur les 18 greens; et la balle suit la pente sur toutes les surfaces.
