@@ -47,8 +47,11 @@ func _initialize() -> void:
 	print("— Trou, poteau et pentes pour tous les coups")
 	test_pin_and_cup()
 	test_fairway_first_bounce()
+	test_edge_of_hole()
 	test_slopes_everywhere()
 	test_rolls_back_down()
+	print("— Sons")
+	test_sounds()
 	print("— Ronde : sauvegarde, statistiques, records")
 	test_round_stats()
 	test_round_resume()
@@ -1358,6 +1361,35 @@ func test_pin_and_cup() -> void:
 	check(f.holed, "balle qui tombe droit dans le trou : dedans, sans rebond sur le gazon")
 
 
+## Le bord arrondi du trou : une balle qui le frôle est un peu déviée vers lui, d'autant plus qu'elle est lente,
+## sans rendre le trou vraiment plus large.
+func test_edge_of_hole() -> void:
+	var c := Course.flat()
+	for putt in [true, false]:
+		var who := "putt" if putt else "chip"
+		var slow := _turn_past_hole(c, putt, 0.066, 0.5)
+		var fast := _turn_past_hole(c, putt, 0.066, 1.6)
+		check(slow > 4.0 and slow < 25.0, "%s lent à 1,2 cm du bord : dévié de %.1f° vers le trou" % [who, slow])
+		check(fast > 0.1 and fast < 3.0, "%s rapide à 1,2 cm du bord : à peine dévié (%.1f°)" % [who, fast])
+		check(absf(_turn_past_hole(c, putt, 0.10, 0.5)) < 0.01, "%s à 4,6 cm du bord : tout droit" % who)
+
+
+## Angle (degrés, positif = vers le trou) dont tourne une balle qui passe à `off` du centre du trou, à la vitesse v.
+func _turn_past_hole(c: Course, putt: bool, off: float, v: float) -> float:
+	if putt:
+		var p := PuttSim.new(c.green, c.green.hole_x + off, c.green.hole_y - 0.09)
+		p.course = c
+		p.vy = v
+		p.rolling = true
+		while p.rolling and p.y < c.green.hole_y + 0.09:
+			p.step()
+		return rad_to_deg(atan2(-p.vx, p.vy))
+	var f := _rolling(c, c.hole_x + off, c.hole_y - 0.09, PI / 2.0, v)
+	while f.phase == FlightSim.Phase.ROLL and f.y < c.hole_y + 0.09:
+		f.step()
+	return rad_to_deg(atan2(-f.vx, f.vy))
+
+
 ## Allée : la balle garde son élan au premier rebond (vidéo du 24 déc. : elle flottait à 2 m de haut en avançant à peine).
 func test_fairway_first_bounce() -> void:
 	for club in [Clubs.DRIVER, 2, 8]:
@@ -1445,3 +1477,37 @@ func test_rolls_back_down() -> void:
 	while f.phase != FlightSim.Phase.DONE and f.y > -3.0:
 		f.step()
 	check(f.y <= -3.0, "pente de 12 % : la balle monte, s'arrête et redescend")
+
+
+## Les bruitages : chaque son existe, la frappe dépend du bâton, et les écouter ne change pas la physique.
+func test_sounds() -> void:
+	for k: String in Sound.SFX:
+		for s in Sound.SFX[k]:
+			check(s is AudioStreamOggVorbis and s.get_length() > 0.03, "bruitage « %s » lisible" % k)
+	check(Sound.club_sound(1) == "bois1" and Sound.club_sound(4) == "bois" and Sound.club_sound(5) == "fer"
+		and Sound.club_sound(10) == "fer" and Sound.club_sound(11) == "cocheur", "le son suit le bâton")
+	check(Sound.putt_db(0.5) < Sound.putt_db(5.0) and Sound.putt_db(40.0) <= -3.0, "putt : plus fort = plus sonore")
+	check(Sound.wind_db(0.0) < Sound.wind_db(3.0) and Sound.wind_db(3.0) < Sound.wind_db(8.0), "vent : plus fort = plus sonore")
+	var ends := []
+	var heard := _Ear.new()
+	for listen in [false, true]:
+		var p := HolePlay.full_hole(20261208)
+		var ears := BallSounds.new(heard)
+		p.begin(Shot.make_full(PI / 2.0, 8, 1_500_000, 720_000))
+		while p.is_moving():
+			if listen:
+				ears.before(p)
+			p.step()
+			if listen:
+				ears.after()
+		ends.append(Vector3(p.x, p.y, p.flight.bounces))
+	check(ends[0] == ends[1], "écouter la balle ne change pas le coup")
+	check(heard.names.filter(func(n: String) -> bool: return n.begins_with("sol_")).size() == int(ends[1].z) and ends[1].z > 0,
+		"un bruit de sol par rebond (%d)" % int(ends[1].z))
+	heard.free()
+
+
+class _Ear extends Sound:
+	var names: Array[String] = []
+	func play(sfx: String, _volume_db := 0.0, _pitch := 1.0) -> void:
+		names.append(sfx)

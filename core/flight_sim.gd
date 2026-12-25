@@ -459,8 +459,9 @@ func _bounce() -> void:
 
 func _roll_step() -> void:
 	var gr := course.roll_gradient(x, y)
-	var gx := gr[0]
-	var gy := gr[1]
+	var lip_g := Cup.lip_gradient(x - course.hole_x, y - course.hole_y)
+	var gx := gr[0] + lip_g.x
+	var gy := gr[1] + lip_g.y
 	var sp := sqrt(vx * vx + vy * vy)
 	var ux := vx - qx
 	var uy := vy - qy

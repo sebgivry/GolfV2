@@ -62,6 +62,7 @@ var pin_shown := false
 var pin_point := Vector3.ZERO ## pied du drapeau
 var pin_text := ""
 var trail_mesh := ImmediateMesh.new()
+var _putt_fade := 1.0 ## opacité de la trace du putt
 var _trail_fade := 1.0 ## opacité de la trace (1 en vol, s'efface après l'arrêt)
 var _trail_mat := ShaderMaterial.new()
 var putt_trail := ImmediateMesh.new()
@@ -192,7 +193,6 @@ func _make_props() -> void:
 	ball_shadow = Props.make_ball_shadow()
 	add_child(ball_shadow)
 	cup = Props.make_cup()
-	(cup.material_override as StandardMaterial3D).no_depth_test = true
 	(cup.material_override as StandardMaterial3D).render_priority = 10
 	add_child(cup)
 	cup3d = Props.make_cup_3d()
@@ -295,7 +295,7 @@ func set_course(c: Course) -> void:
 	Horizon.build(c, _hole, _vif)
 	_add_tee_markers()
 	var hp := p3(c.hole_x, c.hole_y)
-	cup.position = hp + Vector3(0, 0.006, 0)
+	cup.position = hp + Vector3(0, 0.3, 0) # seulement en vue du dessus : au-dessus du sol en pente, sous la balle
 	cup3d.position = hp - Vector3(0, PuttSim.CUP_DEPTH * 0.5, 0)
 	pin.position = hp
 	_hole_p = hp
@@ -652,9 +652,11 @@ func _process(delta: float) -> void:
 		# Au putting (et dans la coupe), la balle suit les coordonnées du green ; ball_z < 0 dans le trou
 		if not g.view3d:
 			var px_per_m := get_viewport().get_visible_rect().size.y / maxf(camera.size, 0.01)
-			bs = maxf(1.0, 13.0 / (BALL_R * px_per_m))
+			bs = maxf(1.0, 6.5 / (BALL_R * px_per_m)) # même rapport balle / trou qu'en vrai (0,4)
 		var bz: float = minf(g.ball_z, 0.0)
 		bp = gp3(g.ball_x, g.ball_y, BALL_R * bs + bz)
+		if not g.view3d:
+			bp.y += 0.8 # vue du dessus : jamais cachée par le trou, dessiné plus grand que nature
 		ball_shadow.visible = not holed and bz > -0.001
 		ball_shadow.position = gp3(g.ball_x + 0.008, g.ball_y + 0.006, 0.004)
 		if moving and bz > -0.001:
@@ -667,7 +669,13 @@ func _process(delta: float) -> void:
 		var bz: float = g.ball_z if (play.flight != null and moving and g._hold <= 0.0) else ground
 		# Balle grossie avec la distance (comme dans les jeux de golf) : on la suit au vol et on la voit
 		# rebondir et rouler même de loin
-		bs = clampf(dist_cam / 16.0, 1.5, 14.0) if g.view3d else clampf(dist_cam / 25.0, 1.5, 40.0)
+		if g.view3d:
+			# De près, elle a sa vraie taille (le trou et le poteau aussi) ; près du trou, on y revient plus tôt
+			bs = clampf(dist_cam / 16.0, lerpf(1.0, 1.5, smoothstep(6.0, 16.0, dist_cam)), 14.0)
+			var near_hole := 1.0 - smoothstep(1.5, 5.0, play.distance_to_hole())
+			bs = lerpf(bs, 1.0, near_hole * (1.0 - smoothstep(12.0, 25.0, dist_cam)))
+		else:
+			bs = clampf(dist_cam / 25.0, 1.5, 40.0)
 		# Le creux affiché des bunkers : la balle au sol (ou qui y descend) s'y pose
 		var dip: float = self.ground.sand_dip(play.x, play.y) if self.ground != null else 0.0
 		var near_g := 1.0 - clampf((bz - ground) / 1.5, 0.0, 1.0)
@@ -704,7 +712,9 @@ func _process(delta: float) -> void:
 	# Le drapeau : on le retire du trou quand on putte (il monte doucement et disparaît), il reste
 	# planté pour les approches et les chips, et il revient pour le trou suivant
 	# (la caméra de putting est basse : à l'adresse, le drapeau reste planté pour qu'on voie le trou)
-	var want_out := 1.0 if putting and g.view3d and (g.is_rolling() or holed) else 0.0
+	# (dropping : la balle d'un putt est en train de tomber au fond du trou)
+	var dropping: bool = g._drop >= 0.0 and play.putt != null
+	var want_out := 1.0 if putting and g.view3d and (g.is_rolling() or holed or dropping) else 0.0
 	_pin_out = move_toward(_pin_out, want_out, get_process_delta_time() * (1.2 if want_out > _pin_out else 3.0))
 	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
@@ -713,7 +723,7 @@ func _process(delta: float) -> void:
 	# ---- aides : point visé, drapeau lointain
 	var bx: float = play.x
 	var by: float = play.y
-	target_ring.visible = not moving and not holed and g.full_shot() and not g._awaiting and not g.menu.visible
+	target_ring.visible = not moving and not holed and g._drop < 0.0 and g.full_shot() and not g._awaiting and not g.menu.visible
 	if target_ring.visible:
 		var carry: float = g.aim_carry()
 		var tx: float = bx + cos(g.aim) * carry
@@ -728,7 +738,7 @@ func _process(delta: float) -> void:
 	pin_text = Fmt.yards(Course.dist(bx, by, course.hole_x, course.hole_y))
 	pin_shown = (not holed and (not g.view3d or Course.dist(bx, by, course.hole_x, course.hole_y) > 25.0)) \
 		and not g.menu.visible and not putting
-	marker.visible = putting and not moving and not holed and g.view3d
+	marker.visible = putting and not moving and not holed and not dropping and g.view3d
 	if marker.visible:
 		var a := gp3(g.ball_x + cos(g.aim) * 0.06, g.ball_y + sin(g.aim) * 0.06, 0.004)
 		var b := gp3(g.ball_x + cos(g.aim) * 0.4, g.ball_y + sin(g.aim) * 0.4, 0.004)
@@ -747,7 +757,9 @@ func _process(delta: float) -> void:
 	# La trace s'efface en 2,5 s quand la balle s'arrête (elle restait plantée dans le ciel)
 	_trail_fade = 1.0 if moving and not landed else maxf(_trail_fade - delta / 0.7, 0.0)
 	_update_trail(pts if _trail_fade > 0.0 else PackedVector3Array())
-	_update_putt_trail(g.trail, play.putt != null and moving, g.ball_x, g.ball_y)
+	# La trace du putt s'efface dès que la balle tombe dans le trou
+	_putt_fade = maxf(_putt_fade - delta / 0.4, 0.0) if holed or dropping or (moving and play.putt != null and g.ball_z < -BALL_R) else 1.0
+	_update_putt_trail(g.trail, play.putt != null and moving, Vector2(g.ball_x, g.ball_y), _putt_fade)
 	_update_camera(g, delta, putting)
 
 
@@ -803,16 +815,45 @@ func _update_trail(points: PackedVector3Array) -> void:
 	trail_mesh.surface_end()
 
 
-func _update_putt_trail(trail: PackedVector2Array, rolling: bool, bx: float, by: float) -> void:
+## Trace du putt sur le gazon : jamais dessinée au-dessus du trou.
+func _update_putt_trail(trail: PackedVector2Array, rolling: bool, ball_at: Vector2, fade: float) -> void:
 	putt_trail.clear_surfaces()
-	if trail.size() < 2 and not (rolling and trail.size() == 1):
-		return
-	putt_trail.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, Props.line_material(0.6))
-	for p in trail:
-		putt_trail.surface_add_vertex(gp3(p.x, p.y, 0.006))
+	var pts := trail.duplicate()
 	if rolling:
-		putt_trail.surface_add_vertex(gp3(bx, by, 0.006))
+		pts.append(ball_at)
+	if pts.size() < 2 or fade <= 0.0:
+		return
+	var c := Vector2(course.hole_x - course.green_origin_x(), course.hole_y - course.green_origin_y())
+	var out := PackedVector2Array()
+	for i in pts.size() - 1:
+		out.append_array(outside_hole(pts[i], pts[i + 1], c, PuttSim.HOLE_R + 0.004))
+	if out.is_empty():
+		return
+	putt_trail.surface_begin(Mesh.PRIMITIVE_LINES, Props.line_material(0.6 * fade))
+	for p in out:
+		putt_trail.surface_add_vertex(gp3(p.x, p.y, 0.006))
 	putt_trail.surface_end()
+
+
+## Les morceaux du segment a-b (0, 1 ou 2 paires de points) hors du cercle de centre c et de rayon r.
+static func outside_hole(a: Vector2, b: Vector2, c: Vector2, r: float) -> PackedVector2Array:
+	var d := b - a
+	var f := a - c
+	var qa := d.length_squared()
+	var qb := f.dot(d)
+	var disc := qb * qb - qa * (f.length_squared() - r * r)
+	if qa < 1e-12 or disc <= 0.0:
+		return PackedVector2Array([a, b]) if f.length_squared() >= r * r else PackedVector2Array()
+	var t0 := (-qb - sqrt(disc)) / qa
+	var t1 := (-qb + sqrt(disc)) / qa
+	if t0 >= 1.0 or t1 <= 0.0:
+		return PackedVector2Array([a, b])
+	var out := PackedVector2Array()
+	if t0 > 0.0:
+		out.append_array([a, a + d * t0])
+	if t1 < 1.0:
+		out.append_array([a + d * t1, b])
+	return out
 
 
 # ---------------------------------------------------------------- caméra
