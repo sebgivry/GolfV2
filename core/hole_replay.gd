@@ -6,7 +6,7 @@ extends RefCounted
 
 ## À augmenter chaque fois qu'un changement dans core/ ou data/ peut déplacer la balle : une ronde gardée avec un
 ## autre numéro ne se rejoue plus à l'identique (RoundStats note ce numéro avec les coups).
-const PHYSICS_VERSION := 1
+const PHYSICS_VERSION := 2
 
 
 ## Putting seulement. Résultat : { ok, error, holed, putts, x, y }
