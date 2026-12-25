@@ -20,8 +20,9 @@ const SURFACE_NAMES := ["départ", "allée", "rough", "gros rough", "sable", "co
 ## au-delà d'environ 35 % de pente dans le rough, 60 % dans le gros rough et 28 % dans le sable.
 const ROLL_DECEL := [2.2, 2.2, 4.5, 8.0, 3.6, 3.2, 1.0, 40.0]
 ## Rebond : part de la vitesse verticale gardée (multiplie le modèle de base, mesuré sur un green).
-## Une allée tondue court sur un sol ferme rebondit nettement plus qu'un green arrosé.
-const BOUNCE := [1.7, 1.7, 0.6, 0.35, 0.08, 1.2, 1.0, 0.0]
+## Une allée tondue court sur un sol ferme rebondit un peu plus qu'un green arrosé.
+## (Vidéo du 24 déc. : à 1,7, un coup de départ montait à près de 2 m au premier rebond en avançant à peine.)
+const BOUNCE := [1.35, 1.35, 0.6, 0.35, 0.08, 1.2, 1.0, 0.0]
 ## Frottement de glissement balle-gazon (Penner : environ 0,4 sur un green).
 const GRIP := [0.42, 0.42, 0.55, 0.65, 0.9, 0.42, 0.45, 1.0]
 ## Le gazon s'enfonce à l'impact : part de la vitesse le long du sol gardée à chaque rebond.
@@ -29,8 +30,9 @@ const TURF_KEEP := [0.88, 0.88, 0.5, 0.3, 0.1, 0.85, 0.9, 0.0]
 ## Freinage supplémentaire au roulement qui grandit avec la vitesse (herbe), par seconde.
 const ROLL_DRAG := [0.14, 0.14, 1.6, 3.0, 4.0, 0.25, 0.0, 2.0]
 ## Cratère creusé à l'impact (Penner) : la balle qui plonge fort « rentre » dans un sol mou et
-## ressort freinée, voire vers l'arrière. 1 = green réceptif; une allée est plus ferme.
-const CRATER := [0.55, 0.55, 0.5, 0.4, 1.4, 0.8, 1.0, 0.0]
+## ressort freinée, voire vers l'arrière. 1 = green réceptif; une allée est bien plus
+## ferme : la balle y garde sa vitesse vers l'avant au premier rebond au lieu de s'arrêter net et de flotter.
+const CRATER := [0.25, 0.25, 0.5, 0.4, 1.4, 0.8, 1.0, 0.0]
 ## Part de l'effet qui « mord » encore au sol : dans le rough, l'herbe entre la balle et le sol
 ## empêche l'effet d'agir (pas de recul possible); sur un green, tout l'effet agit.
 const SPIN_BITE := [0.55, 0.55, 0.25, 0.1, 0.15, 0.7, 0.92, 0.0]
