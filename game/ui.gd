@@ -123,6 +123,10 @@ var _result_tiles: HBoxContainer ## vol, total, reste
 var _result_chips: HFlowContainer ## force, timing, face, tracé
 var b_details: Button
 var continue_btn: Button
+var putt_card: PanelContainer ## analyse du putt raté, en haut du green (n'arrête pas le jeu)
+var _putt_title: Label
+var _putt_rows: GridContainer
+var b_high: Button ## putting : vue haute ou vue basse
 var banner: PanelContainer
 var banner_title: Label
 var banner_sub: Label
@@ -275,6 +279,12 @@ func _build_top(col: VBoxContainer) -> void:
 	else:
 		_outline(green_speed)
 	green_speed.visible = false
+	b_high = _button(wv, "Vue haute", false)
+	b_high.theme_type_variation = "ChipButton"
+	b_high.custom_minimum_size = Vector2(150, 88)
+	b_high.add_theme_font_size_override("font_size", 25)
+	b_high.visible = false
+	wv.add_theme_constant_override("separation", 10)
 
 
 ## Carte du trou. title : « TROU 3 · NORMALE 4 »; sub : « Coup 2 · Score +1 ».
@@ -361,6 +371,7 @@ func _build_stage(st: Control) -> void:
 		continue_btn.add_theme_color_override(c, Color.WHITE)
 	continue_btn.custom_minimum_size = Vector2(420, 104)
 	rrow.add_child(continue_btn)
+	_build_putt_card(st)
 	# Bannière du score (balle dans le trou)
 	banner = PanelContainer.new()
 	banner.visible = false
@@ -377,6 +388,57 @@ func _build_stage(st: Control) -> void:
 	banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_sub = _label(bb, "", 28, DIM)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
+
+func _build_putt_card(st: Control) -> void:
+	putt_card = PanelContainer.new()
+	putt_card.visible = false
+	putt_card.theme_type_variation = "ResultCard"
+	putt_card.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE, Control.PRESET_MODE_MINSIZE, 0)
+	st.add_child(putt_card)
+	putt_card.gui_input.connect(func(e: InputEvent):
+		var mb := e as InputEventMouseButton
+		if mb != null and mb.pressed:
+			hide_putt_card())
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	putt_card.add_child(v)
+	var head := HBoxContainer.new()
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(head)
+	_putt_title = MenuStyle.label(head, "", 40, ACCENT, "gras")
+	_putt_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	MenuStyle.label(head, "✕", 36, DIM, "gras")
+	_putt_rows = GridContainer.new()
+	_putt_rows.columns = 3
+	_putt_rows.add_theme_constant_override("h_separation", 22)
+	_putt_rows.add_theme_constant_override("v_separation", 2)
+	_putt_rows.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(_putt_rows)
+
+
+## Analyse d'un putt raté. title : ce qui a manqué le plus; rows : [nom, ce que tu as fait, ce qu'il fallait, en cause].
+## Elle reste affichée pendant qu'on prépare le putt suivant; un toucher ou FRAPPER la ferme.
+func show_putt_card(title: String, rows: Array) -> void:
+	_putt_title.text = title
+	for c in _putt_rows.get_children():
+		_putt_rows.remove_child(c)
+		c.queue_free()
+	for r: Array in rows:
+		var hot: bool = r[3]
+		MenuStyle.label(_putt_rows, r[0], 29, DIM, "demi")
+		MenuStyle.label(_putt_rows, r[1], 31, WARN if hot else INK, "gras")
+		var w := MenuStyle.label(_putt_rows, r[2], 29, INK if hot else DIM, "demi")
+		w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	putt_card.visible = true
+	putt_card.size = Vector2(stage.size.x, 0.0)
+	putt_card.modulate.a = 0.0
+	create_tween().tween_property(putt_card, "modulate:a", 1.0, 0.25)
+
+
+func hide_putt_card() -> void:
+	putt_card.visible = false
 
 
 # ---------------------------------------------------------------- en bas : réglage du coup et frappe

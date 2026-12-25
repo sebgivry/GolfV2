@@ -52,6 +52,10 @@ func _initialize() -> void:
 	test_rolls_back_down()
 	print("— Sons")
 	test_sounds()
+	print("— Aides : bâton conseillé, arrivée prévue, analyse du putt")
+	test_carry_by_level()
+	test_landing_preview()
+	test_putt_report()
 	print("— Ronde : sauvegarde, statistiques, records")
 	test_round_stats()
 	test_round_resume()
@@ -1511,3 +1515,82 @@ class _Ear extends Sound:
 	var names: Array[String] = []
 	func play(sfx: String, _volume_db := 0.0, _pitch := 1.0) -> void:
 		names.append(sfx)
+
+
+func test_carry_by_level() -> void:
+	var ok := true
+	for c in range(1, Clubs.count()):
+		for l in range(1, Shot.LEVELS.size()):
+			ok = ok and FlightSim.full_carry(c, l) > FlightSim.full_carry(c, l - 1)
+	check(ok and FlightSim.full_carry(8) == FlightSim.full_carry(8, 2), "portée de chaque bâton selon le niveau")
+
+
+## La prévision d'un coup parfait tombe et s'arrête au même endroit que le vrai coup, sans vent ni arbres.
+func test_landing_preview() -> void:
+	Course.layout = ""
+	var c := Course.flat()
+	var ok := true
+	for club: int in [1, 5, 8, 13]:
+		var f := _fly(c, club)
+		var s := Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, 0)
+		var r := LandingPreview.predict(c, 0.0, 0.0, s)
+		ok = ok and absf(float(r.along) - (Course.dist(0, 0, f.x, f.y) - f.carry)) < 0.3 and int(r.water) == LandingPreview.Water.NONE
+	check(ok, "arrivée prévue = vrai coup sans vent")
+	c.wind_x = 8.0
+	var a := LandingPreview.predict(c, 0.0, 0.0, Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, 0))
+	check(absf(float(a.side)) < 0.2, "la prévision ne dit rien du vent")
+	# Trou 2 de Longchamp, bois 5 en Élite, droit devant : l'étang des vidéos du 25 déc.
+	var h := HolePlay.map_hole("longchamp", 2)
+	var hole := h.hole_world()
+	var wet := {}
+	for off in range(-14, 15, 2):
+		var s := Shot.make_full(atan2(hole.y - h.y, hole.x - h.x) + deg_to_rad(off), 3, Shot.UP_US - 1, 0)
+		s.difficulty = 3
+		var r := LandingPreview.predict(h.course, h.x, h.y, s)
+		s.down_us = s.down_time_us()
+		h.course.wind_x = 0.0
+		h.course.wind_y = 0.0
+		var f := FlightSim.new(h.course, h.x, h.y)
+		f.start(s, Golfer.new())
+		f.run_to_end()
+		if f.in_water and f.tree_hits == 0:
+			wet[off] = int(r.water) == LandingPreview.Water.IN
+	check(wet.size() > 0 and not wet.values().has(false), "trou 2 : l'étang est annoncé pour chaque visée qui y finit (%s)" % [wet])
+
+
+## Pour des greens variés : le putt « idéal » tombe, et l'analyse nomme la bonne cause.
+func test_putt_report() -> void:
+	var n := 0
+	var found := 0
+	var drops := 0
+	var named := {PuttReport.Fault.FORCE: 0, PuttReport.Fault.AIM: 0, PuttReport.Fault.TIMING: 0}
+	var tried := 0
+	for sd in range(1, 41):
+		var g := Green.from_seed(sd)
+		n += 1
+		var direct := atan2(g.hole_y - g.start_y, g.hole_x - g.start_x)
+		var d := Course.dist(g.start_x, g.start_y, g.hole_x, g.hole_y)
+		var s0 := PuttReport._solve(g, null, g.start_x, g.start_y, direct, d, -1.0)
+		if s0.is_empty():
+			continue
+		found += 1
+		drops += int(PuttReport._drops(g, null, g.start_x, g.start_y, direct + s0.off, s0.power))
+		var up := func(p: float) -> int: return roundi(p / (120.0 * Shot.FT) * Shot.UP_US)
+		var good := Shot.DOWN_US
+		tried += 1
+		# Une seule erreur à la fois, assez grosse pour rater
+		var err := 0.35 / d
+		var cases := {
+			PuttReport.Fault.FORCE: Shot.make(direct + s0.off, 120, up.call(s0.power * 1.1 + 5.0), good),
+			PuttReport.Fault.AIM: Shot.make(direct + s0.off + err, 120, up.call(s0.power), good),
+			PuttReport.Fault.TIMING: Shot.make(direct + s0.off, 120, up.call(s0.power), good + roundi(err / Shot.TIMING_GAIN * 1e6))}
+		for k: int in cases:
+			var r := PuttReport.analyse(g, null, g.start_x, g.start_y, cases[k])
+			named[k] += int(not r.is_empty() and int(r.fault) == k)
+			if k == PuttReport.Fault.AIM:
+				PuttWords.title(r)
+				PuttWords.rows(r)
+	check(found >= n - 2, "analyse du putt : une bonne ligne trouvée sur %d greens / %d" % [found, n])
+	check(drops == found, "analyse du putt : la force et la visée données rentrent le putt (%d / %d)" % [drops, found])
+	for k: int in named:
+		check(named[k] >= tried * 0.9, "analyse du putt : cause %d bien nommée (%d / %d)" % [k, named[k], tried])

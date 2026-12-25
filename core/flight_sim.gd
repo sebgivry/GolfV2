@@ -63,6 +63,7 @@ var start_x := 0.0
 var start_y := 0.0
 var lie: Course.Surface
 var trees: TreeField
+var ghost := false ## prévision seulement (LandingPreview) : sans vent, sans arbres, sans poteau ni trou
 var tree_hits := 0 ## nombre de fois que la balle a touché un arbre (tronc ou branche)
 var in_leaves := false ## la balle a traversé du feuillage
 ## Pour l'affichage seulement : vitesse et angle réels au départ.
@@ -157,8 +158,10 @@ static func contact(swing: Dictionary) -> float:
 ## niveau, on calcule une fois, avec la vraie physique, la portée selon l'effort ; puis on inverse.
 ## L'effort remplace le niveau dans la vitesse et l'effet. Le moment de frappe, le contact, le lie, le
 ## vent et la pente gardent leurs effets, après.
-static var _calibrating := false
+## (Les tables servent aussi aux calculs faits sur un autre cœur : verrou, et marque de calibration par balle.)
 static var _tables := {}
+static var _tables_lock := Mutex.new()
+var _calibrating := false
 const CAL_N := 24
 
 
@@ -167,9 +170,14 @@ static func effort(shot: Shot) -> float:
 	if lv >= 0.999 or lv <= 0.0:
 		return lv
 	var key := "%d/%d/%d/%d/%d" % [shot.club, shot.style, shot.spin_ctl, shot.side_ctl, shot.difficulty]
-	if not _tables.has(key):
-		_tables[key] = _table(shot)
-	var t: PackedFloat32Array = _tables[key]
+	_tables_lock.lock()
+	var t: PackedFloat32Array = _tables.get(key, PackedFloat32Array())
+	_tables_lock.unlock()
+	if t.is_empty():
+		t = _table(shot)
+		_tables_lock.lock()
+		_tables[key] = t
+		_tables_lock.unlock()
 	var want := lv * t[CAL_N]
 	for i in range(1, CAL_N + 1):
 		if t[i] >= want:
@@ -182,18 +190,17 @@ static func effort(shot: Shot) -> float:
 ## Portée (m) pour un effort de 0, 1/N, ..., 1 : coup parfait, sol plat, sans vent.
 static func _table(shot: Shot) -> PackedFloat32Array:
 	var t := PackedFloat32Array([0.0])
-	_calibrating = true
 	for i in range(1, CAL_N + 1):
 		var e := float(i) / CAL_N
 		var s := Shot.make_full(PI / 2.0, shot.club, mini(roundi(e * Shot.UP_US), Shot.UP_US - 1), 0, false, shot.style, shot.spin_ctl, shot.side_ctl)
 		s.difficulty = shot.difficulty
 		s.down_us = s.down_time_us()
 		var f := FlightSim.new(Course.flat(), 0.0, 0.0)
+		f._calibrating = true
 		f.start(s, Golfer.new())
 		while f.phase == FlightSim.Phase.AIR:
 			f.step()
 		t.append(maxf(f.carry, t[i - 1]))
-	_calibrating = false
 	return t
 
 
@@ -339,7 +346,7 @@ func step() -> void:
 
 
 func _air_step() -> void:
-	var wf := course.wind_factor(z - course.height(x, y))
+	var wf := 0.0 if ghost else course.wind_factor(z - course.height(x, y))
 	var rx := vx - course.wind_x * wf
 	var ry := vy - course.wind_y * wf
 	var rz := vz
@@ -371,7 +378,7 @@ func _air_step() -> void:
 	_hit_pin(px, py)
 	spin *= exp(-DT / SPIN_TAU)
 	var ground := course.height(x, y)
-	if trees.size() > 0 and z - ground < trees.max_h + 2.0:
+	if not ghost and trees.size() > 0 and z - ground < trees.max_h + 2.0:
 		_hit_trees()
 	if z <= ground and vz < 0.0:
 		if _over_hole():
@@ -516,7 +523,7 @@ func _roll_step() -> void:
 	y += vy * DT
 	_hit_pin(px, py)
 	z = course.height(x, y)
-	if trees.size() > 0:
+	if not ghost and trees.size() > 0:
 		_hit_trees()
 	if course.water_q(x, y) < 1.0:
 		in_water = true # la balle roule dans l'eau
@@ -530,6 +537,8 @@ func _roll_step() -> void:
 
 
 func _over_hole() -> bool:
+	if ghost:
+		return false
 	var dx := x - course.hole_x
 	var dy := y - course.hole_y
 	return dx * dx + dy * dy < Cup.HOLE_R * Cup.HOLE_R
@@ -537,7 +546,7 @@ func _over_hole() -> bool:
 
 ## Le poteau du drapeau est planté pour tous les coups joués ici (on ne le retire que pour putter).
 func _hit_pin(px: float, py: float) -> void:
-	if absf(x - course.hole_x) > 0.5 or absf(y - course.hole_y) > 0.5:
+	if ghost or absf(x - course.hole_x) > 0.5 or absf(y - course.hole_y) > 0.5:
 		return
 	if z - course.height(course.hole_x, course.hole_y) > Cup.PIN_H:
 		return
@@ -658,17 +667,21 @@ func _hit_trees() -> void:
 			qy = vy
 
 
-## Distance de vol (m) d'un bâton à pleine puissance, sur terrain plat et sans vent.
-## Calculée une seule fois par bâton, puis gardée en mémoire.
+## Distance de vol (m) d'un bâton à pleine puissance, sur terrain plat et sans vent, au niveau de difficulté
+## donné (2 = Pro, la référence). Calculée une seule fois par bâton et niveau, puis gardée en mémoire.
 static var _carry_cache := {}
-static func full_carry(club: int) -> float:
-	if not _carry_cache.has(club):
+static func full_carry(club: int, level := 2) -> float:
+	var key := club * 10 + level
+	if not _carry_cache.has(key):
 		var f := FlightSim.new(Course.flat(), 0.0, 0.0)
-		f.start(Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, Shot.DOWN_US), Golfer.new())
+		var s := Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, 0)
+		s.difficulty = level
+		s.down_us = s.down_time_us()
+		f.start(s, Golfer.new())
 		while f.phase == Phase.AIR:
 			f.step()
-		_carry_cache[club] = f.carry
-	return _carry_cache[club]
+		_carry_cache[key] = f.carry
+	return _carry_cache[key]
 
 
 ## Résumé de l'effet pour l'analyse du coup (écran « Effet ») : au départ, à l'atterrissage, au sol.

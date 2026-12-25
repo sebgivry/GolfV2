@@ -65,6 +65,7 @@ var start_x := 0.0
 var start_y := 0.0
 var shot_aim := 0.0
 var holed := false
+var landing := {} ## roulement prévu et eau à l'arrivée pour le coup préparé (LandingPreview), vide pendant le calcul
 var trail := PackedVector2Array() ## trace sur le green
 var flight_trail := PackedVector3Array() ## trace en vol
 var _trail_landed := false ## la balle a touché le sol : la trace ne s'allonge plus
@@ -93,7 +94,8 @@ func _ready() -> void:
 
 	ui.meter.started.connect(func():
 		say("")
-		ui.impact_inset.clear())
+		ui.impact_inset.clear()
+		_clear_putt_report())
 	ui.meter.power_set.connect(_on_power_set)
 	ui.meter.struck.connect(_on_struck)
 	for m: int in ui.mode_buttons:
@@ -102,6 +104,10 @@ func _ready() -> void:
 	ui.b_right.pressed.connect(func(): _nudge(1.0))
 	ui.b_style.pressed.connect(_toggle_style)
 	ui.b_view.pressed.connect(func(): _set_view(not view3d))
+	ui.b_high.pressed.connect(func():
+		world.putt_high = not world.putt_high
+		ui.b_high.text = "Vue basse" if world.putt_high else "Vue haute"
+		_force_render = 40) # le temps que la caméra change de place
 	ui.b_club_prev.pressed.connect(func(): _set_club(club - 1))
 	ui.b_club_next.pressed.connect(func(): _set_club(club + 1))
 	for i in ui.club_buttons.size():
@@ -273,6 +279,7 @@ func _load_hole(s: int) -> void:
 	ui.continue_btn.text = "Coup suivant ▶"
 	ui.tap_pad.disabled = false
 	ui.impact_inset.clear()
+	_clear_putt_report()
 	if mode == "parcours":
 		hole_no = s - int(round_course.get("first_seed", s)) + 1
 		play = CourseCatalog.make_hole(round_course, hole_no, pin_seed)
@@ -442,6 +449,7 @@ func _update_controls() -> void:
 	ui.meter.snap = Shot.FULL_SNAP if full else 1.0
 	ui.b_style.visible = putting_view() and view3d # vue du dessus : toujours en couleurs
 	ui.legend.visible = putting_view()
+	ui.b_high.visible = putting_view() and view3d
 	if full:
 		ui.meter.text_for_level = func(lv: float) -> String:
 			if lv >= Shot.FULL_SNAP:
@@ -555,6 +563,7 @@ func _process(delta: float) -> void:
 	sound.on_course = menu != null and not menu.visible
 	sound.wind_ms = Vector2(play.course.wind_x, play.course.wind_y).length() if play != null and play.course != null else 0.0
 	_update_render_freeze()
+	_tick_landing()
 	# Coup complet : les commandes se rangent dès que la balle part, et reviennent au coup suivant
 	var full_in_play := play != null and play.putt == null and play.flight != null \
 		and ((is_rolling() and _hold <= 0.0) or _awaiting or _drop >= 0.0)
@@ -838,11 +847,45 @@ func _finish() -> void:
 			said = (("Horseshoe ! La balle a fait le tour du trou. " if play.putt.horseshoe else ("Lèvre ! " if play.putt.lip else "")) + ("Court" if along < to_hole.length() else "Long") +
 			", reste " + Fmt.feet(d) + where + ".")
 		say(said)
+		if play.penalty == "":
+			_ask_putt_report()
 		_prepare_next_shot()
 		# Putt raté : on enchaîne tout de suite (pas de « Coup suivant »), la phrase reste affichée
 		var m := ui.msg.text
 		_continue()
 		say(m)
+
+
+## Analyse du putt raté (core/putt_report.gd) : calculée sur un autre cœur pendant qu'on prépare le putt suivant.
+var _putt_job := 0 ## numéro de la dernière analyse demandée (une plus ancienne est ignorée)
+var _putt_tasks: Array[int] = []
+
+
+func _ask_putt_report() -> void:
+	_putt_job += 1
+	var job := _putt_job
+	var shot: Shot = play.shots[-1]
+	var g := play.green
+	var c := play.course
+	var x := start_x
+	var y := start_y
+	_putt_tasks.append(WorkerThreadPool.add_task(func() -> void:
+		_apply_putt_report.call_deferred(job, PuttReport.analyse(g, c, x, y, shot))))
+
+
+func _apply_putt_report(job: int, r: Dictionary) -> void:
+	for t in _putt_tasks.duplicate():
+		if WorkerThreadPool.is_task_completed(t):
+			WorkerThreadPool.wait_for_task_completion(t)
+			_putt_tasks.erase(t)
+	if job != _putt_job or r.is_empty() or is_rolling() or ui.meter.phase != PowerMeter.Phase.IDLE:
+		return
+	ui.show_putt_card(PuttWords.title(r), PuttWords.rows(r))
+
+
+func _clear_putt_report() -> void:
+	_putt_job += 1
+	ui.hide_putt_card()
 
 
 ## La balle est arrêtée : le coup entre dans les statistiques du trou.
@@ -1123,7 +1166,8 @@ func _auto_club() -> void:
 	_set_club(_recommended_club())
 
 
-## Le plus court bâton qui porte au moins jusqu'au drapeau (bois 1 au maximum). Distance pure :
+## Le plus court bâton qui porte au moins jusqu'au drapeau (bois 1 au maximum), avec les distances du niveau
+## de la ronde (elles étaient toujours celles du niveau Pro : bâton trop long en Élite). Distance pure :
 ## au joueur d'ajuster (dénivelé, vent, lie, frappe). Marqué « CONSEILLÉ » dans le sac.
 func _recommended_club() -> int:
 	if play == null or play.course == null:
@@ -1131,7 +1175,7 @@ func _recommended_club() -> int:
 	var d := play.distance_to_hole()
 	var best := _min_club()
 	for c in range(_min_club(), Clubs.count()):
-		if FlightSim.full_carry(c) >= d * 0.95:
+		if FlightSim.full_carry(c, difficulty) >= d * 0.95:
 			best = c
 	return best
 
@@ -1196,7 +1240,64 @@ func _refresh_minimap() -> void:
 	if show:
 		# Pendant le vol, seule la balle bouge : la visée s'efface
 		ui.minimap.set_state(Vector2(play.x, play.y), aim, 0.0 if play.is_moving() else _preview_carry(),
-			Vector2(play.course.hole_x, play.course.hole_y))
+			Vector2(play.course.hole_x, play.course.hole_y),
+			Vector2(landing.along, landing.side) if not landing.is_empty() and aim_carry() >= _preview_carry() else Vector2.ZERO,
+			not landing.is_empty() and landing.water != LandingPreview.Water.NONE)
+
+
+## Roulement prévu et eau à l'arrivée pour le coup préparé (core/landing_preview.gd), sur un autre cœur : un calcul à
+## la fois, et le dernier réglage demandé dès que le précédent est fini. Pendant qu'on tourne la visée, l'ancien
+## roulement reste affiché ; après un changement de bâton ou de place, on attend le nouveau.
+var _landing_key := ""
+var _landing_task := -1
+
+
+func _tick_landing() -> void:
+	if _landing_task >= 0 or play == null or play.course == null or play.holed or is_rolling() or _awaiting \
+			or not full_shot() or ui.meter.phase != PowerMeter.Phase.IDLE or ui.trace_overlay.is_active():
+		return
+	var lv := aim_carry() / maxf(_preview_carry(), 0.1)
+	var setup := "%d/%d/%d/%d/%d/%.2f/%.2f/%s" % [club, style_full, spin_ctl, side_ctl, difficulty, play.x, play.y, seed_value]
+	var key := "%s|%.4f" % [setup, aim]
+	if key == _landing_key:
+		return
+	if not _landing_key.begins_with(setup + "|"):
+		landing = {}
+	_landing_key = key
+	var s := Shot.make_full(aim, club, clampi(roundi(lv * Shot.UP_US), 1, Shot.UP_US - 1), 0, false, style_full, spin_ctl, side_ctl)
+	s.difficulty = difficulty
+	var c := play.course
+	var x := play.x
+	var y := play.y
+	var half := Shot.from_dict(s.to_dict())
+	half.up_us = Shot.UP_US / 2
+	_landing_task = WorkerThreadPool.add_task(func() -> void:
+		# La calibration de la jauge (24 vols, voir FlightSim.effort) se prépare ici : au premier coup à force
+		# partielle avec un bâton, elle se faisait à l'impact et l'image se figeait
+		FlightSim.effort(half)
+		_landing_done.call_deferred(key, LandingPreview.predict(c, x, y, s)))
+
+
+func _landing_done(key: String, r: Dictionary) -> void:
+	WorkerThreadPool.wait_for_task_completion(_landing_task)
+	_landing_task = -1
+	if key != _landing_key:
+		return
+	landing = r
+	_force_render = maxi(_force_render, 3)
+	_refresh_minimap()
+
+
+## Fermeture : on attend les calculs en cours sur les autres cœurs, qui lisent le parcours.
+func _exit_tree() -> void:
+	if _landing_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_landing_task)
+		_landing_task = -1
+	for t: int in _putt_tasks + _report_tasks + _lie_tasks.values():
+		WorkerThreadPool.wait_for_task_completion(t)
+	_putt_tasks.clear()
+	_report_tasks.clear()
+	_lie_tasks.clear()
 
 
 func _refresh_lie() -> void:

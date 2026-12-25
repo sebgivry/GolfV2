@@ -25,6 +25,8 @@ var _span := Vector2.ONE ## taille couverte (m) : largeur, longueur
 var _ball := Vector2.ZERO
 var _aim := 0.0
 var _reach := 0.0
+var _roll := Vector2.ZERO ## roulement prévu après la chute (m : dans l'axe, vers la droite)
+var _wet := false ## de l'eau à l'arrivée
 var _hole := Vector2.ZERO
 var _frame: StyleBox
 
@@ -72,14 +74,16 @@ func set_course(c: Course) -> void:
 	queue_redraw()
 
 
-## Balle, visée (rad, repère du trou) et portée du bâton (m).
-func set_state(ball: Vector2, aim: float, reach: float, hole: Vector2) -> void:
-	if ball == _ball and aim == _aim and reach == _reach and hole == _hole:
+## Balle, visée (rad, repère du trou) et portée du bâton (m), puis le roulement prévu (LandingPreview).
+func set_state(ball: Vector2, aim: float, reach: float, hole: Vector2, roll := Vector2.ZERO, wet := false) -> void:
+	if ball == _ball and aim == _aim and reach == _reach and hole == _hole and roll == _roll and wet == _wet:
 		return
 	_ball = ball
 	_aim = aim
 	_reach = reach
 	_hole = hole
+	_roll = roll
+	_wet = wet
 	queue_redraw()
 
 
@@ -112,7 +116,12 @@ func _draw() -> void:
 		var e := _to_px(_ball + Vector2(cos(_aim), sin(_aim)) * _reach)
 		draw_line(b, e, Color(0, 0, 0, 0.35), 6.0, true)
 		draw_line(b, e, Color("#ffd23a"), 3.5, true)
+		var stop := _to_px(_ball + Vector2(cos(_aim), sin(_aim)) * (_reach + _roll.x) + Vector2(-sin(_aim), cos(_aim)) * _roll.y)
+		var col := AimMarks.WATER if _wet else Color.WHITE
+		draw_line(e, stop, Color(0, 0, 0, 0.35), 6.0, true)
+		draw_line(e, stop, col, 3.5, true)
 		draw_arc(e, 7.0, 0.0, TAU, 20, Color("#ffd23a"), 3.0, true)
+		draw_circle(stop, 5.0, col)
 	# Drapeau
 	draw_line(h, h + Vector2(0, -26), Color.WHITE, 3.0, true)
 	draw_colored_polygon(PackedVector2Array([h + Vector2(1, -26), h + Vector2(17, -21), h + Vector2(1, -16)]), Color("#e8382f"))

@@ -23,6 +23,11 @@ const SWING_S := 0.35 ## durée du passage à la vue d'élan (s)
 const CUP_CAM_DIST := 1.0
 const PUTT_BALL_DEG := 4.0 ## putting, à l'adresse : la balle est à ce nombre de degrés sous le centre de l'image
 const PUTT_EYE_BACK := 1.7 ## putting, à l'adresse : recul de l'œil derrière la balle (m)
+## Vue haute du green (bouton « Vue haute ») : toujours derrière la balle, mais debout et en recul, pour lire la
+## pente et la distance. La vue basse reste celle par défaut.
+const PUTT_HIGH_S := 0.35 ## durée du passage d'une vue à l'autre (s)
+## Putt court : le drapeau est retiré dès l'adresse, le mât cachait le trou (vidéos du 25 déc.)
+const PIN_OUT_M := 10.0 * 0.3048
 const PUTT_EYE_UP := 0.2 ## hauteur de l'œil au-dessus du green (m) ; bas = pentes plus lisibles (demande du 21 déc.)
 
 var game: Node
@@ -63,6 +68,8 @@ var _aim_dir := Vector3.RIGHT
 var _aim_dir_vel := Vector3.ZERO
 var _aim_dir_set := false ## calculée par la caméra pour cette image
 var aim_text := "" ## sa distance ("" quand c'est celle du drapeau)
+var aim_water := 0 ## LandingPreview.Water
+var roll_points := PackedVector3Array() ## du point de chute au point d'arrêt prévu (vide : pas encore calculé)
 var pin_shown := false
 var pin_point := Vector3.ZERO ## pied du drapeau
 var pin_text := ""
@@ -92,6 +99,8 @@ var _was_putting := false
 var _cup_cam := false
 var _cup_dir := Vector2.ZERO
 var _follow_dir := Vector2.RIGHT
+var putt_high := false ## vue haute demandée (main.gd)
+var _high_k := 0.0 ## 0 = vue basse, 1 = vue haute
 var swing_view := false ## demandé par main.gd pendant l'élan d'un coup complet
 var _swing_k := 0.0 ## 0 = vue d'adresse, 1 = vue d'élan (passage en douceur)
 var _swing_from_pos := Vector3.ZERO
@@ -719,7 +728,7 @@ func _process(delta: float) -> void:
 	# (la caméra de putting est basse : à l'adresse, le drapeau reste planté pour qu'on voie le trou)
 	# (dropping : la balle d'un putt est en train de tomber au fond du trou)
 	var dropping: bool = g._drop >= 0.0 and play.putt != null
-	var want_out := 1.0 if putting and g.view3d and (g.is_rolling() or holed or dropping) else 0.0
+	var want_out := 1.0 if putting and g.view3d and (g.is_rolling() or holed or dropping or play.distance_to_hole() < PIN_OUT_M) else 0.0
 	_pin_out = move_toward(_pin_out, want_out, get_process_delta_time() * (1.2 if want_out > _pin_out else 3.0))
 	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
@@ -771,6 +780,20 @@ func _process(delta: float) -> void:
 		aim_point = p3(tx, ty)
 		# À portée du drapeau, la distance visée est la sienne : on ne l'écrit pas deux fois
 		aim_text = Fmt.yards(carry) if carry < play.distance_to_hole() - 1.0 else ""
+		var pv: Dictionary = g.landing
+		roll_points.clear()
+		aim_water = LandingPreview.Water.NONE
+		if not pv.is_empty():
+			aim_water = pv.water
+			var along: float = pv.along
+			for i in 7:
+				var k := i / 6.0
+				roll_points.append(p3(tx + (_aim_dir.x * along - _aim_dir.z * float(pv.side)) * k,
+					ty + (_aim_dir.z * along + _aim_dir.x * float(pv.side)) * k))
+			# Vol, puis vol + roulement (ou recul)
+			if absf(along) >= 1.8:
+				aim_text = ("%s · finit à %s" % [aim_text, Fmt.yards(carry + along)]) if aim_text != "" \
+					else ("roule %s" % Fmt.yards(along) if along > 0.0 else "recule %s" % Fmt.yards(-along))
 
 
 ## Le golfeur : en vue 3D, à côté de la balle pour les coups hors du green. Il reste à sa place
@@ -1030,6 +1053,19 @@ func _putt_camera(g: Node, delta: float) -> void:
 		var dep := atan2(cam_target.y - bp.y, Vector2(bp.x - cam_target.x, bp.z - cam_target.z).length())
 		var pitch := dep - deg_to_rad(PUTT_BALL_DEG)
 		target = cam_target + (Vector3(dx, 0.0, dy) * cos(pitch) - Vector3(0.0, sin(pitch), 0.0)) * (ahead + PUTT_EYE_BACK)
+		_high_k = move_toward(_high_k, 1.0 if putt_high else 0.0, delta / PUTT_HIGH_S)
+		if _high_k > 0.0:
+			# Vue haute : le recul et la hauteur suivent la longueur du putt, pour garder la balle et le trou à l'écran
+			var L := Vector2(green.hole_x - fx, green.hole_y - fy).length()
+			var back := clampf(2.1 + L * 0.3, 2.4, 7.0)
+			var up := clampf(1.4 + L * 0.12, 1.6, 2.8)
+			var hp := gp3(fx - dx * back, fy - dy * back)
+			hp.y = maxf(hp.y, bp.y) + up
+			var hd := atan2(hp.y - bp.y, back) - deg_to_rad(PUTT_BALL_DEG + 1.0)
+			var ht := hp + (Vector3(dx, 0.0, dy) * cos(hd) - Vector3(0.0, sin(hd), 0.0)) * (back + L)
+			var e := _high_k * _high_k * (3.0 - 2.0 * _high_k)
+			cam_target = cam_target.lerp(hp, e)
+			target = target.lerp(ht, e)
 	var to_hole := Vector2(green.hole_x - g.ball_x, green.hole_y - g.ball_y)
 	if not rolling and not holed and g._drop < 0.0:
 		_cup_cam = false

@@ -11,6 +11,13 @@ static func feet(m: float) -> String:
 	return "%d pi" % roundi(ft)
 
 
+## Petite distance sur le green : « 7 po » sous un pied, sinon en pieds.
+static func short(m: float) -> String:
+	if m < 11.5 * 0.0254:
+		return "%d po" % roundi(m / 0.0254)
+	return feet(m)
+
+
 ## Virgule décimale à la française.
 static func comma(s: String) -> String:
 	return s.replace(".", ",")
