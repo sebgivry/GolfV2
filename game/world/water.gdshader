@@ -22,8 +22,12 @@ void vertex() {
 void fragment() {
 	vec2 p = wpos.xz;
 	// Même bord que le sol (même lissage de la carte) : la ligne d'eau tombe exactement sur la berge
-	float d = (bspline(map_tex, (p - map_origin) / map_size, vec2(textureSize(map_tex, 0))).b * 255.0 - 128.0) / map_scale;
 	float dist = length(CAMERA_POSITION_WORLD - wpos);
+	// B-spline (4 lectures de la carte précise) de près seulement ; au-delà de 35 m, une seule lecture
+	// (la carte n'a pas de mipmaps : pas de dérivées en jeu dans la branche)
+	vec2 muv = (p - map_origin) / map_size;
+	vec4 mraw = dist < 35.0 ? bspline(map_tex, muv, vec2(textureSize(map_tex, 0))) : texture(map_tex, muv);
+	float d = (mraw.b * 255.0 - 128.0) / map_scale;
 	if (vif) {
 		float bd = max(fwidth(d), 0.01);
 		vec2 qv = vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8);
@@ -55,7 +59,8 @@ void fragment() {
 		float filet = 1.0 - smoothstep(0.035, 0.035 + max(bd, 0.03), abs(rive));
 		col = mix(col, srgb(vec3(0.86, 0.95, 0.93)), filet * 0.55 * (1.0 - smoothstep(40.0, 110.0, dist)));
 		ALBEDO = col;
-		ALPHA = (1.0 - smoothstep(-bd, bd, d)) * mix(0.72, 0.98, smoothstep(0.0, 1.6, -d));
+		// Opaque au-delà de 2,5 m du bord : le fond y est sauté (terrain.gdshader)
+		ALPHA = (1.0 - smoothstep(-bd, bd, d)) * mix(mix(0.72, 0.98, smoothstep(0.0, 1.6, -d)), 1.0, step(2.4, -d));
 	} else {
 	// Rides en trois échelles, tournées l'une par rapport à l'autre (pas de motif qui se répète), plus
 	// calmes au loin
@@ -92,6 +97,6 @@ void fragment() {
 	c = mix(c, srgb(vec3(0.16, 0.22, 0.15)), rim * 0.55);
 	ALBEDO = c;
 	// Près de la berge, l'eau est peu profonde : on devine le fond
-	ALPHA = edge * mix(0.62, 0.97, smoothstep(0.0, 2.5, -d));
+	ALPHA = edge * mix(0.62, 1.0, smoothstep(0.0, 2.4, -d));
 	}
 }

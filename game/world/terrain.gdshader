@@ -142,6 +142,11 @@ void fragment() {
 			&& (lg.x < -0.05 || lg.y < -0.05 || lg.x > 1.05 || lg.y > 1.05)) {
 		wl = smoothstep(50.0, 62.0, dist);
 	}
+	// Fond d'étang : sous l'eau profonde (plus de 2,5 m du bord), l'eau est opaque (water.gdshader) ; le calcul
+	// complet du sol y est sauté. Vidéo du 25 déc. : l'étang du trou 2 en plein écran coûtait 31 ms par image
+	// (le sol entier, puis l'eau par-dessus).
+	float eau_v = (textureGrad(map_loin, clamp(luv, vec2(0.0), vec2(1.0)), luv_dx, luv_dy).b * 255.0 - 128.0) / map_scale;
+	bool fond = banc != 4 && eau_v < -2.5 && luv.x > 0.0 && luv.y > 0.0 && luv.x < 1.0 && luv.y < 1.0;
 	vec3 loin = vec3(0.0);
 	if (wl > 0.0) {
 		loin = textureGrad(sol_loin, luv, luv_dx, luv_dy).rgb * 2.0;
@@ -155,6 +160,12 @@ void fragment() {
 	if (banc == 4) {
 		ALBEDO = vec3(0.0);
 		EMISSION = vec3(0.25, 0.5, 0.15);
+		sun_part = vec3(0.0);
+	} else if (fond) {
+		ALBEDO = vec3(0.0);
+		// (la vase du fond, éclairée en moyenne : vue en biais près de la rive, le fond qu'on voit à travers
+		// l'eau peu profonde est déjà plus loin que 2,5 m du bord)
+		EMISSION = mix(srgb(MUD), srgb(vec3(0.42, 0.40, 0.28)), vif);
 		sun_part = vec3(0.0);
 	} else if (wl >= 1.0 && dist > 66.0) {
 		// (calcul complet sauté seulement au-delà de 66 m : entre 62 et 66 m, il est fait mais pèse zéro, et le bord
