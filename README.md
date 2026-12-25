@@ -24,6 +24,7 @@ et ses doublons ne sont pas repris.
 ```sh
 godot --headless --path . --import            # première fois
 godot --headless --path . --script res://tests/run_tests.gd   # tests
+XDG_DATA_HOME=$(mktemp -d) godot --headless --path . --script res://tests/run_menu.gd   # menu, reprise, records
 godot --path .                                # jouer sur l'ordinateur
 ```
 

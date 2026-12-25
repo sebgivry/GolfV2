@@ -4,6 +4,10 @@ extends RefCounted
 ## C'est exactement ce que fera le serveur anti-triche : il ignore le score envoyé
 ## par le téléphone et recalcule tout lui-même à partir des gestes du joueur.
 
+## À augmenter chaque fois qu'un changement dans core/ ou data/ peut déplacer la balle : une ronde gardée avec un
+## autre numéro ne se rejoue plus à l'identique (RoundStats note ce numéro avec les coups).
+const PHYSICS_VERSION := 1
+
 
 ## Putting seulement. Résultat : { ok, error, holed, putts, x, y }
 static func replay(p_seed: int, shots: Array) -> Dictionary:

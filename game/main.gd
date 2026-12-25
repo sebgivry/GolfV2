@@ -18,7 +18,8 @@ var mode := "putting" ## « putting » ou « parcours »
 var seed_value := 0
 var aim := 0.0 ## direction visée (radians)
 var club := 1 ## bâton choisi (coup complet)
-var difficulty := Shot.DEFAULT_LEVEL ## niveau choisi par le joueur (Shot.LEVELS)
+var difficulty := Shot.DEFAULT_LEVEL ## niveau de la ronde en cours (Shot.LEVELS), fixé à son départ
+var level_choice := Shot.DEFAULT_LEVEL ## niveau choisi dans le menu, pour la prochaine ronde
 var style_full := Shot.Style.FULL
 var spin_ctl := 0
 var side_ctl := 0
@@ -138,9 +139,8 @@ func _ready() -> void:
 	# Le numéro du jour : tout le monde a les mêmes greens et les mêmes trous le même jour
 	var d := Time.get_date_dict_from_system()
 	day_seed = (d.year * 10000 + d.month * 100 + d.day) * 10 + 1
-	var resumed := _resume_round()
-	if not resumed:
-		_start_round(longchamp())
+	# Aucun trou n'est chargé ici : le menu s'ouvre tout de suite, et le terrain se construit quand la ronde
+	# est choisie (ou reprise)
 	ui.b_menu.pressed.connect(open_menu)
 	ui.sheet_closed.connect(func(id: String):
 		if id == "bilan" or (id == "pointage" and _round_over):
@@ -150,8 +150,7 @@ func _ready() -> void:
 		_summary_to_card = true
 		ui.close_sheets())
 	_make_menu()
-	if resumed:
-		menu.open(true, _menu_info())
+	open_home()
 	sound.set_music(sound.music_on)
 
 
@@ -175,45 +174,62 @@ func full_shot() -> bool:
 
 
 ## Nouvelle ronde sur un parcours du catalogue : nouveaux drapeaux (sauf en compétition).
-func _start_round(entry: Dictionary) -> void:
+## format : RoundStats.FORMATS (« 18 », « aller », « retour »).
+func _start_round(entry: Dictionary, format := "18") -> void:
 	round_course = entry
+	difficulty = level_choice
+	_carry_cache.clear()
 	pin_seed = CourseCatalog.round_pin_seed(entry, int(Time.get_unix_time_from_system()) ^ Time.get_ticks_usec())
 	mode = "parcours"
-	stat_holes = 0
-	stat_strokes = 0
-	stat_par = 0
-	scores.clear()
-	rstats.reset(str(entry.get("id", "")), pin_seed)
+	rstats.reset(str(entry.get("id", "")), pin_seed, format, difficulty, int(entry.first_seed))
+	_sync_totals()
 	_round_over = false
-	new_hole(int(entry.first_seed))
+	new_hole(int(entry.first_seed) + rstats.first_hole() - 1)
 
 
-## Reprend la ronde sauvegardée (application fermée en pleine ronde) au début du trou en cours.
-## Faux s'il n'y a rien à reprendre.
-func _resume_round() -> bool:
-	var e := longchamp()
-	if not rstats.load_round() or rstats.course_id != str(e.get("id", "")):
-		return false
-	var n := rstats.next_hole()
-	if n < 1 or n > int(e.get("holes", 18)):
-		rstats.clear_round()
-		return false
-	round_course = e
-	pin_seed = rstats.pin_seed
-	mode = "parcours"
+## Coups et normales de la ronde, recomptés à partir des trous terminés.
+func _sync_totals() -> void:
 	scores = rstats.strokes_by_hole()
 	var t := rstats.totals()
 	stat_holes = t.holes
 	stat_strokes = t.strokes
 	stat_par = t.par
-	hole_no = n # le trou se charge sous l'écran de chargement : le menu en a besoin tout de suite
-	new_hole(int(e.first_seed) + n - 1)
+
+
+## Lit la ronde sauvegardée (application fermée en pleine ronde), sans charger le trou.
+## Faux s'il n'y a rien à reprendre.
+func _find_saved_round() -> bool:
+	var e := longchamp()
+	if not rstats.load_round() or rstats.course_id != str(e.get("id", "")):
+		return false
+	var n := rstats.next_hole()
+	if n > rstats.last_hole():
+		if rstats.is_complete(): # fermée après le dernier trou, avant le bilan : la ronde compte quand même
+			rstats.record_round(_today())
+		rstats.clear_round()
+		return false
+	round_course = e
+	pin_seed = rstats.pin_seed
+	mode = "parcours"
+	difficulty = rstats.level
+	_sync_totals()
+	hole_no = n
 	return true
+
+
+## « Continuer » : ferme le menu, et charge d'abord le trou si la ronde vient de la sauvegarde.
+func _resume() -> void:
+	_close_menu()
+	if not _loaded:
+		_restore = true
+		new_hole(int(round_course.first_seed) + hole_no - 1)
 
 
 ## Nouveau trou. La construction du terrain 3D prend plusieurs secondes sur téléphone : on montre
 ## d'abord un écran de chargement (deux images pour qu'il s'affiche), puis on construit le trou.
 var _loading_id := 0
+var _loaded := false ## le trou de la ronde en cours est construit (faux tant qu'on est au menu de départ)
+var _restore := false ## le prochain trou chargé reprend là où la sauvegarde l'a laissé
 
 
 func new_hole(s: int) -> void:
@@ -257,8 +273,19 @@ func _load_hole(s: int) -> void:
 	if mode == "parcours":
 		hole_no = s - int(round_course.get("first_seed", s)) + 1
 		play = CourseCatalog.make_hole(round_course, hole_no, pin_seed)
-		rstats.begin_hole(hole_no, play.course.par)
-		rstats.save_round()
+		_loaded = not bench_on
+		var live := not bench_on and _restore and rstats.hole_no == hole_no and rstats.has_live()
+		if live:
+			var pending := rstats.restore_live(play)
+			if pending != null and play.play(pending) == "":
+				_note_shot()
+				if not play.holed:
+					rstats.note_live(play)
+		elif not bench_on:
+			rstats.begin_hole(hole_no, play.course.par)
+		_restore = false
+		if not bench_on: # le banc d'essai ne touche pas à la ronde en cours
+			rstats.save_round()
 	else:
 		play = HolePlay.putting(s)
 	green_view.set_green(play.green, style if view3d else "colors")
@@ -266,7 +293,7 @@ func _load_hole(s: int) -> void:
 		course_view.set_course(play.course)
 		ui.minimap.set_course(play.course)
 		# Le sol du trou suivant se calcule en arrière-plan pendant qu'on joue celui-ci
-		if hole_no < int(round_course.get("holes", 18)):
+		if hole_no < rstats.last_hole():
 			var nxt := CourseCatalog.make_hole(round_course, hole_no + 1, pin_seed)
 			if nxt != null:
 				course_view.prefetch(nxt.course)
@@ -288,6 +315,12 @@ func _load_hole(s: int) -> void:
 			int(round_course.get("holes", 18)), c.par, Fmt.yards(c.length)]
 		say("" if ui.coach_enabled else "Choisis ton bâton, vise en glissant le doigt, puis 3 touches sur FRAPPER.")
 	_update_hud()
+	if play.holed: # reprise : le coup interrompu est entré dans le trou
+		_sync_from_play()
+		ui.meter.enabled = false
+		_awaiting = true
+		ui.tap_pad.disabled = true
+		_finish_holed()
 
 
 ## Après chaque coup : viser le drapeau, choisir le bon bâton ou le bon mode de jauge.
@@ -461,12 +494,18 @@ func _launch(up_us: int, down_us: int, line: PackedInt32Array, trace: PackedInt3
 	start_y = ball_y
 	shot_aim = shot.aim()
 	aim = shot.aim() # on garde exactement l'angle envoyé (arrondi au micro-radian)
+	if mode == "parcours":
+		rstats.note_live(play, shot)
 	var err := play.begin(shot)
 	if err != "":
+		if mode == "parcours":
+			rstats.note_live(play)
 		say("Coup refusé : " + err)
 		ui.pow_label.text = "Coup refusé : " + err
 		ui.meter.enabled = true
 		return
+	if mode == "parcours":
+		rstats.save_round() # le coup est joué : fermer le jeu pendant le vol ne l'annule pas
 	var ms := roundi(shot.late_s() * 1000.0)
 	var timing := "parfait" if ms == 0 else "%d ms %s" % [absi(ms), "trop tôt" if ms < 0 else "trop tard"]
 	if full:
@@ -584,13 +623,18 @@ func _update_render_freeze() -> void:
 	# On fige la 3D seulement quand la caméra est posée dans la vue d'élan
 	var freeze := swinging_now and world.swing_settled() \
 		and not is_rolling() and _drop < 0.0 and _force_render <= 0
+	# Menu ouvert : la 3D est cachée (ou assombrie, en pause), inutile de la redessiner. La pile dure plus longtemps.
+	var in_menu := menu != null and menu.visible
+	if in_menu:
+		freeze = _force_render <= 0
+		_pace_grace = PACE_GRACE_S
 	if _force_render > 0:
 		_force_render -= 1
 	# Écrans à 120 Hz : 60 images/s régulières plutôt que 45 à 55 irrégulières (et moins de chauffe).
 	# Pendant la jauge et le tracé, aucune limite : les touchers restent lus aussi souvent qu'avant
 	# (la précision du swing ne change pas), et la 3D est figée de toute façon.
 	var swinging := ui.meter.phase != PowerMeter.Phase.IDLE or ui.trace_overlay.is_active()
-	Engine.max_fps = 0 if swinging else _pace_cap()
+	Engine.max_fps = 0 if swinging else (60 if in_menu else _pace_cap())
 	if freeze != _frozen:
 		_frozen = freeze
 		ui.viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED if freeze else SubViewport.UPDATE_ALWAYS
@@ -732,8 +776,10 @@ func _animate_drop(delta: float) -> void:
 func _finish() -> void:
 	_sync_from_play()
 	if mode == "parcours" and play.course != null:
-		var surf := Course.Surface.GREEN if play.holed else play.course.surface_at(play.x, play.y)
-		rstats.note_shot(play.shots.size(), play.strokes, surf, play.penalty != "")
+		_note_shot()
+		if not play.holed:
+			rstats.note_live(play)
+			rstats.save_round()
 		if play.penalty != "":
 			_buzz(70, 0.8)
 	ui.meter.enabled = false
@@ -762,6 +808,13 @@ func _finish() -> void:
 		var m := ui.msg.text
 		_continue()
 		say(m)
+
+
+## La balle est arrêtée : le coup entre dans les statistiques du trou.
+func _note_shot() -> void:
+	var surf := Course.Surface.GREEN if play.holed else play.course.surface_at(play.x, play.y)
+	rstats.note_shot(play.shots.size(), play.strokes, surf, play.penalty != "",
+		Course.dist(play.last_x, play.last_y, play.x, play.y))
 
 
 var _inset_pending := Callable()
@@ -813,7 +866,7 @@ func _next_hole() -> void:
 	_next_left = -1.0
 	if is_rolling():
 		return
-	if mode == "parcours" and hole_no >= int(round_course.get("holes", 18)):
+	if mode == "parcours" and hole_no >= rstats.last_hole():
 		_awaiting = false
 		ui.continue_btn.visible = false
 		_end_round()
@@ -854,8 +907,11 @@ func _notification(what: int) -> void:
 	# Bouton « retour » du téléphone : ouvre le menu (ou revient à l'accueil du menu)
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and menu != null:
 		if menu.visible:
-			if not menu.go_back() and menu.b_resume.visible:
-				_close_menu()
+			if not menu.go_back():
+				if not _loaded:
+					get_tree().quit() # premier écran, rien de chargé : on sort, comme dans les autres applications
+				elif menu.b_resume.visible:
+					_resume()
 		else:
 			open_menu()
 
@@ -953,16 +1009,19 @@ func _finish_holed() -> void:
 	_cup_sounded = false
 	ui.continue_btn.visible = false # il arrive après la bannière (_tick_celebration)
 	_celebrate = 0.0
-	stat_holes += 1
-	stat_strokes += play.strokes
+	if mode == "putting":
+		stat_holes += 1
+		stat_strokes += play.strokes
 	if mode == "parcours":
-		stat_par += play.course.par
-		scores[hole_no] = play.strokes
 		var putts := 0
 		for sh in play.shots:
 			if sh.kind == Shot.Kind.PUTT:
 				putts += 1
-		rstats.finish_hole(play.strokes, putts)
+		var last: Shot = play.shots[-1]
+		rstats.finish_hole(play.strokes, putts, Course.dist(play.last_x, play.last_y, play.course.hole_x, play.course.hole_y)
+			if last.kind == Shot.Kind.PUTT else 0.0)
+		_sync_totals()
+		rstats.save_hole_shots(play.shots)
 		_hole_record = rstats.record_hole()
 		rstats.save_round()
 		_buzz(400 if play.strokes == 1 else 90, 1.0)
@@ -1357,26 +1416,27 @@ func _make_menu() -> void:
 		course_view.realtime_shadows = ui.render_quality == 1
 		course_view.apply_shadows()
 		menu.set_quality_label(ui.render_quality)
+		_force_render = 3 # menu de pause : le jeu reste visible derrière
 		_save_settings())
-	menu.open(false, "")
 	ui.hud.visible = false
 	menu.restart.connect(func():
 		sound.play("click")
 		if not is_rolling():
+			if play.strokes > 0:
+				rstats.restart_hole()
+				_sync_totals()
 			new_hole(seed_value)
 		_close_menu())
 	# GolfPro : le vrai parcours seulement (le nouveau rendu est fait pour les parcours en données)
 	var courses: Array[Dictionary] = [longchamp()]
 	menu.set_courses(courses)
-	menu.set_level(difficulty)
+	menu.set_level(level_choice)
 	menu.level_chosen.connect(func(i: int):
 		sound.play("click")
-		difficulty = i
+		level_choice = i # la ronde en cours garde le sien
 		menu.set_level(i)
-		_carry_cache.clear()
-		_update_controls()
 		_save_settings())
-	menu.course_chosen.connect(func(i: int):
+	menu.course_chosen.connect(func(i: int, format: String):
 		sound.play("click")
 		if is_rolling():
 			return
@@ -1384,12 +1444,12 @@ func _make_menu() -> void:
 		if e.id == "hasard": # un nouveau parcours surprise à chaque fois
 			e = e.duplicate()
 			e.first_seed = (Time.get_ticks_usec() % 900000) * 10 + 7
-		_start_round(e)
+		_start_round(e, format)
 		_close_menu())
 	menu.b_putt.visible = false # pas d'entraînement au putting hors parcours dans GolfPro
 	menu.resume.connect(func():
 		sound.play("click")
-		_close_menu())
+		_resume())
 	menu.b_music.pressed.connect(func():
 		sound.set_music(not sound.music_on)
 		menu.set_audio_labels(sound.music_on, sound.sfx_on)
@@ -1418,13 +1478,17 @@ func _round_pars() -> Array:
 	return out
 
 
+func _today() -> String:
+	return Time.get_date_string_from_system()
+
+
 ## La carte de pointage (touche sur la carte du trou, ou dans le menu).
 func open_scorecard() -> void:
 	if mode != "parcours" or is_rolling():
 		return
 	var pars := _round_pars()
 	var rows := []
-	for i in pars.size():
+	for i in range(rstats.first_hole() - 1, mini(rstats.last_hole(), pars.size())):
 		var h: Dictionary = rstats.holes.get(i + 1, {})
 		rows.append({"n": i + 1, "par": pars[i], "strokes": int(scores.get(i + 1, -1)), "putts": int(h.get("putts", -1))})
 	ui.set_scorecard(rows, hole_no, RoundStats.stats_line(rstats.totals()), str(round_course.get("name", "")))
@@ -1443,6 +1507,7 @@ func open_menu() -> void:
 	menu.set_hole(_pause_info())
 	menu.open(true, _menu_info(), true)
 	ui.hud.visible = false
+	_force_render = 3 # une dernière image sans les repères, puis la 3D s'arrête derrière la pause
 
 
 func _close_menu() -> void:
@@ -1504,7 +1569,7 @@ func _load_settings() -> void:
 		_coach = cfg.get_value("jeu", "aide_pas_a_pas", true)
 		vibrate_on = cfg.get_value("jeu", "vibrations", true)
 		_quality = clampi(cfg.get_value("affichage", "nettete", 0), 0, GameUI.QUALITY_NAMES.size() - 1)
-		difficulty = clampi(cfg.get_value("jeu", "niveau", Shot.DEFAULT_LEVEL), 0, Shot.LEVELS.size() - 1)
+		level_choice = clampi(cfg.get_value("jeu", "niveau", Shot.DEFAULT_LEVEL), 0, Shot.LEVELS.size() - 1)
 
 
 func _save_settings() -> void:
@@ -1518,7 +1583,7 @@ func _save_settings() -> void:
 	cfg.set_value("jeu", "aide_pas_a_pas", ui.coach_enabled)
 	cfg.set_value("jeu", "vibrations", vibrate_on)
 	cfg.set_value("affichage", "nettete", ui.render_quality)
-	cfg.set_value("jeu", "niveau", difficulty)
+	cfg.set_value("jeu", "niveau", level_choice)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -1528,7 +1593,7 @@ func _menu_info() -> String:
 		return ""
 	var diff := stat_strokes - stat_par
 	return "%s · trou %d · %s" % [round_course.get("name", ""), hole_no,
-		("score " + ("pair" if diff == 0 else "%+d" % diff)) if stat_holes > 0 else "coup %d" % ((play.strokes if play != null else 0) + 1)]
+		("score " + ("pair" if diff == 0 else "%+d" % diff)) if stat_holes > 0 else "coup %d" % (_strokes_now() + 1)]
 
 
 ## Numéro, normale et longueur (départs blancs) d'un trou du vrai parcours ({} pour un trou généré).
@@ -1545,10 +1610,25 @@ func _hole_facts(n: int) -> Dictionary:
 func _pause_info() -> Dictionary:
 	var f := _hole_facts(hole_no)
 	var diff := stat_strokes - stat_par
-	return {"n": hole_no, "par": f.get("par", play.course.par if play != null and play.course != null else 4),
+	return {"n": hole_no, "par": f.get("par", 4),
 		"yards": f.get("yards", 0), "course": round_course.get("name", ""),
 		"score": MenuStyle.diff_text(diff) if stat_holes > 0 else "—",
-		"stroke": (play.strokes if play != null else 0) + 1}
+		"stroke": _strokes_now() + 1, "level": Shot.LEVEL_NAMES[rstats.level]}
+
+
+## Coups joués sur le trou en cours, même s'il n'est pas encore chargé.
+func _strokes_now() -> int:
+	return play.strokes if _loaded else rstats.live_strokes()
+
+
+## Accueil, avec la ronde sauvegardée à reprendre s'il y en a une (au démarrage, après le banc d'essai).
+func open_home() -> void:
+	_loaded = false
+	var waiting := _find_saved_round()
+	if waiting:
+		menu.set_hole(_pause_info())
+	menu.open(waiting, _menu_info() if waiting else "")
+	ui.hud.visible = false
 
 
 ## Petite vibration (réglage « Vibrations »). ms : durée; amp : force de 0 à 1.
@@ -1565,12 +1645,14 @@ var _round_over := false ## les 18 trous sont joués : fermer le bilan (ou la ca
 ## Le 18e trou est terminé : bilan de la ronde, records, puis une nouvelle ronde.
 func _end_round() -> void:
 	var t := rstats.totals()
-	var d := Time.get_date_dict_from_system()
-	var rec := rstats.record_round("%04d-%02d-%02d" % [d.year, d.month, d.day])
+	var rec := rstats.record_round(_today())
 	rstats.clear_round()
 	var line := ""
-	if rec.first:
-		line = "Première ronde complète sur ce parcours !"
+	var lv := "%s, %s" % [RoundStats.FORMATS[rstats.format][2].to_lower(), Shot.LEVEL_NAMES[rstats.level]]
+	if not rec.official:
+		line = "Hors records : trou recommencé"
+	elif rec.first:
+		line = "Premier record : %s !" % lv
 	elif rec.new_best:
 		line = "Nouveau record personnel !"
 		_buzz(300, 1.0)

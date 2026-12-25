@@ -47,10 +47,10 @@ func _ready() -> void:
 	main.round_course = main.longchamp()
 	main.mode = "parcours"
 	main.pin_seed = 3
+	main.bench_on = true
 	_load_pass()
 	var vp: SubViewport = main.ui.viewport
 	_saved_msaa = vp.msaa_3d
-	main.bench_on = true
 	main.ui.dyn_scale = 1.0
 	RenderingServer.viewport_set_measure_render_time(vp.get_viewport_rid(), true)
 	_plain = StandardMaterial3D.new()
@@ -209,6 +209,6 @@ func _finish() -> void:
 	_label.gui_input.connect(func(e: InputEvent):
 		if e is InputEventMouseButton and e.pressed:
 			_label.queue_free()
-			main.new_hole(main.seed_value)
+			main.open_home()
 			queue_free())
 	set_process(false)

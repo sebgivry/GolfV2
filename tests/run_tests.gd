@@ -50,6 +50,7 @@ func _initialize() -> void:
 	test_rolls_back_down()
 	print("— Ronde : sauvegarde, statistiques, records")
 	test_round_stats()
+	test_round_resume()
 	print("")
 	print("%d vérifications, %d échec(s)" % [_count, _fails])
 	quit(1 if _fails > 0 else 0)
@@ -1173,6 +1174,7 @@ func test_round_stats() -> void:
 	var r := RoundStats.new()
 	r.round_path = "user://test_ronde.cfg"
 	r.records_path = "user://test_records.cfg"
+	r.shots_dir = "user://test_rondes"
 	for f in [r.round_path, r.records_path]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
@@ -1215,18 +1217,93 @@ func test_round_stats() -> void:
 	check(not r.record_hole(), "premier score sur un trou : pas encore un record battu")
 	r.holes[1].strokes = 3
 	check(r.record_hole() and r.best_on_hole(1) == 3, "meilleur score du trou battu")
+	check(not r.record_round("2026-12-10").official, "ronde incomplète : pas un record")
+	for n in range(4, 19): # le reste de la ronde à la normale
+		r.holes[n] = {"strokes": 4, "par": 4, "putts": 2, "fairway": 1, "gir": 1, "penalties": 0}
 	var a := r.record_round("2026-12-11")
-	check(a.first and a.best_total == 9, "première ronde enregistrée")
+	check(a.first and a.best_total == 69, "première ronde enregistrée")
 	r.holes[2].strokes = 4
 	var b := r.record_round("2026-12-12")
-	check(b.new_best and b.best_total == 8 and b.rounds == 2, "nouveau record de ronde")
+	check(b.new_best and b.best_total == 68 and b.rounds == 3, "nouveau record de ronde")
 	r.holes[2].strokes = 9
 	var c := r.record_round("2026-12-13")
-	check(not c.new_best and c.best_total == 8, "ronde moins bonne : le record reste")
-	check(RoundStats.stats_line(r.totals()).begins_with("Allées 1/2 · Greens 2/3"), "ligne de statistiques")
+	check(not c.new_best and c.best_total == 68, "ronde moins bonne : le record reste")
+	check(RoundStats.stats_line(r.totals()).begins_with("Allées 16/17 · Greens 17/18"), "ligne de statistiques")
+	# Chaque niveau et chaque format a ses records
+	var rec := r.load_records()
+	check(RoundStats.leaderboard(rec, "longchamp", "18", 1).map(func(e: Dictionary) -> int: return e.total) == [68, 69, 73],
+		"meilleures rondes dans l'ordre")
+	check(RoundStats.leaderboard(rec, "longchamp", "18", 2).is_empty(), "record amateur absent du niveau Pro")
+	check(RoundStats.leaderboard(rec, "longchamp", "aller", 1).is_empty(), "record de 18 trous absent de l'aller")
+	r.level = 3
+	check(r.best_on_hole(1) == -1 and RoundStats.hole_best(rec, "longchamp", 1, RoundStats.NO_LEVEL) == 3, "meilleur trou par niveau")
+	check(r.record_round("2026-12-14").first, "premier record au niveau Élite")
+	# Un trou recommencé : ni record de trou, ni record de ronde
+	r.hole_no = 1
+	r.restart_hole()
+	check(not r.holes.has(1), "trou recommencé : son score est effacé")
+	r.begin_hole(1, 4)
+	r.finish_hole(1, 0)
+	r.record_hole()
+	check(r.best_on_hole(1) == -1, "trou recommencé : pas de record de trou")
+	var d := r.record_round("2026-12-15")
+	check(not d.official and not d.new_best and d.best_total == 73, "trou recommencé : la ronde ne bat pas le record")
+	# Une ronde de neuf trous au retour
+	r.reset("longchamp", 5, "retour", 2)
+	check(r.next_hole() == 10 and r.last_hole() == 18, "retour : trous 10 à 18")
+	for n in range(10, 19):
+		r.holes[n] = {"strokes": 4, "par": 4, "putts": 2, "fairway": 1, "gir": 1, "penalties": 0}
+	check(r.record_round("2026-12-16").official, "retour complet : ronde officielle")
+	check(r.load_records().history.size() == 7, "historique des rondes")
+	# Records d'une version d'avant (sans niveau) : gardés, visibles dans « Tous »
+	var old := {"best": {"longchamp": {"total": 60, "diff": -12, "date": "2026-12-01"}}, "best_hole": {"longchamp:1": 2}, "top": {}}
+	check(RoundStats.leaderboard(old, "longchamp", "18", RoundStats.NO_LEVEL)[0].total == 60
+		and RoundStats.leaderboard(old, "longchamp", "18", 1).is_empty(), "ancien record gardé, sans niveau")
+	check(RoundStats.hole_best(old, "longchamp", 1, RoundStats.NO_LEVEL) == 2, "ancien meilleur trou gardé")
 	for f in [r.round_path, r.records_path]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+
+
+## Application fermée au milieu d'un trou : même balle, mêmes coups; les coups gardés se rejouent à l'identique.
+func test_round_resume() -> void:
+	var r := RoundStats.new()
+	r.round_path = "user://test_reprise.cfg"
+	r.records_path = "user://test_reprise_records.cfg"
+	r.shots_dir = "user://test_rondes"
+	r.reset("longchamp", 77, "retour", 1)
+	var play := HolePlay.map_hole("longchamp", 10, 77)
+	r.begin_hole(10, play.course.par)
+	var h := play.hole_world()
+	var s1 := Shot.make_full(atan2(h.y - play.y, h.x - play.x), 1, 900_000, 0)
+	s1.down_us = s1.down_time_us()
+	play.play(s1)
+	r.note_live(play)
+	var s2 := Shot.make_full(atan2(h.y - play.y, h.x - play.x) + 0.02, 8, 700_000, 0)
+	s2.down_us = s2.down_time_us() + 20_000
+	r.note_live(play, s2) # la balle part, et l'application est fermée pendant le vol
+	r.save_round()
+	play.play(s2)
+	var r2 := RoundStats.new()
+	r2.round_path = r.round_path
+	check(r2.load_round() and r2.next_hole() == 10 and r2.format == "retour" and r2.live_strokes() == 2, "reprise : trou 10, 2 coups")
+	var again := HolePlay.map_hole("longchamp", 10, 77)
+	var pending := r2.restore_live(again)
+	check(pending != null and again.play(pending) == "", "reprise : le coup interrompu est rejoué")
+	check(again.x == play.x and again.y == play.y and again.strokes == play.strokes and again.shots.size() == 2,
+		"reprise : balle et nombre de coups identiques")
+	# Les coups gardés en fichier redonnent la même balle
+	r.finish_hole(play.strokes, 0)
+	r.save_hole_shots(play.shots)
+	var name := r._save_replay("2026-12-25")
+	var rep := r.load_replay(name)
+	check(rep.get("physics", 0) == HoleReplay.PHYSICS_VERSION and int(rep.pin_seed) == 77, "ronde gardée : version et drapeaux")
+	var third := HolePlay.map_hole("longchamp", 10, 77)
+	for d in rep.holes["10"].shots:
+		third.play(Shot.from_dict(d))
+	check(third.x == play.x and third.y == play.y, "ronde gardée : rejouée à l'identique")
+	r.clear_round()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("%s/%s" % [r.shots_dir, name]))
 
 
 # ---------------------------------------------------------------- le trou, le poteau et les pentes, pour tous les coups

@@ -977,7 +977,7 @@ func set_scorecard(rows: Array, current: int, stats := "", course := "") -> void
 		var part := rows.slice(half * 9, half * 9 + 9)
 		if part.is_empty():
 			break
-		var side := "ALLER" if half == 0 else "RETOUR"
+		var side := "ALLER" if int(part[0].n) <= 9 else "RETOUR"
 		var s_par := 0
 		var s_str := 0
 		var s_putt := 0
