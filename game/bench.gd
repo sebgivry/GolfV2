@@ -19,7 +19,7 @@ const CONFIGS := [
 	["sol sans lumière", 4, "", 3, 1.0],
 	["sol uni", 4, "", 4, 1.0],
 	["sans sol", 4, "sol", 0, 1.0],
-	["Équilibrée (2x, 90 %)", 2, "", 0, 0.9],
+	["Équilibrée (2x, 80 %)", 2, "", 0, 0.8],
 	["Économie (sans lissage, 75 %)", 0, "", 0, 0.75],
 ]
 const PASSES := [["trou 1", 0], ["trou 2", 1]]

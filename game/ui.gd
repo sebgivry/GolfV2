@@ -36,6 +36,8 @@ var _fps_frames := 0
 var _fps_time := 0.0
 var _fps_worst := 0.0
 var _fps_gpu := 0.0 ## pire temps de la carte graphique de la seconde (ms)
+var _fps_gpu_sum := 0.0 ## somme des temps de la carte graphique de la seconde (ms), pour la moyenne
+var _fps_cpu_sum := 0.0 ## somme des temps de préparation des images (processeur, ms)
 
 # --- En haut
 var b_menu: Button
@@ -1181,13 +1183,29 @@ func _process(_delta: float) -> void:
 		_fps_frames += 1
 		_fps_time += _delta
 		_fps_worst = maxf(_fps_worst, _delta)
-		_fps_gpu = maxf(_fps_gpu, RenderingServer.viewport_get_measured_render_time_gpu(viewport.get_viewport_rid()))
+		var vrid := viewport.get_viewport_rid()
+		var g := RenderingServer.viewport_get_measured_render_time_gpu(vrid)
+		_fps_gpu = maxf(_fps_gpu, g)
+		_fps_gpu_sum += g
+		_fps_cpu_sum += RenderingServer.viewport_get_measured_render_time_cpu(vrid) + RenderingServer.get_frame_setup_time_cpu()
 		if _fps_time >= 1.0:
 			# (24 déc.) + le pire temps de la carte graphique de la seconde et la résolution de la 3D : on voit dans
 			# les vidéos si une baisse vient de la carte graphique ou d'ailleurs
 			fps_label.text = "%d FPS · pire %d ms · GPU %d ms · %d %%" % [roundi(_fps_frames / _fps_time), roundi(_fps_worst * 1000.0),
 				roundi(_fps_gpu), roundi(100.0 * render_scale() / maxf(native_scale(), 0.01))]
+			# (25 déc.) 2e ligne, pour savoir d'où vient une baisse au fil de la partie : moyenne de la carte graphique
+			# (si elle monte pour la même vue, le téléphone se bride), processeur, appels de dessin et triangles (si
+			# eux montent, quelque chose s'accumule dans le jeu), mémoire vidéo, minutes de jeu depuis le lancement.
+			var n := maxf(_fps_frames, 1)
+			fps_label.text += "\nmoy. GPU %d ms · CPU %d ms · %d appels · %d k tri. · %d Mo · %d min" % [
+				roundi(_fps_gpu_sum / n), roundi(_fps_cpu_sum / n),
+				RenderingServer.viewport_get_render_info(vrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME),
+				RenderingServer.viewport_get_render_info(vrid, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME) / 1000,
+				roundi(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0),
+				Time.get_ticks_msec() / 60000]
 			_fps_gpu = 0.0
+			_fps_gpu_sum = 0.0
+			_fps_cpu_sum = 0.0
 			fps_label.add_theme_color_override("font_color", GOOD if _fps_worst < 0.025 else (ACCENT if _fps_worst < 0.05 else WARN))
 			_fps_frames = 0
 			_fps_time = 0.0
@@ -1470,7 +1488,7 @@ func _outline(l: Label) -> void:
 ## ce qui donne une image 3D à la résolution de l'écran, sans agrandissement.
 ## Qualité : 0 = auto (pleine résolution jusqu'à environ 3,7 millions de pixels, un peu moins
 ## au-delà pour garder la fluidité), 1 = maximale (toujours pleine résolution), 2 = économie.
-var render_quality := 0 ## par défaut : Équilibrée (MSAA 2x, 90 %), choix du 24 déc. (marge pour la majorité des téléphones)
+var render_quality := 0 ## par défaut : Équilibrée (MSAA 2x, 80 %), choix du 24 déc. (marge pour la majorité des téléphones), 80 % le 25 déc. (téléphone chaud : 19 à 22 ms par image à 90 %)
 const QUALITY_NAMES := ["Équilibrée", "Haute", "Économie"]
 
 
@@ -1492,7 +1510,7 @@ func render_scale() -> float:
 	match render_quality:
 		0: q = minf(1.0, sqrt(2.6e6 / maxf(win.x * win.y, 1.0)))
 		2: q = minf(1.0, sqrt(1.4e6 / maxf(win.x * win.y, 1.0)))
-	# Équilibrée : 3D à 90 % ; Haute : pleine résolution (banc d'essai 2 : 60 images/s tenues) (quasi invisible sur un écran dense, donne de la marge pour
+	# Équilibrée : 3D à 80 % ; Haute : pleine résolution (banc d'essai 2 : 60 images/s tenues) (quasi invisible sur un écran dense, donne de la marge pour
 	# tenir 60 images/s régulières), puis l'ajustement automatique si des images arrivent en retard.
 	if render_quality == 0:
 		q *= BASE_Q
@@ -1501,7 +1519,7 @@ func render_scale() -> float:
 
 ## Résolution de la 3D ajustée en jeu (1 = normale) : baissée par pas de 5 % quand des images
 ## arrivent en retard, remontée quand tout est fluide. Jamais sous 75 %.
-const BASE_Q := 0.9
+const BASE_Q := 0.8
 ## (24 déc.) Plus de baisse de résolution en cours de partie : chaque changement réalloue les images de la 3D
 ## et coûtait un à-coup de 100 à 150 ms (vidéo du 24 déc. 15 h 31) ; depuis le sol précalculé, la marge suffit.
 const DYN_MIN := 1.0
