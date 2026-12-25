@@ -76,8 +76,9 @@ func step() -> void:
 	var wx := x + (0.0 if course == null else course.green_origin_x())
 	var wy := y + (0.0 if course == null else course.green_origin_y())
 	var g := green.gradient(x, y) if course == null else course.roll_gradient(wx, wy)
-	var gx := g[0]
-	var gy := g[1]
+	var lip_g := Cup.lip_gradient(x - green.hole_x, y - green.hole_y)
+	var gx := g[0] + lip_g.x
+	var gy := g[1] + lip_g.y
 	var sp := sqrt(vx * vx + vy * vy)
 	var f := green.decel(x, y) if course == null else course.decel(wx, wy) + course.roll_drag(wx, wy) * sp
 	var slope_acc := ROLL * G * sqrt(gx * gx + gy * gy)

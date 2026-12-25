@@ -47,6 +47,7 @@ func _initialize() -> void:
 	print("— Trou, poteau et pentes pour tous les coups")
 	test_pin_and_cup()
 	test_fairway_first_bounce()
+	test_edge_of_hole()
 	test_slopes_everywhere()
 	test_rolls_back_down()
 	print("— Ronde : sauvegarde, statistiques, records")
@@ -1279,6 +1280,35 @@ func test_pin_and_cup() -> void:
 	f.phase = FlightSim.Phase.AIR
 	f.run_to_end()
 	check(f.holed, "balle qui tombe droit dans le trou : dedans, sans rebond sur le gazon")
+
+
+## Le bord arrondi du trou : une balle qui le frôle est un peu déviée vers lui, d'autant plus qu'elle est lente,
+## sans rendre le trou vraiment plus large.
+func test_edge_of_hole() -> void:
+	var c := Course.flat()
+	for putt in [true, false]:
+		var who := "putt" if putt else "chip"
+		var slow := _turn_past_hole(c, putt, 0.066, 0.5)
+		var fast := _turn_past_hole(c, putt, 0.066, 1.6)
+		check(slow > 4.0 and slow < 25.0, "%s lent à 1,2 cm du bord : dévié de %.1f° vers le trou" % [who, slow])
+		check(fast > 0.1 and fast < 3.0, "%s rapide à 1,2 cm du bord : à peine dévié (%.1f°)" % [who, fast])
+		check(absf(_turn_past_hole(c, putt, 0.10, 0.5)) < 0.01, "%s à 4,6 cm du bord : tout droit" % who)
+
+
+## Angle (degrés, positif = vers le trou) dont tourne une balle qui passe à `off` du centre du trou, à la vitesse v.
+func _turn_past_hole(c: Course, putt: bool, off: float, v: float) -> float:
+	if putt:
+		var p := PuttSim.new(c.green, c.green.hole_x + off, c.green.hole_y - 0.09)
+		p.course = c
+		p.vy = v
+		p.rolling = true
+		while p.rolling and p.y < c.green.hole_y + 0.09:
+			p.step()
+		return rad_to_deg(atan2(-p.vx, p.vy))
+	var f := _rolling(c, c.hole_x + off, c.hole_y - 0.09, PI / 2.0, v)
+	while f.phase == FlightSim.Phase.ROLL and f.y < c.hole_y + 0.09:
+		f.step()
+	return rad_to_deg(atan2(-f.vx, f.vy))
 
 
 ## Allée : la balle garde son élan au premier rebond (vidéo du 24 déc. : elle flottait à 2 m de haut en avançant à peine).

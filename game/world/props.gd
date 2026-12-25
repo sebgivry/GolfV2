@@ -73,15 +73,17 @@ static func make_cup() -> MeshInstance3D:
 static func make_cup_3d() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	cm.top_radius = PuttSim.HOLE_R
-	cm.bottom_radius = PuttSim.HOLE_R
+	# 1 mm de plus que la découpe du gazon : pas de jour entre les deux
+	cm.top_radius = PuttSim.HOLE_R + 0.001
+	cm.bottom_radius = PuttSim.HOLE_R + 0.001
 	cm.height = PuttSim.CUP_DEPTH
 	cm.cap_top = false
-	cm.radial_segments = 32
+	cm.radial_segments = 48
 	mi.mesh = cm
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://game/world/cup.gdshader")
 	m.set_shader_parameter("depth", PuttSim.CUP_DEPTH)
+	m.set_shader_parameter("radius", PuttSim.HOLE_R)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -97,9 +99,11 @@ static func make_pin() -> Node3D:
 			stripes.set_pixel(i, j, Color("#f7f4ea") if (j / 9) % 2 == 1 else Color("#f0c419"))
 	var stick := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	# En bas, le vrai diamètre (19 mm, celui de la physique) : le poteau ne remplit pas le trou.
+	# Il descend jusqu'au fond de la coupe.
 	cm.top_radius = 0.011
-	cm.bottom_radius = 0.012
-	cm.height = 2.2
+	cm.bottom_radius = Cup.PIN_R
+	cm.height = 2.2 + Cup.DEPTH
 	cm.radial_segments = 12
 	stick.mesh = cm
 	var stm := StandardMaterial3D.new()
@@ -109,7 +113,7 @@ static func make_pin() -> Node3D:
 	stm.emission_enabled = true
 	stm.emission = Color(0.25, 0.25, 0.22)
 	stick.material_override = stm
-	stick.position.y = 1.1
+	stick.position.y = 1.1 - Cup.DEPTH * 0.5
 	pin.add_child(stick)
 	var top := MeshInstance3D.new()
 	var sm := SphereMesh.new()

@@ -17,6 +17,11 @@ const PIN_H := 2.2 ## hauteur du poteau
 const PIN_E := 0.3 ## rebond sur le poteau : il plie et bouge dans le trou, il absorbe donc beaucoup
 const PIN_KEEP := 0.8 ## part de la vitesse le long du poteau gardée après le choc
 
+## Le bord du trou est un peu usé et arrondi : le gazon plonge doucement vers la coupe sur les derniers
+## centimètres. Une balle qui frôle le trou est donc un peu tirée vers lui.
+const LIP_W := 0.035 ## largeur de ce bord arrondi, à partir du trou (m)
+const LIP_SLOPE := 0.11 ## pente au ras du trou (elle diminue jusqu'à 0 au bout de LIP_W)
+
 enum State { IN, OUT, HOLED }
 
 var x := 0.0
@@ -40,6 +45,16 @@ func enter(p_x: float, p_y: float, p_vx: float, p_vy: float, p_zc := BALL_R, p_v
 	vz = p_vz
 	swept = 0.0
 	_last_ang = atan2(y, x)
+
+
+## Pente ajoutée par le bord arrondi, à (dx, dy) du centre du trou (même convention que Course.gradient :
+## elle monte quand on s'éloigne du trou). Nulle au-dessus du trou et au-delà du bord.
+static func lip_gradient(dx: float, dy: float) -> Vector2:
+	var d2 := dx * dx + dy * dy
+	if d2 >= (HOLE_R + LIP_W) * (HOLE_R + LIP_W) or d2 < HOLE_R * HOLE_R:
+		return Vector2.ZERO
+	var d := sqrt(d2)
+	return Vector2(dx, dy) * (LIP_SLOPE * (1.0 - (d - HOLE_R) / LIP_W) / d)
 
 
 ## La balle a-t-elle fait plus de 100° autour du trou ?
