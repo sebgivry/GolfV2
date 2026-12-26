@@ -176,6 +176,12 @@ void fragment() {
 		EMISSION = loin;
 		sun_part = vec3(0.0);
 	} else {
+	// Distance au bord du green (rectangle du green seulement)
+	vec2 guv = (p - green_origin) / green_size;
+	float gd = 99.0;
+	if (guv.x > 0.0 && guv.y > 0.0 && guv.x < 1.0 && guv.y < 1.0) {
+		gd = (bspline(green_tex, guv, vec2(textureSize(green_tex, 0))).r * 255.0 - 128.0) / green_scale;
+	}
 	vec2 muv = (p - map_origin) / map_size;
 	// Hors de la carte : « loin de tout » (16 m), mais en fondu sur 3 m depuis son bord (un saut
 	// brusque laissait une fine ligne claire le long du bord de la carte)
@@ -187,12 +193,15 @@ void fragment() {
 		// mipmaps : quatre lectures de la grande carte par pixel saturaient la carte graphique du téléphone.
 		vec2 cuv = clamp(muv, vec2(0.0), vec2(1.0));
 		float lp = banc == 2 ? 1.0 : smoothstep(45.0, 60.0, dist);
+		// Bien dans le green (plus de 2 m du bord), la carte des zones ne change rien : une seule lecture.
+		// Vidéo du 26 déc. : en vue de putting, le green plein écran coûtait 17 à 19 ms par image.
+		lp = gd < -2.0 ? 1.0 : lp;
 		vec4 raw = vec4(0.0);
 		if (lp < 1.0) {
 			raw = bspline(map_tex, cuv, msz);
 		}
 		if (lp > 0.0) {
-			raw = mix(raw, texture(map_loin, cuv), lp);
+			raw = mix(raw, textureGrad(map_loin, cuv, luv_dx, luv_dy), lp);
 		}
 		sd = mix((raw * 255.0 - 128.0) / map_scale, vec4(16.0), smoothstep(0.0, 3.0, out_m));
 	}
@@ -200,12 +209,6 @@ void fragment() {
 	float sand = sd.g;
 	float water = sd.b;
 	float other = sd.a;
-	// Distance au bord du green (rectangle du green seulement)
-	vec2 guv = (p - green_origin) / green_size;
-	float gd = 99.0;
-	if (guv.x > 0.0 && guv.y > 0.0 && guv.x < 1.0 && guv.y < 1.0) {
-		gd = (bspline(green_tex, guv, vec2(textureSize(green_tex, 0))).r * 255.0 - 128.0) / green_scale;
-	}
 	// Grain photo : gazon, brins et touffes du rough, sable (rapport à la teinte de la palette, 0 = neutre).
 	// Au loin, les mipmaps ramènent le grain à 0 : seules les grandes taches restent.
 	// (Les lectures dont l'effet est nul à cette distance sont sautées : banc 5 du 24 déc., le sol est ce qui
