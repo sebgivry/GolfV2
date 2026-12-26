@@ -30,6 +30,8 @@ var _quality := 0 ## netteté de la 3D (réglage lu avant que l'interface existe
 var grass_3d := true ## herbe 3D dans le rough (réglage, purement visuel)
 var show_fps := false ## compteur FPS (réglage)
 var _coach := true ## aide pas à pas (réglage lu avant que l'interface existe)
+var landscape: Landscape ## jeu à l'horizontale (game/landscape.gd)
+var _horizontal := false ## réglage « Sens du téléphone »
 var view3d := true
 var sound: Sound
 var day_seed := 1 ## numéro du premier trou du jour
@@ -165,6 +167,11 @@ func _ready() -> void:
 		_summary_to_card = true
 		ui.close_sheets())
 	_make_menu()
+	landscape = Landscape.new()
+	add_child(landscape)
+	landscape.setup(ui, menu)
+	landscape.changed.connect(func(_on: bool): _force_render = 6) # la 3D figée (menu, jauge) prend la nouvelle taille
+	landscape.choose(_horizontal)
 	open_home()
 	sound.set_music(sound.music_on)
 
@@ -1537,6 +1544,13 @@ func _make_menu() -> void:
 		var b := Bench.new()
 		b.main = self
 		add_child(b))
+	menu.set_sens_label(_horizontal)
+	menu.sens_chosen.connect(func(horizontal: bool):
+		sound.play("click")
+		_horizontal = horizontal
+		menu.set_sens_label(horizontal)
+		_save_settings()
+		landscape.choose(horizontal))
 	menu.set_quality_label(ui.render_quality)
 	menu.quality_chosen.connect(func(q: int):
 		sound.play("click")
@@ -1700,6 +1714,7 @@ func _load_settings() -> void:
 		grass_3d = cfg.get_value("affichage", "herbe_3d", true)
 		TreeModels.set_legers(cfg.get_value("affichage", "arbres_legers", false))
 		show_fps = cfg.get_value("affichage", "fps", false)
+		_horizontal = cfg.get_value("affichage", "horizontal", false)
 		_coach = cfg.get_value("jeu", "aide_pas_a_pas", true)
 		vibrate_on = cfg.get_value("jeu", "vibrations", true)
 		_quality = clampi(cfg.get_value("affichage", "nettete", 0), 0, GameUI.QUALITY_NAMES.size() - 1)
@@ -1714,6 +1729,7 @@ func _save_settings() -> void:
 	cfg.set_value("affichage", "herbe_3d", grass_3d)
 	cfg.set_value("affichage", "arbres_legers", TreeModels.legers)
 	cfg.set_value("affichage", "fps", show_fps)
+	cfg.set_value("affichage", "horizontal", _horizontal)
 	cfg.set_value("jeu", "aide_pas_a_pas", ui.coach_enabled)
 	cfg.set_value("jeu", "vibrations", vibrate_on)
 	cfg.set_value("affichage", "nettete", ui.render_quality)

@@ -12,6 +12,7 @@ extends Control
 ## Le style commun (polices, boutons en relief, icônes) est dans menu_style.gd.
 ## Ce fichier n'affiche que les menus : main.gd branche les boutons sur le jeu.
 
+signal sens_chosen(horizontal: bool)
 signal course_chosen(index: int, format: String)
 signal level_chosen(index: int)
 signal quality_chosen(index: int)
@@ -68,6 +69,10 @@ var _format_buttons: Array[Button] = []
 var _back_image: TextureRect
 var _back_tw: Tween
 var _hole_info := {} ## le trou en cours (set_hole), pour la carte de l'accueil
+var round_info: Control ## carte « drapeaux et départs » de la nouvelle ronde (landscape.gd)
+var _top_margin: MarginContainer
+var _body_margin: MarginContainer
+var _sens_buttons: Array[Button] = []
 var _ask: Control ## question oui / non par-dessus le menu
 
 
@@ -110,12 +115,14 @@ func _ready() -> void:
 	add_child(root)
 	var top := MarginContainer.new()
 	top.name = "Haut"
+	_top_margin = top
 	for side in ["left", "right"]:
 		top.add_theme_constant_override("margin_" + side, 40)
 	top.add_theme_constant_override("margin_top", 40)
 	root.add_child(top)
 	_build_topbar(top)
 	var body := MarginContainer.new()
+	_body_margin = body
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	for side in ["left", "right"]:
 		body.add_theme_constant_override("margin_" + side, 40)
@@ -395,6 +402,7 @@ func _build_round(holder: Control) -> void:
 	_level_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_level_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var info := MenuStyle.card(col, 26)
+	round_info = info.get_parent()
 	_info_row(info, "drapeau", "Drapeaux", "Nouvelles positions à chaque ronde")
 	_info_row(info, "golfeur", "Départs", "Blancs")
 	var go := MenuStyle.big_button(col, "COMMENCER", "", MenuStyle.GREEN, MenuStyle.GREEN_EDGE)
@@ -665,6 +673,11 @@ func _refresh_records() -> void:
 func _build_options(holder: Control) -> void:
 	var list := _scroll_page(holder, "reglages", "RÉGLAGES")
 	var jeu := _section(list, "JEU")
+	var sq := VBoxContainer.new()
+	sq.add_theme_constant_override("separation", 12)
+	jeu.add_child(sq)
+	MenuStyle.label(sq, "Sens du téléphone", 32, MenuStyle.INK, "demi")
+	_sens_buttons = segmented(sq, ["Vertical", "Horizontal (essai)"], func(i: int): sens_chosen.emit(i == 1))
 	b_coach = _toggle(jeu, "Aide pas à pas", "Une pastille dit quoi faire à chaque étape du coup.")
 	b_vibe = _toggle(jeu, "Vibrations", "À l'impact, dans la coupe et dans l'eau.")
 	var son := _section(list, "SON")
@@ -750,6 +763,10 @@ func set_vibe_label(on: bool) -> void:
 
 func set_fps_label(on: bool) -> void:
 	_set_toggle(b_fps, on)
+
+
+func set_sens_label(horizontal: bool) -> void:
+	set_segment(_sens_buttons, 1 if horizontal else 0)
 
 
 func set_quality_label(q: int) -> void:
@@ -884,8 +901,33 @@ func show_page(page: String) -> void:
 	if page == "carriere" or page == "accueil":
 		_refresh_records()
 	_style_tabs()
+	refresh_page()
 	_pages[page].modulate.a = 0.0
 	create_tween().tween_property(_pages[page], "modulate:a", 1.0, 0.15)
+
+
+func page(name: String) -> VBoxContainer:
+	return _pages[name]
+
+
+func tab_buttons() -> Dictionary:
+	return _tab_buttons
+
+
+## Marges selon le sens du téléphone : à l'horizontale, les pages restent au centre, sans lignes trop longues.
+func refresh_page() -> void:
+	var side := 40
+	var top := 40
+	if Landscape.on:
+		var wide: float = 1500.0 if _page in ["carriere", "ronde", "reglages", "aide"] else 1960.0
+		side = maxi(40, int((get_viewport().get_visible_rect().size.x - wide) * 0.5))
+		top = 20
+	for m: MarginContainer in [_top_margin, _body_margin]:
+		m.add_theme_constant_override("margin_left", side)
+		m.add_theme_constant_override("margin_right", side)
+	_top_margin.add_theme_constant_override("margin_top", top)
+	_body_margin.add_theme_constant_override("margin_top", 12 if Landscape.on else 24)
+	_body_margin.add_theme_constant_override("margin_bottom", 16 if Landscape.on else 32)
 
 
 ## Bouton Retour (ou retour du téléphone). Faux si on est déjà au premier niveau (accueil ou pause).

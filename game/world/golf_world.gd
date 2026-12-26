@@ -114,7 +114,7 @@ var _swing_from_set := false
 
 ## Vrai quand la vue d'élan est posée (ou absente) : main.gd peut alors figer la 3D pendant la jauge.
 func swing_settled() -> bool:
-	return _swing_k == (1.0 if swing_view else 0.0)
+	return _swing_k == (1.0 if swing_view else 0.0) and (not Landscape.on or _rest_k == 1.0)
 var _pin_out := 0.0 ## 0 : drapeau dans le trou ; 1 : retiré (au putting, comme les vrais golfeurs)
 var _hole_p := Vector3.ZERO
 
@@ -782,6 +782,8 @@ func _process(delta: float) -> void:
 	_update_putt_trail(g.trail, play.putt != null and moving, Vector2(g.ball_x, g.ball_y), _putt_fade)
 	_aim_dir_set = false
 	_update_camera(g, delta, putting)
+	if Landscape.on:
+		_landscape_lens(g, delta)
 	if not _aim_dir_set:
 		_aim_dir = Vector3(cos(g.aim), 0, sin(g.aim))
 		_aim_dir_vel = Vector3.ZERO
@@ -1054,6 +1056,32 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 	camera.look_at(_look)
 
 
+## Écran à l'horizontale : l'angle de vue est en hauteur, et l'image est deux fois moins haute. Sans correction, le
+## golfeur serait minuscule et la vue très large (trois fois plus d'arbres) : on resserre l'angle. À l'adresse et pendant
+## l'élan, on relève aussi le regard pour poser la balle à la même place, au-dessus de la jauge.
+const LAND_ZOOM := 0.68 ## 52 degrés en hauteur deviennent 37
+const LAND_BALL := 0.40 ## place de la balle sous le centre (1 = bas de l'écran)
+var _rest_k := 0.0 ## 1 = balle au repos (regard relevé), 0 = caméra de vol, du roulement ou du survol
+
+
+func _landscape_lens(g: Node, delta: float) -> void:
+	if camera.projection != Camera3D.PROJECTION_PERSPECTIVE:
+		_rest_k = 1.0
+		return
+	var half := tan(deg_to_rad(camera.fov) * 0.5) * LAND_ZOOM
+	camera.fov = rad_to_deg(atan(half)) * 2.0
+	var rest: bool = flyover_t < 0.0 and rig.state == CameraRig.Shot.NONE and not g.is_rolling() and not g.holed and not _cup_cam
+	_rest_k = move_toward(_rest_k, 1.0 if rest else 0.0, delta / 0.6)
+	if _rest_k <= 0.0:
+		return
+	var to_ball := ball.position - camera.position
+	var dep := atan2(-to_ball.y, Vector2(to_ball.x, to_ball.z).length())
+	var fwd := -camera.basis.z
+	var pitch := asin(clampf(-fwd.y, -1.0, 1.0))
+	var e := _rest_k * _rest_k * (3.0 - 2.0 * _rest_k)
+	camera.rotate_object_local(Vector3.RIGHT, (pitch - (dep - atan(LAND_BALL * half))) * e)
+
+
 ## Direction du regard (à plat) : celle de la visée ; à mi-chemin entre la balle et la visée si la caméra a dû se décaler.
 func _view_dir(pos: Vector3, ballp: Vector3, d: Vector3) -> Vector3:
 	var to_ball := Vector3(ballp.x - pos.x, 0.0, ballp.z - pos.z).normalized()
@@ -1240,6 +1268,9 @@ func _top_camera(g: Node, putting: bool) -> void:
 		var y1 := maxf(green.h, py + 1.0)
 		camera.size = maxf(y1 - y0, (x1 - x0) / aspect)
 		var c := gp3((x0 + x1) / 2.0, (y0 + y1) / 2.0)
+		if Landscape.on: # la jauge cache le bas de l'image
+			camera.size *= 1.34
+			c.z += camera.size * 0.115
 		camera.look_at_from_position(c + Vector3(0, 200, 0), c, Vector3(0, 0, -1))
 	else:
 		var h := play.hole_world()
@@ -1251,7 +1282,12 @@ func _top_camera(g: Node, putting: bool) -> void:
 		camera.size = maxf(span * 1.3 + 22.0, 28.0)
 		var mid := (from + h) * 0.5
 		var c := Vector3(mid.x, course.height(mid.x, mid.y), mid.y)
-		camera.look_at_from_position(c + Vector3(0, 200, 0), c, Vector3(dir.x, 0, dir.y))
+		var up := Vector3(dir.x, 0, dir.y)
+		if Landscape.on: # le trou de gauche à droite, entre les deux colonnes de commandes
+			up = Vector3(dir.y, 0, -dir.x)
+			camera.size = maxf((span * 1.15 + 14.0) / (aspect * 0.6), 28.0)
+			c += up * -camera.size * 0.1
+		camera.look_at_from_position(c + Vector3(0, 200, 0), c, up)
 	_has_cam = false
 
 

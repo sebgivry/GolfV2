@@ -56,7 +56,8 @@ var aim_label: Label
 
 # --- Bas : réglage du coup
 var controls: Control
-var _shade_bottom: Control
+var shade_top: Control
+var shade_bottom: Control
 var lie_badge: PanelContainer
 var lie_dot: Label
 var lie_name: Label
@@ -158,15 +159,15 @@ func _ready() -> void:
 	resized.connect(apply_render_scale)
 	apply_render_scale.call_deferred()
 
-	var shade_top := _gradient_strip(true)
+	shade_top = _gradient_strip(true)
 	add_child(shade_top)
-	_shade_bottom = _gradient_strip(false)
-	add_child(_shade_bottom)
+	shade_bottom = _gradient_strip(false)
+	add_child(shade_bottom)
 
 	var safe := MarginContainer.new()
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var inset := _safe_insets()
+	var inset := safe_insets()
 	safe.add_theme_constant_override("margin_top", int(inset.x) + 16)
 	safe.add_theme_constant_override("margin_bottom", int(inset.y) + 16)
 	safe.add_theme_constant_override("margin_left", 18)
@@ -957,7 +958,7 @@ func _sheet_close(parent: Control, text: String) -> void:
 	b.add_theme_font_size_override("font_size", 34)
 	b.pressed.connect(close_sheets)
 	var pad := Control.new()
-	pad.custom_minimum_size = Vector2(0, _safe_insets().y)
+	pad.custom_minimum_size = Vector2(0, safe_insets().y)
 	parent.add_child(pad)
 
 
@@ -1421,6 +1422,7 @@ func show_loading(title: String, sub: String, hole := {}) -> void:
 		track.add_child(_loading_bar)
 		_loading_sub = MenuStyle.label(v, "", 28, DIM, "demi")
 		_loading_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Landscape.fit_loading(_loading.get_child(0), _loading_img)
 	var n := int(hole.get("n", 0))
 	var tex := MenuStyle.hole_plan(n) if n > 0 else null
 	(_loading_img.get_node("Image") as TextureRect).texture = tex
@@ -1502,6 +1504,15 @@ func _result_tile(caption: String, value: String, color: Color) -> void:
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 
+## Les panneaux, par nom (disposition horizontale : landscape.gd).
+func sheets() -> Dictionary:
+	return _sheets
+
+
+func controls_shown() -> bool:
+	return _controls_shown
+
+
 ## Range les commandes du bas (en fondu) pendant le vol et le bilan, et les ramène ensuite.
 func show_controls(on: bool) -> void:
 	if on == _controls_shown:
@@ -1513,11 +1524,11 @@ func show_controls(on: bool) -> void:
 	if on:
 		controls.visible = true
 		_controls_tw.tween_property(controls, "modulate:a", 1.0, 0.25)
-		_controls_tw.tween_property(_shade_bottom, "modulate:a", 1.0, 0.25)
+		_controls_tw.tween_property(shade_bottom, "modulate:a", 1.0, 0.25)
 	else:
 		close_sheets()
 		_controls_tw.tween_property(controls, "modulate:a", 0.0, 0.3)
-		_controls_tw.tween_property(_shade_bottom, "modulate:a", 0.35, 0.3)
+		_controls_tw.tween_property(shade_bottom, "modulate:a", 0.35, 0.3)
 		_controls_tw.chain().tween_callback(func(): controls.visible = false)
 
 
@@ -1640,7 +1651,7 @@ func hide_banner() -> void:
 		banner.visible = false
 
 
-func _safe_insets() -> Vector2:
+func safe_insets() -> Vector2:
 	# Zone sûre de l'écran (encoche, barre de gestes), convertie en unités de l'interface
 	var win := DisplayServer.window_get_size()
 	var safe_px := DisplayServer.get_display_safe_area()
