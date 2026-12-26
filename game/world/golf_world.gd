@@ -76,6 +76,7 @@ var aim_water := 0 ## LandingPreview.Water
 var pin_shown := false
 var pin_point := Vector3.ZERO ## pied du drapeau
 var pin_text := ""
+var hints := GreenHints.new() ## repères de lecture du green (niveaux, perles)
 var _degage := 0.0 ## force du feuillage replié devant la balle (degage.gdshaderinc)
 var trail_mesh := ImmediateMesh.new()
 var _putt_fade := 1.0 ## opacité de la trace du putt
@@ -135,6 +136,7 @@ func _ready() -> void:
 	_make_props()
 	add_child(golfer)
 	golfer.visible = false
+	add_child(hints)
 	add_child(grass)
 	camera.fov = 52.0
 	camera.near = 0.03
@@ -665,6 +667,8 @@ func _process(delta: float) -> void:
 	if putting:
 		gm = 1 if (style == "colors" or not g.view3d) else 2
 	_terrain_mat.set_shader_parameter("green_mode", gm)
+	if green != null:
+		hints.refresh(putting and g.view3d and not moving and not holed and g._drop < 0.0, style, green, g.ball_x, g.ball_y, gp3)
 	# ---- la balle
 	var dist_cam := camera.global_position.distance_to(ball.position)
 	var bs := 1.0
@@ -959,7 +963,7 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var vk := 1.0 if _vif else 0.0
 		# 7,2 m de recul (5,5 avant le 26 déc.) : la balle et les pieds étaient cachés par les commandes du bas
 		# Chip long (20 m) : plus loin et plus bas que pour un chip court, sinon le drapeau passait derrière le bandeau du haut
-		var far := smoothstep(8.0, 22.0, to_hole)
+		var far := smoothstep(5.0, 14.0, to_hole)
 		var chip_up := lerpf(CHIP_UP, 2.7, far)
 		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 7.2, vk), gk), 3.6 + gk * 1.8 + far, near)
 		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 2.5, vk), gk), chip_up, near)
@@ -969,7 +973,7 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		var hole_y := course.height(course.hole_x, course.hole_y)
 		# Drapeau plus bas que la balle (coup en descente) : on ne plonge pas le regard, sinon le golfeur
 		# remonte dans l'image et cache le drapeau
-		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 5.0, vk), lerpf(ballp.y, maxf(hole_y, ballp.y - 0.5), 0.7) - 1.2, near)
+		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 6.6, vk), lerpf(ballp.y, maxf(hole_y, ballp.y - 0.5), 0.7) - 1.2, near)
 		# Un tronc a décalé la caméra : le regard passe entre la balle et la cible, pour garder les deux à l'image
 		var vd := _view_dir(pos, ballp, d)
 		look = pos + vd * (addr_back + ahead)
@@ -1060,12 +1064,12 @@ func _view_dir(pos: Vector3, ballp: Vector3, d: Vector3) -> Vector3:
 	return (to_ball + d).normalized() if to_ball != Vector3.ZERO else d
 
 
-## Chip : angle du regard sous l'horizon. La balle est 4 degrés sous le centre, jusqu'à 8 quand il faut remonter le
+## Chip : angle du regard sous l'horizon. La balle est au centre de l’écran, ou jusqu’à 2,5 degrés dessous quand il faut remonter le
 ## regard pour garder le trou sous le bandeau du haut.
 func _chip_pitch(pos: Vector3, ballp: Vector3, hole: Vector3) -> float:
 	var b := atan2(pos.y - ballp.y, Vector2(ballp.x - pos.x, ballp.z - pos.z).length())
 	var h := atan2(pos.y - hole.y, Vector2(hole.x - pos.x, hole.z - pos.z).length())
-	return b - clampf(b - h - deg_to_rad(13.0), deg_to_rad(4.0), deg_to_rad(8.0))
+	return b - clampf(b - h - deg_to_rad(15.0), deg_to_rad(0.0), deg_to_rad(2.5))
 
 
 ## Putting : accroupi derrière la balle ; pendant le roulement, la caméra suit la balle d'un peu
@@ -1080,8 +1084,9 @@ func _putt_camera(g: Node, delta: float) -> void:
 	var dx := cos(a)
 	var dy := sin(a)
 	# À l'adresse : accroupi derrière la balle, l'œil bas dans l'axe balle-visée, le regard vers le
-	# trou : le green penche sous les yeux comme quand on lit un putt (la balle reste en bas de l'image)
-	var cam_target := gp3(fx - dx * PUTT_EYE_BACK, fy - dy * PUTT_EYE_BACK, PUTT_EYE_UP)
+	# trou : le green penche sous les yeux comme quand on lit un putt (la balle reste en bas de l'image).
+	# Avec les niveaux, l'œil est à 50 cm : plus bas, les barres se superposaient toutes à l'horizon
+	var cam_target := gp3(fx - dx * PUTT_EYE_BACK, fy - dy * PUTT_EYE_BACK, 0.5 if style == "niveaux" else PUTT_EYE_UP)
 	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.5, 12.0)
 	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead, fy + dy * ahead, 0.02)
 	if not rolling and not holed:

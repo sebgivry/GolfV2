@@ -2,9 +2,12 @@ extends Node
 ## Le chef d'orchestre : choix du mode, boutons, jauge, caméras.
 ## Les règles et la physique sont dans core/ (HolePlay) : ce fichier ne décide jamais où va la balle.
 
+## Lecture du green, au choix du joueur (bouton « Lecture » au putting) : à comparer, demande du 26 déc.
+const READS := ["niveaux", "perles", "caddie", "shade", "colors"]
 const SETTINGS_PATH := "user://reglages.cfg"
 const SLOWMO_RADIUS := 0.35 ## ralenti quand la balle roule à moins de 35 cm du trou
 const SLOWMO := 0.55
+const SHORT_M := 40.0 ## en deçà, un chip, un pitch ou un lob a une jauge à trois portées
 const HIGH_VIEW_M := 45.0 ## la vue haute est offerte au putting, et pour les approches plus courtes que ça (m)
 const ON_GREEN_DELAY := 1.4 ## secondes avant de passer à la vue de putting quand la balle arrive sur le green
 
@@ -25,7 +28,7 @@ var style_full := Shot.Style.FULL
 var spin_ctl := 0
 var side_ctl := 0
 var mode_ft := 50
-var style := "shade"
+var style := "niveaux"
 var _quality := 0 ## netteté de la 3D (réglage lu avant que l'interface existe)
 var grass_3d := true ## herbe 3D dans le rough (réglage, purement visuel)
 var show_fps := false ## compteur FPS (réglage)
@@ -51,6 +54,7 @@ var _dragging := false
 var _drag_x := 0.0
 var _green_timer := -1.0
 var _carry_cache := {}
+var reach := 100 ## portée de la jauge pour un coup court (Shot.REACHES)
 var chip := false ## sur le collet : on chippe (coup complet) au lieu de putter
 var _line := PackedInt32Array() ## ligne à tracer pour le coup complet en cours
 var _pending_taps := PackedInt32Array() ## les 3 touches faites, en attente du tracé
@@ -134,6 +138,10 @@ func _ready() -> void:
 		return ui.sheet_open()
 	ui.view_container.gui_input.connect(_on_view_input)
 	ui.continue_btn.pressed.connect(_continue)
+	for r: int in ui.reach_buttons:
+		ui.reach_buttons[r].pressed.connect(func():
+			sound.play("click")
+			_set_reach(r))
 	ui.b_chip.toggled.connect(func(on: bool):
 		if ui.meter.phase != PowerMeter.Phase.IDLE or is_rolling():
 			ui.b_chip.set_pressed_no_signal(chip)
@@ -452,17 +460,21 @@ func _update_controls() -> void:
 	var tmpl := _template_shot() if full else Shot.make(0.0, mode_ft, 1, 0)
 	ui.meter.down_us = tmpl.down_time_us()
 	ui.meter.over_us = tmpl.over_us()
-	ui.meter.snap = Shot.FULL_SNAP if full else 1.0
+	if not full or not _short_shot():
+		reach = 100
+	ui.set_reach_row(full and _short_shot(), reach, func(r: int) -> String: return "0–%s" % Fmt.yards(_preview_carry() * r / 100.0))
+	ui.meter.snap = Shot.FULL_SNAP if full and reach == 100 else 1.0
 	ui.b_style.visible = putting_view() and view3d # vue du dessus : toujours en couleurs
 	ui.legend.visible = putting_view()
 	ui.b_high.visible = view3d and (putting_view() or play.distance_to_hole() < HIGH_VIEW_M)
 	if full:
 		ui.meter.text_for_level = func(lv: float) -> String:
-			if lv >= Shot.FULL_SNAP:
+			if lv >= Shot.FULL_SNAP and reach == 100:
 				lv = 1.0
+			lv *= reach / 100.0
 			var vol := "vol " if style_full == Shot.Style.CHIP or style_full == Shot.Style.BUMP else ""
 			return "%d %% · %s%s" % [roundi(maxf(lv, 0.0) * 100.0), vol, Fmt.yards(_preview_carry() * maxf(lv, 0.0))]
-		ui.meter.tick_text = func(q: float) -> String: return Fmt.yards(_preview_carry() * q)
+		ui.meter.tick_text = func(q: float) -> String: return Fmt.yards(_preview_carry() * q * reach / 100.0)
 		var cl: Dictionary = Clubs.LIST[club]
 		ui.set_club(cl.short, cl.name, "%s de vol" % Fmt.yards(_preview_carry()))
 	else:
@@ -476,7 +488,7 @@ func _update_controls() -> void:
 
 func _on_power_set(lv: float) -> void:
 	if full_shot():
-		ui.pow_label.text = "Force : %d %%" % (100 if lv >= Shot.FULL_SNAP else roundi(lv * 100.0))
+		ui.pow_label.text = "Force : %d %%" % (100 if lv >= Shot.FULL_SNAP and reach == 100 else roundi(lv * reach))
 	else:
 		ui.pow_label.text = "Force : %s sur plat" % Fmt.feet(mode_ft * Shot.FT * lv)
 
@@ -503,6 +515,8 @@ func _launch(up_us: int, down_us: int, line: PackedInt32Array, trace: PackedInt3
 	# Filet de sécurité : des touchers aux limites de la jauge ne doivent jamais faire refuser le coup
 	shot.up_us = clampi(shot.up_us, 1, Shot.UP_US - 1)
 	shot.down_us = clampi(shot.down_us, 0, shot.down_time_us() + shot.over_us())
+	if full:
+		shot.reach = reach
 	if full and not line.is_empty():
 		shot.line = line
 		shot.trace = trace
@@ -1171,6 +1185,8 @@ func _auto_style() -> void:
 
 func _auto_club() -> void:
 	_set_club(_recommended_club())
+	_auto_reach()
+	_update_controls()
 
 
 ## Le plus court bâton qui porte au moins jusqu'au drapeau (bois 1 au maximum), avec les distances du niveau
@@ -1185,6 +1201,37 @@ func _recommended_club() -> int:
 		if FlightSim.full_carry(c, difficulty) >= d * 0.95:
 			best = c
 	return best
+
+
+## Coup court autour du green : la jauge a trois portées, comme au putting.
+func _short_shot() -> bool:
+	return Shot.short_style(style_full) and play != null and play.distance_to_hole() < SHORT_M
+
+
+## Portée proposée : la plus courte qui garde de la marge. Un chip vole environ la moitié du chemin et roule le reste ;
+## on ne dit pas la force, seulement l'échelle de la jauge.
+func _auto_reach() -> void:
+	reach = 100
+	if not _short_shot():
+		return
+	var full := _preview_carry()
+	for r: int in Shot.REACHES:
+		if full * r / 100.0 >= play.distance_to_hole() * (0.6 if style_full in [Shot.Style.CHIP, Shot.Style.BUMP] else 0.95):
+			reach = r
+
+
+func _set_reach(r: int) -> void:
+	if ui.meter.phase != PowerMeter.Phase.IDLE or is_rolling():
+		return
+	reach = r
+	_update_controls()
+	_update_hud()
+
+
+## Phrase du caddie au putting (lecture « caddie »).
+func _refresh_caddie() -> void:
+	var on: bool = style == "caddie" and view3d and play != null and putting_view() and not play.holed
+	ui.set_caddie(GreenCaddie.hint(play.green, ball_x, ball_y) if on and not is_rolling() else "")
 
 
 ## Le plus long bâton permis ici (le bois 1 seulement au départ).
@@ -1391,6 +1438,7 @@ func _set_style_full(i: int) -> void:
 		_update_controls()
 		return
 	style_full = i as Shot.Style
+	_auto_reach()
 	_update_controls()
 
 
@@ -1474,6 +1522,7 @@ func _update_hud() -> void:
 			ui.set_wind(play.course.wind_x, play.course.wind_y, aim)
 	_refresh_minimap()
 	_refresh_lie()
+	_refresh_caddie()
 	if play.holed:
 		ui.aim_label.text = ""
 		return
@@ -1671,7 +1720,7 @@ func _toggle_mode() -> void:
 
 
 func _toggle_style() -> void:
-	style = "colors" if style == "shade" else "shade"
+	style = READS[(READS.find(style) + 1) % READS.size()]
 	_apply_style()
 	_save_settings()
 
@@ -1681,6 +1730,7 @@ func _apply_style() -> void:
 	var st := style if view3d else "colors"
 	green_view.set_style(st)
 	ui.set_legend(st)
+	_refresh_caddie()
 
 
 func _set_view(v3: bool) -> void:
@@ -1694,7 +1744,9 @@ func _set_view(v3: bool) -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
-		style = cfg.get_value("affichage", "style", "shade")
+		style = cfg.get_value("affichage", "lecture", "niveaux") # nouvelle clé le 26 déc. : tout le monde voit les nouveaux repères
+		if not style in READS:
+			style = "niveaux"
 		sound.music_on = cfg.get_value("son", "musique", true)
 		sound.sfx_on = cfg.get_value("son", "bruitages", true)
 		grass_3d = cfg.get_value("affichage", "herbe_3d", true)
@@ -1708,7 +1760,7 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("affichage", "style", style)
+	cfg.set_value("affichage", "lecture", style)
 	cfg.set_value("son", "musique", sound.music_on)
 	cfg.set_value("son", "bruitages", sound.sfx_on)
 	cfg.set_value("affichage", "herbe_3d", grass_3d)
