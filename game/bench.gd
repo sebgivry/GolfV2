@@ -8,21 +8,18 @@ extends Node
 const WARM := 0.8
 const MEASURE := 2.0
 const LATE_MS := 20.5 ## image en retard : plus d'un rafraîchissement de 120 Hz au-delà de 60 images/s
-const VIEWS := ["Départ", "Vol"]
-## Banc 7 (24 déc., sol précalculé au loin) : d'où vient le coût du sol (9 à 11 ms par image au banc 5) au réglage Haute. Trous 1 et 2,
-## départ et vol ; la scène complète, puis le sol allégé d'une partie de son calcul à la fois.
+const VIEWS := ["Départ", "Près des arbres", "Green"]
+## Banc 8 (26 déc.) : d'où vient le coût près des arbres (20 à 22 ms par image en jeu) et en vue de putting (17 à 19 ms).
+## Réglage Équilibrée (celui du jeu) ; la scène complète, puis sans une partie à la fois.
 ## [nom, lissage, partie cachée ("" = rien), mode du sol (terrain.gdshader, banc), résolution]
 const CONFIGS := [
-	["tout", 4, "", 0, 1.0],
-	["sol sans grain ni taches", 4, "", 1, 1.0],
-	["sol : zones en 1 lecture", 4, "", 2, 1.0],
-	["sol sans lumière", 4, "", 3, 1.0],
-	["sol uni", 4, "", 4, 1.0],
-	["sans sol", 4, "sol", 0, 1.0],
-	["Équilibrée (2x, 80 %)", 2, "", 0, 0.8],
-	["Économie (sans lissage, 75 %)", 0, "", 0, 0.75],
+	["tout", 2, "", 0, 0.8],
+	["sans grappes de feuilles", 2, "cartes", 0, 0.8],
+	["sans troncs ni cœurs", 2, "arbres", 0, 0.8],
+	["sans herbe ni fleurs", 2, "flore", 0, 0.8],
+	["sans sol", 2, "sol", 0, 0.8],
 ]
-const PASSES := [["trou 1", 0], ["trou 2", 1]]
+const PASSES := [["trou 1", 0], ["trou 3", 2]]
 
 var main: Node
 var _pi := 0
@@ -133,7 +130,30 @@ func _apply() -> void:
 		0:
 			w._flyover_camera(0.999, 0.0)
 		1:
-			w._flyover_camera(0.5, 0.0)
+			# Une balle dans le rough, à 6 m de l'arbre le plus proche du milieu du trou, vue d'adresse
+			var c1: Course = w.course
+			var a := Vector2(c1.tee_x, c1.tee_y)
+			var b := Vector2(c1.hole_x, c1.hole_y)
+			var tf: TreeField = c1.trees()
+			var best := -1
+			var bd := INF
+			for i in tf.size():
+				var q := Vector2(tf.tx[i], tf.ty[i])
+				var u := clampf((q - a).dot(b - a) / (b - a).length_squared(), 0.3, 0.8)
+				var dd := q.distance_to(a.lerp(b, u))
+				if dd < bd:
+					bd = dd
+					best = i
+			if best >= 0:
+				var q := Vector2(tf.tx[best], tf.ty[best])
+				var u := clampf((q - a).dot(b - a) / (b - a).length_squared(), 0.3, 0.8)
+				var ball := q + (a.lerp(b, u) - q).normalized() * 6.0
+				# Vue d'adresse tournée vers l'arbre, en biais vers le drapeau : les arbres remplissent l'écran
+				var dir := ((q - ball).normalized() + (b - a).normalized()).normalized()
+				var cam := ball - dir * 7.0
+				w.camera.position = w.p3(cam.x, cam.y, 1.8)
+				var tgt := ball + dir * 20.0
+				w.camera.look_at(w.p3(tgt.x, tgt.y, 2.0))
 		2:
 			var c: Course = w.course
 			var h := w.p3(c.hole_x, c.hole_y) as Vector3
@@ -189,7 +209,7 @@ func _finish() -> void:
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI 7 · %s · Haute, sans limite (max 120)\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % OS.get_model_name()
+	var txt := "BANC D'ESSAI 8 · %s · Équilibrée, sans limite (max 120)\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % OS.get_model_name()
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:
