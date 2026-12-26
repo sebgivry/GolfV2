@@ -133,8 +133,15 @@ func _layout_ui() -> void:
 	var aim: Control = ui.b_left.get_parent().get_parent()
 	var pad_row: Control = ui.tap_row
 	var pad_size := ui.tap_pad.custom_minimum_size
-	_ui_moves.move(aim, left)
-	aim.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	# La visée fine et, pour un chip court, les portées de la jauge sur la même rangée : le golfeur reste dégagé
+	var above := HBoxContainer.new()
+	above.add_theme_constant_override("separation", 20)
+	above.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(above)
+	_ui_moves.move(aim, above)
+	_ui_moves.move(ui.reach_row, above)
+	ui.reach_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_ui_moves.set_prop(ui.reach_row, "size_flags_vertical", Control.SIZE_SHRINK_CENTER)
 	_ui_moves.move(ui.tap_pad, bottom)
 	ui.tap_pad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	ui.tap_pad.offset_left = -pad_size.x - 12.0

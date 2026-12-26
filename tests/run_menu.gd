@@ -59,6 +59,31 @@ func _hole_out() -> void:
 	main._launch(300_000, s.down_time_us(), PackedInt32Array(), PackedInt32Array())
 
 
+## Passage à l'horizontale puis retour : chaque bloc doit revenir exactement à sa place.
+func _landscape_round_trip() -> void:
+	var before := _tree_of(main.ui) + _tree_of(main.menu)
+	var size := root.size
+	root.size = Vector2i(1170, 540)
+	main.landscape.choose(true)
+	await process_frame
+	check(Landscape.on and root.content_scale_size == Vector2i(2160, 1080), "à l'horizontale : la disposition change")
+	check(not main.ui.setup_bar.get_parent() == main.ui.meter.get_parent(), "à l'horizontale : réglages et jauge séparés")
+	main.landscape.choose(false)
+	root.size = size
+	await process_frame
+	await process_frame
+	check(not Landscape.on and root.content_scale_size == Vector2i(1080, 2160), "retour à la verticale")
+	check(_tree_of(main.ui) + _tree_of(main.menu) == before, "retour à la verticale : tous les blocs à leur place")
+
+
+func _tree_of(n: Node) -> Array:
+	var out := []
+	for c in n.get_children():
+		out.append([n.get_instance_id(), c.get_instance_id()])
+		out.append_array(_tree_of(c))
+	return out
+
+
 func _run() -> void:
 	if FileAccess.file_exists(RoundStats.ROUND_PATH) or FileAccess.file_exists(RoundStats.RECORDS_PATH):
 		print("Dossier de données déjà utilisé : lance avec XDG_DATA_HOME sur un dossier vide.")
@@ -66,6 +91,7 @@ func _run() -> void:
 		return
 	await _boot()
 	check(main.menu.visible and not main._loaded and main.play == null, "au démarrage : le menu, aucun trou chargé")
+	await _landscape_round_trip()
 	check(not main.menu.b_resume.visible, "première fois : pas de ronde à continuer")
 	main.menu.level_chosen.emit(2)
 	main.menu.course_chosen.emit(0, "retour")

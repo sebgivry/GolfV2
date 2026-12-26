@@ -161,6 +161,8 @@ func _apply() -> void:
 			var d := Vector3(h.x - t.x, 0.0, h.z - t.z).normalized()
 			w.camera.position = h - d * 10.0 + Vector3(0, 1.4, 0)
 			w.camera.look_at(h)
+	if Landscape.on: # le même angle de vue qu'en jeu à l'horizontale
+		w.camera.fov = rad_to_deg(atan(tan(deg_to_rad(26.0)) * GolfWorld.LAND_ZOOM)) * 2.0
 
 
 func _show(n: Node, cfg: Array) -> void:
@@ -209,7 +211,7 @@ func _finish() -> void:
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI 8 · %s · Équilibrée, sans limite (max 120)\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % OS.get_model_name()
+	var txt := "BANC D'ESSAI 8 · %s · Équilibrée, sans limite (max 120)%s\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % [OS.get_model_name(), " · à l'horizontale" if Landscape.on else ""]
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:
@@ -219,7 +221,7 @@ func _finish() -> void:
 	print(txt)
 	_label.text = txt + "\nFais une capture d'écran, puis touche ici."
 	_label.add_theme_font_size_override("font_size", 24)
-	_label.position = Vector2(20, 260)
+	_label.position = Vector2(20, 20 if Landscape.on else 260)
 	_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := StyleBoxFlat.new()
 	bg.bg_color = Color(0.03, 0.07, 0.16, 0.92)
@@ -231,4 +233,12 @@ func _finish() -> void:
 			_label.queue_free()
 			main.open_home()
 			queue_free())
+	if Landscape.on: # moins haut : le deuxième trou va dans une colonne à droite
+		var cut := txt.find("— %s —" % _rows[_rows.size() / 2][0])
+		_label.text = txt.left(cut) + "\nFais une capture d'écran, puis touche ici."
+		var right := _label.duplicate(0) as Label
+		right.text = txt.substr(cut)
+		right.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_label.add_child(right)
+		right.position = Vector2(_label.get_minimum_size().x + 20.0, 0)
 	set_process(false)
