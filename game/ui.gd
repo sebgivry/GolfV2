@@ -78,6 +78,9 @@ var b_ball: Button
 var ball_icon: SpinBall
 var ball_caption: Label
 var putt_row: HBoxContainer
+var reach_buttons := {} ## portée (%) -> bouton : jauge des chips courts
+var reach_row: HBoxContainer
+var caddie_label: Label ## indice du caddie au putting
 var mode_buttons := {}
 var b_chip: Button
 var meter: PowerMeter
@@ -249,7 +252,7 @@ func _build_top(col: VBoxContainer) -> void:
 	b_view.theme_type_variation = "ChipButton"
 	b_view.custom_minimum_size = Vector2(0, 66)
 	b_view.add_theme_font_size_override("font_size", 24)
-	b_style = _button(chips, "Couleurs", false)
+	b_style = _button(chips, "Lecture", false)
 	b_style.theme_type_variation = "ChipButton"
 	b_style.custom_minimum_size = Vector2(0, 66)
 	b_style.add_theme_font_size_override("font_size", 24)
@@ -261,6 +264,9 @@ func _build_top(col: VBoxContainer) -> void:
 	fps_label = _small(fps_line, "")
 	fps_label.visibility_changed.connect(func(): fps_line.custom_minimum_size.y = 62.0 if fps_label.visible else 0.0)
 	fps_label.visible = false
+	caddie_label = MenuStyle.label(left, "", 32, ACCENT, "gras")
+	_outline(caddie_label)
+	caddie_label.visible = false
 	legend = HBoxContainer.new()
 	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(legend)
@@ -628,11 +634,27 @@ func _build_bottom(col: VBoxContainer) -> void:
 	b_club.pressed.connect(open_sheet.bind("club"))
 	b_shot.pressed.connect(open_sheet.bind("type"))
 	b_ball.pressed.connect(open_sheet.bind("effet"))
-	# La jauge, avec ses repères de distance
+	# Portées de la jauge pour les coups courts autour du green
+	reach_row = HBoxContainer.new()
+	reach_row.add_theme_constant_override("separation", 8)
+	reach_row.visible = false
+	box.add_child(reach_row)
+	var rgroup := ButtonGroup.new()
+	for i in range(Shot.REACHES.size() - 1, -1, -1):
+		var rb := _button(reach_row, "", true)
+		rb.toggle_mode = true
+		rb.button_group = rgroup
+		rb.theme_type_variation = "ModeButton"
+		rb.custom_minimum_size.y = 80
+		reach_buttons[Shot.REACHES[i]] = rb
+	# La jauge, avec ses repères de distance. Au-dessus de la barre de réglage : le pouce sur FRAPPER la cachait au
+	# moment de choisir la force (commentaire du 26 déc.)
 	meter = PowerMeter.new()
 	meter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	meter.slim = true
 	box.add_child(meter)
+	box.move_child(meter, setup_bar.get_index())
+	box.move_child(reach_row, setup_bar.get_index())
 	meter.start_blocked = func() -> bool: return sheet_open()
 	pow_label = _small(box, "")
 	pow_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -733,6 +755,21 @@ func set_shot_setup(style_name: String, spin: int, side: int) -> void:
 
 
 ## Coup complet (bâton, type, effet) ou putt (modes de la jauge).
+## Portées de la jauge (chips courts). text_for : portée en % -> texte du bouton.
+func set_reach_row(shown: bool, sel: int, text_for: Callable) -> void:
+	reach_row.visible = shown
+	if not shown:
+		return
+	for r: int in reach_buttons:
+		reach_buttons[r].text = text_for.call(r)
+		reach_buttons[r].set_pressed_no_signal(r == sel)
+
+
+func set_caddie(text: String) -> void:
+	caddie_label.text = text
+	caddie_label.visible = text != ""
+
+
 func set_full_shot(full: bool) -> void:
 	club_row.visible = full
 	putt_row.visible = not full
@@ -1664,11 +1701,13 @@ func safe_insets() -> Vector2:
 func set_legend(style: String) -> void:
 	for c in legend.get_children():
 		c.queue_free()
-	if style == "shade":
-		_small(legend, "Ombrage · lumière du haut à gauche")
-		b_style.text = "Couleurs"
+	b_style.text = "Lecture : " + {"niveaux": "niveaux", "perles": "perles", "caddie": "caddie", "shade": "ombrage", "colors": "couleurs"}[style]
+	if style != "colors":
+		var t: String = {"niveaux": "Barre penchée = pente · orange monte, bleu descend", "perles": "Les perles glissent vers le bas",
+			"shade": "Lumière du haut à gauche"}.get(style, "")
+		if t != "":
+			_small(legend, t)
 		return
-	b_style.text = "Ombrage"
 	_small(legend, "Bas")
 	var grad := Gradient.new()
 	grad.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8, 1.0])

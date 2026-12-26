@@ -54,6 +54,8 @@ func _initialize() -> void:
 	test_sounds()
 	print("— Aides : bâton conseillé, arrivée prévue, analyse du putt")
 	test_carry_by_level()
+	test_short_reach()
+	test_caddie_hint()
 	test_landing_preview()
 	test_putt_report()
 	print("— Ronde : sauvegarde, statistiques, records")
@@ -1585,3 +1587,43 @@ func test_putt_report() -> void:
 	check(drops == found, "analyse du putt : la force et la visée données rentrent le putt (%d / %d)" % [drops, found])
 	for k: int in named:
 		check(named[k] >= tried * 0.9, "analyse du putt : cause %d bien nommée (%d / %d)" % [k, named[k], tried])
+
+
+## Portées de la jauge d'un chip : la moitié de la portée = la moitié de la distance pour le même geste.
+func test_short_reach() -> void:
+	var carry := func(r: int, power: float) -> float:
+		var s := Shot.make_full(PI / 2.0, Clubs.count() - 1, roundi((Shot.UP_US - 1) * power), 0, false, Shot.Style.CHIP)
+		s.reach = r
+		s.down_us = s.down_time_us()
+		check(s.is_valid(), "chip à portée %d %% accepté" % r)
+		var f := FlightSim.new(Course.flat(), 0.0, 0.0)
+		f.start(Shot.from_dict(s.to_dict()), Golfer.new())
+		while f.phase == FlightSim.Phase.AIR:
+			f.step()
+		return f.carry
+	var full: float = carry.call(100, 1.0)
+	check(absf(carry.call(50, 0.9) / full - 0.45) < 0.04, "chip : portée 50 %, jauge à 90 % = 45 % de la distance")
+	check(absf(carry.call(25, 0.6) / full - 0.15) < 0.04, "mini chip : portée 25 %, jauge à 60 % = 15 % de la distance")
+	var bad := Shot.make_full(0.0, Clubs.count() - 1, 1000, Shot.DOWN_US)
+	bad.reach = 25
+	check(not bad.is_valid(), "portée courte refusée pour un élan complet")
+	bad.reach = 60
+	bad.style = Shot.Style.CHIP
+	check(not bad.is_valid(), "portée inconnue refusée")
+
+
+## L'indice du caddie dit le bon côté : on le compare à la balle de la vraie physique.
+func test_caddie_hint() -> void:
+	for tilt: float in [0.012, -0.012]:
+		var g := Green.flat(10.0)
+		g.tx = tilt
+		g.hole_y = 12.0
+		var x := g.hole_x
+		var y := 17.0
+		var play := PuttSim.new(g, x, y)
+		play.start(Shot.make(-PI / 2.0, 50, roundi(5.0 / (50.0 * Shot.FT) * Shot.UP_US), Shot.DOWN_US))
+		play.run_to_end()
+		var word := "à droite" if play.x > x else "à gauche"
+		check(GreenCaddie.hint(g, x, y).contains(word), "caddie : la balle tourne %s, il le dit" % word)
+		check(not GreenCaddie.hint(g, x, y).contains("%"), "caddie : aucun chiffre")
+		check(signf(GreenHints.bar_tilt(GreenCaddie.slopes(g, x, y)[1])) == (-1.0 if play.x > x else 1.0), "niveaux : la barre penche du côté où la balle tourne")

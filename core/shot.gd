@@ -51,6 +51,9 @@ const STYLE_DETAILS := ["Élan complet", "Balle basse sous le vent ou les branch
 	"Petit coup près du green : vole un peu, roule", "Balle rasante qui roule jusqu'au trou",
 	"Approche haute avec effet : se pose et mord", "Dans le sable : la balle sort avec le sable, haute et courte",
 	"Bois ou long fer très bas et perçant : roule loin"]
+## Portées de la jauge pour les coups courts autour du green (%) : la même montée de 1,7 s couvre moins de distance, donc
+## un mini chip se dose. À pleine portée, un chip de 3 verges tombait dans le premier dixième de la jauge (vidéo du 26 déc.).
+const REACHES := [100, 50, 25]
 const CTL_MAX := 2 ## réglage de l'effet : de -2 à +2
 
 var kind := Kind.PUTT
@@ -58,6 +61,7 @@ var club := 0 ## index dans Clubs.LIST (coup complet seulement)
 var boost := false ## coup puissant (ancien réglage, plus proposé dans le jeu)
 var difficulty := 2 ## niveau de difficulté (0 à 3, voir LEVELS); 2 = Pro, la référence de la physique
 var style := Style.FULL
+var reach := 100 ## portée de la jauge, en % de la distance du coup (REACHES)
 var spin_ctl := 0 ## rétro-effet : -2 (moins) à +2 (plus)
 var side_ctl := 0 ## effet de côté : -2 (draw, courbe à gauche) à +2 (fade, courbe à droite)
 ## Mode expert : le tracé de la ligne (x, y, t en ms, dans un carré de 0 à 1000). Vide = mode simple.
@@ -102,8 +106,10 @@ func is_valid() -> bool:
 	if up_us <= 0 or up_us >= UP_US or down_us < 0 or down_us - down_time_us() > over_us():
 		return false
 	if kind == Kind.PUTT:
-		return mode_ft in MODES and not boost and style == Style.FULL and spin_ctl == 0 and side_ctl == 0 and line.is_empty()
+		return mode_ft in MODES and not boost and style == Style.FULL and reach == 100 and spin_ctl == 0 and side_ctl == 0 and line.is_empty()
 	if club <= 0 or club >= Clubs.count() or absi(spin_ctl) > CTL_MAX or absi(side_ctl) > CTL_MAX:
+		return false
+	if not reach in REACHES or reach != 100 and not short_style(style):
 		return false
 	if not line.is_empty() and (not SwingTrace.line_is_valid(line) or not SwingTrace.is_valid(trace)):
 		return false
@@ -127,6 +133,11 @@ static func style_allowed(p_style: Style, p_club: int) -> bool:
 		Style.BUMP: # fers moyens et courts, cocheur d'allée
 			return p_club >= 5 and p_club <= 11
 	return true
+
+
+## Petits coups dont la jauge a plusieurs portées.
+static func short_style(p_style: Style) -> bool:
+	return p_style in [Style.CHIP, Style.BUMP, Style.PITCH, Style.LOB]
 
 
 ## Les coups qui ont du sens ici, selon la distance au drapeau (m) et le lie (comme dans les jeux
@@ -209,8 +220,11 @@ func aim() -> float:
 ## Niveau de la jauge à la 2e touche (0 à 1).
 func level() -> float:
 	var lv := float(up_us) / float(UP_US)
-	if kind == Kind.FULL and lv >= FULL_SNAP:
-		return 1.0
+	if kind == Kind.FULL:
+		if reach != 100:
+			return lv * reach / 100.0
+		if lv >= FULL_SNAP:
+			return 1.0
 	return lv
 
 
@@ -240,7 +254,7 @@ func face_error() -> float:
 
 
 func to_dict() -> Dictionary:
-	return {"kind": kind, "club": club, "boost": boost, "difficulty": difficulty, "style": style, "spin_ctl": spin_ctl, "side_ctl": side_ctl,
+	return {"kind": kind, "club": club, "boost": boost, "difficulty": difficulty, "style": style, "reach": reach, "spin_ctl": spin_ctl, "side_ctl": side_ctl,
 		"aim_urad": aim_urad, "mode_ft": mode_ft, "trace": Array(trace), "line": Array(line), "touch": touch,
 		"up_us": up_us, "down_us": down_us}
 
@@ -252,6 +266,7 @@ static func from_dict(d: Dictionary) -> Shot:
 	s.boost = bool(d.get("boost", false))
 	s.difficulty = int(d.get("difficulty", 2))
 	s.style = int(d.get("style", Style.FULL)) as Style
+	s.reach = int(d.get("reach", 100))
 	s.spin_ctl = int(d.get("spin_ctl", 0))
 	s.side_ctl = int(d.get("side_ctl", 0))
 	s.trace = PackedInt32Array(d.get("trace", []))
