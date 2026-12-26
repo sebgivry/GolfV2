@@ -1,39 +1,34 @@
 class_name Forest
 extends RefCounted
 ## Les arbres et arbustes du trou (mêmes positions, hauteurs et couronnes que la physique,
-## core/tree_field.gd). Chaque couronne est faite de bouquets pré-rendus (foliage.gdshader) posés sur
-## la forme de la couronne de la physique : ellipsoïde pour les feuillus, cône pour les conifères.
-## Les troncs sont de vrais cylindres. Le tout est regroupé par zones de 100 m (une zone hors de
-## l'écran n'est pas dessinée).
+## core/tree_field.gd). Chaque arbre est un vrai modèle 3D allégé (game/world/tree_models.gd :
+## bois + cartes de feuillage), mis à l'échelle de la couronne de la physique et tourné au hasard ;
+## au loin, il devient son image vue du côté de la caméra (tree_far.gdshader). Les arbustes restent
+## des bouquets pré-rendus (foliage.gdshader). Le tout est regroupé par zones de 100 m (une zone hors
+## de l'écran n'est pas dessinée).
 
 const ZONE := 100.0
-## Atlas des bouquets (assets/arbres/feuillage.png) : une rangée par feuillage, 4 variantes
-const ROW_PINE := 0
+const TOON_ZONE := 70.0 ## zones des arbres du style dessin (un appel de dessin par zone et par modèle)
+const FAR_TOON_ZONE := 60.0 ## zones des arbres lointains du style dessin
+## Atlas des bouquets d'arbustes (assets/arbres/feuillage.png) : une rangée par feuillage, 4 variantes
 const ROW_OAK := 1
-const ROW_ASH := 2
 const ROW_ASPEN := 3
 const TINTS := [Color(0.80, 0.92, 0.86), Color(1.0, 1.0, 1.0), Color(1.04, 1.04, 0.92), Color(0.88, 0.94, 0.86)]
-const BARK := [Color("#4a3b2e"), Color("#5a4a3c"), Color("#6b5f55"), Color("#77726a")]
 
 var _clumps := {} ## zone (Vector2i) -> Array de [pos, taille, teinte (Color), décalage vers le centre, case + rotation]
-var _bark := {} ## zone -> SurfaceTool
-var _cores := {} ## zone -> SurfaceTool : volume plein de chaque couronne (même forme de tous les côtés)
-var _sparse := false ## arbres du décor lointain : moins de bouquets, plus gros
-var _far := true ## noter aussi l'image lointaine de chaque arbre
-var _imps := {} ## zone -> Array de [pied, hauteur, rayon, case]
+var _near := {} ## Vector3i(zone x, zone y, modèle) -> Array de [Transform3D, teinte (Color)]
+var _far := {} ## zone -> Array de [pied, échelle x, échelle y, rotation, modèle, hauteur du centre, teinte]
+var _sparse := false ## arbres du décor lointain
+var _toon := false ## arbres du style dessin : volumes pleins modelés dans Blender (tools/blender/arbres.py)
 
-## Images des arbres lointains (assets/arbres/lointains.png, tools/make_impostors.gd) : 4 colonnes
-## (feuillages, dans l'ordre des rangées de l'atlas), 2 variantes ; chaque case cadre un arbre
-## modèle de IMP_H m de haut (rayon IMP_R, ou IMP_R_PINE), le pied IMP_FOOT m au-dessus du bas.
-const IMP_H := 14.0
-const IMP_R := 5.0
-const IMP_R_PINE := 3.6
-const IMP_FRAME := 16.0
-const IMP_FOOT := 0.4
+## Teintes du feuillage des arbres stylisés (leurs images sont déjà peintes) : des verts un peu
+## plus profonds ou plus clairs, pour que deux arbres voisins ne soient pas identiques.
+const TOON_TINTS := [Color(0.94, 0.97, 0.94), Color(1.0, 1.0, 1.0), Color(0.9, 0.95, 0.92), Color(1.05, 1.04, 0.98)]
 
 
-static func build(c: Course, ground: Terrain, parent: Node3D, leaf_mat: Material, bark_mat: Material, imp_mat: Material, core_mat: Material) -> void:
+static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Material, toon := false) -> void:
 	var f := Forest.new()
+	f._toon = toon
 	var m := c.map
 	for t in m.trees():
 		var x: float = t[0]
@@ -43,268 +38,223 @@ static func build(c: Course, ground: Terrain, parent: Node3D, leaf_mat: Material
 		var r: float = t[5] if t.size() > 4 else 4.0
 		var z := c.height(x, y)
 		var rnd := TreeField.hash01(roundi(x * 10.0), roundi(y * 10.0), 7)
-		if kind == 0:
-			f._conifer(Vector3(x, z, y), h, r, rnd)
-		else:
-			f._broadleaf(Vector3(x, z, y), h, r, kind, rnd)
+		f._tree(Vector3(x, z, y), h, r, kind, rnd)
 	for b in m.data.get("arbustes", []):
 		var x: float = b[0]
 		var y: float = b[1]
 		var rnd := TreeField.hash01(roundi(x * 10.0), roundi(y * 10.0), 3)
-		f._shrub(Vector3(x, c.height(x, y), y), clampf(float(b[2]) * 0.45, 1.0, 2.6), rnd)
+		var bh := clampf(float(b[2]) * 0.45, 1.0, 2.6)
+		if toon:
+			f._place(TreeModels.BUISSON, Vector3(x, c.height(x, y), y), bh, bh * 0.65, rnd)
+		else:
+			f._shrub(Vector3(x, c.height(x, y), y), bh, rnd)
 	f._decor(c, ground)
-	for zone in f._clumps:
-		parent.add_child(f._leaves_node(f._clumps[zone], leaf_mat))
-	for zone in f._imps:
-		parent.add_child(f._imps_node(f._imps[zone], imp_mat))
-	for zone in f._bark:
-		var st: SurfaceTool = f._bark[zone]
-		var mi := MeshInstance3D.new()
-		mi.mesh = st.commit()
-		mi.material_override = bark_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		parent.add_child(mi)
-	for zone in f._cores:
-		var mi := MeshInstance3D.new()
-		mi.mesh = (f._cores[zone] as SurfaceTool).commit()
-		mi.material_override = core_mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		# Le volume plein ne sert que de près : au loin, l'image de l'arbre le contient déjà
-		mi.visibility_range_end = 260.0
-		parent.add_child(mi)
-
-
-## Un arbre seul (pour précalculer les images des arbres lointains, tools/make_impostors.gd).
-static func single(kind: int, h: float, r: float, rnd: float, leaf_mat: Material, bark_mat: Material, core_mat: Material) -> Node3D:
-	var f := Forest.new()
-	f._far = false
-	if kind == 0:
-		f._conifer(Vector3.ZERO, h, r, rnd)
-	else:
-		f._broadleaf(Vector3.ZERO, h, r, kind, rnd)
-	var node := Node3D.new()
-	for zone in f._clumps:
-		node.add_child(f._leaves_node(f._clumps[zone], leaf_mat))
-	for zone in f._bark:
-		var mi := MeshInstance3D.new()
-		mi.mesh = (f._bark[zone] as SurfaceTool).commit()
-		mi.material_override = bark_mat
-		node.add_child(mi)
-	for zone in f._cores:
-		var mi := MeshInstance3D.new()
-		mi.mesh = (f._cores[zone] as SurfaceTool).commit()
-		mi.material_override = core_mat
-		node.add_child(mi)
-	return node
+	if shrub_mat != null:
+		for zone in f._clumps:
+			parent.add_child(f._leaves_node(f._clumps[zone], shrub_mat))
+	if toon:
+		# Style dessin : un seul maillage plein par arbre, de près comme de loin (aucune bascule selon la distance)
+		var fond := f._fond_de_foret()
+		for key in f._near:
+			parent.add_child(f._near_node(key.z, f._near[key]))
+			var md := TreeModels.get_model(key.z, true)
+			if md.cartes == null:
+				continue
+			# Grappes de feuilles : toutes au bord de la forêt ; au fond, seulement celles du dessus (le reste est
+			# caché par les arbres de devant, mais se voit d'en haut pendant le survol). Fixe, selon la place de l'arbre.
+			var bord := []
+			var fond_l := []
+			for e: Array in f._near[key]:
+				(fond_l if fond.has(e) else bord).append(e)
+			if not bord.is_empty():
+				parent.add_child(f._near_node(key.z, bord, false, true))
+			if not fond_l.is_empty():
+				parent.add_child(f._near_node(key.z, fond_l, false, true, true))
+		return
+	for key in f._near:
+		parent.add_child(f._near_node(key.z, f._near[key]))
+		if toon and TreeModels.get_model(key.z, true).mid != null:
+			parent.add_child(f._near_node(key.z, f._near[key], true))
+	for zone in f._far:
+		parent.add_child(f._image_node(f._far[zone]) if toon else f._far_node(f._far[zone]))
 
 
 static func _zone(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / ZONE), floori(p.z / ZONE))
 
 
-## Un bouquet. shrub : bouquet d'arbuste (pas d'image lointaine : il disparaît simplement au loin).
-func _add(p: Vector3, size: float, tint: Color, center: Vector3, row: int, rnd: float, shrub := false) -> void:
-	var z := _zone(p)
-	if not _clumps.has(z):
-		_clumps[z] = []
-	var cell := row * 4 + int(rnd * 4.0) % 4 + (16 if shrub else 0)
-	_clumps[z].append([p, size, tint, center - p, float(cell) + _fr(rnd * 7.31) * 0.99])
+## Le modèle d'un arbre : conifère -> un des 3 sapins ; feuillu (chêne, frêne) -> le grand feuillu,
+## parfois le tremble ; tremble -> le tremble.
+static func pick(kind: int, rnd: float, toon := false) -> int:
+	var j := fmod(rnd * 7.31, 1.0)
+	if toon and kind != 0 and kind != 3:
+		# Feuillus stylisés : deux silhouettes, et quelques érables d'automne
+		var k := fmod(rnd * 3.91, 1.0)
+		if k < 0.1:
+			return TreeModels.ERABLE
+		if kind == 2 and j < 0.3:
+			return TreeModels.TREMBLE
+		return TreeModels.FEUILLU_B if k < 0.55 else TreeModels.FEUILLU
+	match kind:
+		0:
+			return [TreeModels.SAPIN_A, TreeModels.SAPIN_B, TreeModels.SAPIN_C][int(j * 3.0) % 3]
+		3:
+			return TreeModels.TREMBLE
+		2:
+			return TreeModels.TREMBLE if j < 0.35 else TreeModels.FEUILLU
+	return TreeModels.FEUILLU
 
 
-## Feuillu : couronne en ellipsoïde de 0,3 h à h (comme la physique), bouquets en surface et au cœur.
-func _broadleaf(foot: Vector3, h: float, r: float, kind: int, rnd: float) -> void:
-	var row: int = [ROW_OAK, ROW_OAK, ROW_ASH, ROW_ASPEN][kind]
-	var base := h * 0.3
-	var cy := (base + h) * 0.5
-	var ry := (h - base) * 0.5
-	var center := foot + Vector3(0, cy, 0)
-	var tint: Color = TINTS[row] * (0.9 + 0.2 * rnd)
-	# La couronne : un volume plein et bosselé (le même de tous les côtés), couvert de bouquets posés
-	# à sa surface. Les bouquets ne font que le contour feuillu : de près comme en tournant autour,
-	# l'arbre garde sa forme.
-	var lean := Vector3(_fr(rnd * 13.1) - 0.5, 0, _fr(rnd * 5.7) - 0.5) * r * 0.12
-	var cr := Vector3(r, ry, r)
-	_core(center + lean, cr * 0.62, tint, rnd)
-	var s := clampf(maxf(r, ry) * 0.95, 1.3, 7.0)
-	var n := clampi(roundi(8.0 + r * r * 0.45), 10, 30)
-	if _sparse:
-		n = 7
-		s *= 1.15
-	for i in n:
-		# Points répartis sur la boule (spirale de Fibonacci), un peu au hasard
-		var u := (i + 0.5) / n
-		var yy := 1.0 - 2.0 * u
-		var ring := sqrt(maxf(0.0, 1.0 - yy * yy))
-		var a := i * 2.39996 + rnd * 6.28
-		var j := _fr(sin(float(i) * 12.9898 + rnd * 78.233) * 43758.55)
-		var k := 0.58 + 0.27 * j
-		var dir := Vector3(cos(a) * ring, yy, sin(a) * ring)
-		var d := dir * cr * k * _lump(dir, rnd)
-		var low := clampf(0.5 + yy * 0.5, 0.0, 1.0)
-		var t := tint
-		t.a = clampf(0.6 + 0.4 * low, 0.0, 1.0)
-		_add(center + lean + d, s * (0.85 + 0.3 * j), t, center + lean, row, _fr(j * 3.7 + rnd))
-	_trunk(foot, h * 0.78, 0.12 + 0.011 * h, kind, rnd, base, r)
-	_imp(foot, h, r, row, rnd)
+## Un arbre : le modèle mis à la hauteur h et au rayon de couronne r de la physique.
+func _tree(foot: Vector3, h: float, r: float, kind: int, rnd: float) -> void:
+	_place(pick(kind, rnd, _toon), foot, h, r, rnd)
 
 
-## Conifère : cône de 0,12 h à h (comme la physique), étages de bouquets de plus en plus petits.
-func _conifer(foot: Vector3, h: float, r: float, rnd: float) -> void:
-	var base := h * 0.12
-	var tint: Color = TINTS[ROW_PINE] * (0.88 + 0.2 * rnd)
-	var center := foot + Vector3(0, base + (h - base) * 0.4, 0)
-	_cone(foot + Vector3(0, base, 0), h - base, r * 0.72, tint)
-	var z := base + 0.4
-	var tier := 0
-	while z < h - 0.3:
-		var rz := r * (h - z) / (h - base)
-		var s := clampf(rz * 1.1, 0.9, 3.8)
-		var n := clampi(ceili(TAU * rz * 0.8 / s), 1, 9)
-		var off := rnd * 6.28 + tier * 1.3
-		for i in n:
-			var a := off + TAU * i / n
-			var p := foot + Vector3(cos(a) * rz * 0.6, z, sin(a) * rz * 0.6)
-			var t := tint
-			t.a = clampf(0.6 + 0.4 * (z - base) / (h - base), 0.0, 1.0)
-			var cc := foot + Vector3(0, z + rz * 0.3, 0)
-			_add(p, s, t, cc, ROW_PINE, _fr(rnd * 3.1 + i * 0.37 + tier * 0.21))
-		z += maxf(s * 0.42, 0.6)
-		tier += 1
-	var t2 := tint
-	t2.a = 1.0
-	_add(foot + Vector3(0, h - 0.5, 0), 1.3, t2, foot + Vector3(0, h - 1.5, 0), ROW_PINE, _fr(rnd * 9.7))
-	_trunk(foot, h * 0.9, 0.12 + 0.011 * h, 0, rnd, base, 0.0)
-	_imp(foot, h, r, ROW_PINE, rnd)
+## Où poser le modèle mi pour un arbre de hauteur h et de rayon de couronne r (ceux de la physique) :
+## mis à l'échelle, tourné au hasard autour de son pied, couronne recentrée sur celle de la physique.
+static func placement(mi: int, foot: Vector3, h: float, r: float, rnd: float, toon: bool) -> Transform3D:
+	var md: TreeModels.Model = TreeModels.get_model(mi, toon)
+	var sy := h / md.height
+	var mr := maxf(md.crown_r.x, md.crown_r.z)
+	var sxz := clampf(r / mr, sy * 0.7, sy * 1.35)
+	var yaw := fmod(rnd * 113.7, 1.0) * TAU
+	var b := Basis(Vector3.UP, yaw).scaled(Vector3(sxz, sy, sxz))
+	var off := Basis(Vector3.UP, yaw) * Vector3(md.crown_c.x * sxz, 0.0, md.crown_c.z * sxz)
+	return Transform3D(b, foot - off - Vector3(0, 0.15, 0))
 
 
-## Décor hors jeu : une forêt continue sur les talus, au-delà des arbres du parcours (ferme l'horizon).
-func _decor(c: Course, ground: Terrain) -> void:
-	var a := ground.area()
-	var inner := Rect2(-Terrain.BANK_X + 6.0, a.position.y + Terrain.BANK_END - 6.0, 2.0 * (Terrain.BANK_X - 6.0),
-		a.size.y - 2.0 * (Terrain.BANK_END - 6.0))
-	var outer := a.grow(70.0)
-	var r := Mulberry32.new(c.seed_value * 17 + 5)
-	const STEP := 11.0
-	_sparse = true
-	var y := outer.position.y
-	while y < outer.end.y:
-		var x := outer.position.x
-		while x < outer.end.x:
-			var px := x + (r.next() - 0.5) * STEP
-			var py := y + (r.next() - 0.5) * STEP
-			var rnd := r.next()
-			if not inner.has_point(Vector2(px, py)):
-				var h := 11.0 + rnd * 9.0
-				var foot := Vector3(px, ground.vis_height(px, py) - 0.3, py)
-				if r.next() < 0.22:
-					_conifer(foot, h, h * 0.28, rnd)
-				else:
-					_broadleaf(foot, h, h * (0.3 + 0.08 * rnd), 1 + int(rnd * 3.0) % 3, rnd)
-			x += STEP
-		y += STEP
-	_sparse = false
-
-
-## Bosses de la couronne : la même fonction place le volume plein et les bouquets.
-static func _lump(dir: Vector3, rnd: float) -> float:
-	var p := rnd * 40.0
-	return 1.0 + 0.13 * sin(dir.x * 3.1 + p) * sin(dir.z * 2.7 + p * 1.3) + 0.08 * sin(dir.y * 4.3 + p * 0.7)
-
-
-static var _ico: PackedVector3Array
-
-
-## Sphère géodésique (42 sommets, 80 faces), calculée une fois.
-static func _sphere() -> PackedVector3Array:
-	if not _ico.is_empty():
-		return _ico
-	var t := (1.0 + sqrt(5.0)) / 2.0
-	var v: Array[Vector3] = []
-	for q in [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t],
-			[t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]]:
-		v.append(Vector3(q[0], q[1], q[2]).normalized())
-	var f := [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2],
-		[10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11],
-		[6, 2, 10], [8, 6, 7], [9, 8, 1]]
-	var tris := PackedVector3Array()
-	for tri in f:
-		var a: Vector3 = v[tri[0]]
-		var b: Vector3 = v[tri[1]]
-		var c: Vector3 = v[tri[2]]
-		var ab := (a + b).normalized()
-		var bc := (b + c).normalized()
-		var ca := (c + a).normalized()
-		tris.append_array([a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca])
-	_ico = tris
-	return _ico
-
-
-func _core_st(p: Vector3) -> SurfaceTool:
-	var z := _zone(p)
-	if not _cores.has(z):
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_cores[z] = st
-	return _cores[z]
-
-
-## Volume plein d'une couronne de feuillu : ellipsoïde bosselé (couleur : teinte, alpha = ombre).
-func _core(center: Vector3, radii: Vector3, tint: Color, rnd: float) -> void:
-	var st := _core_st(center)
-	for d in _sphere():
-		var p := d * radii * _lump(d, rnd)
-		var c := tint
-		c.a = clampf(0.55 + 0.45 * (d.y * 0.5 + 0.5), 0.0, 1.0)
-		st.set_color(c)
-		st.set_normal((d / radii).normalized())
-		st.add_vertex(center + p)
-
-
-## Volume plein d'un conifère : cône à 10 côtés.
-func _cone(base: Vector3, h: float, r: float, tint: Color) -> void:
-	var st := _core_st(base)
-	const N := 10
-	var top := base + Vector3(0, h, 0)
-	var slope := r / h
-	for i in N:
-		var a0 := TAU * i / N
-		var a1 := TAU * (i + 1) / N
-		var d0 := Vector3(cos(a0), 0, sin(a0))
-		var d1 := Vector3(cos(a1), 0, sin(a1))
-		var n0 := (d0 + Vector3(0, slope, 0)).normalized()
-		var n1 := (d1 + Vector3(0, slope, 0)).normalized()
-		var lo := tint
-		lo.a = 0.55
-		var hi := tint
-		hi.a = 1.0
-		for q in [[base + d0 * r, n0, lo], [top, (n0 + n1).normalized(), hi], [base + d1 * r, n1, lo]]:
-			st.set_color(q[2])
-			st.set_normal(q[1])
-			st.add_vertex(q[0])
-
-
-func _shrub(foot: Vector3, h: float, rnd: float) -> void:
-	var row: int = ROW_OAK if rnd < 0.5 else ROW_ASPEN
-	var tint: Color = TINTS[row] * Color(0.82, 0.88, 0.8) * (0.9 + 0.2 * rnd)
-	var center := foot + Vector3(0, h * 0.35, 0)
-	var n := 3 + int(rnd * 3.0)
-	for i in n:
-		var a := rnd * 6.28 + TAU * i / n
-		var t := tint
-		t.a = 0.75
-		_add(center + Vector3(cos(a) * h * 0.35, (_fr(rnd * (i + 1) * 5.3) - 0.3) * h * 0.3, sin(a) * h * 0.35), h * 1.1, t, center, row, _fr(rnd * (i + 2) * 3.9), true)
-
-
-func _imp(foot: Vector3, h: float, r: float, row: int, rnd: float) -> void:
-	if not _far:
-		return
+func _place(mi: int, foot: Vector3, h: float, r: float, rnd: float) -> void:
+	var md: TreeModels.Model = TreeModels.get_model(mi, _toon)
+	var tr := placement(mi, foot, h, r, rnd, _toon)
+	var b := tr.basis
+	var p := tr.origin
+	var sy := h / md.height
+	var sxz := b.x.length()
+	var yaw := fmod(rnd * 113.7, 1.0) * TAU
+	var j := fmod(rnd * 3.17, 1.0)
+	var tint := Color(0.92 + 0.14 * j, 0.94 + 0.1 * fmod(rnd * 5.3, 1.0), 0.9 + 0.12 * j)
 	var z := _zone(foot)
-	if not _imps.has(z):
-		_imps[z] = []
-	_imps[z].append([foot, h, r, row + 4 * (int(rnd * 7.0) % 2)])
+	var key := Vector3i(z.x, z.y, mi)
+	if _toon:
+		tint = _toon_tint(mi, rnd)
+		key = Vector3i(floori(foot.x / TOON_ZONE), floori(foot.z / TOON_ZONE), mi)
+	if not _near.has(key):
+		_near[key] = []
+	_near[key].append([Transform3D(b, p), tint])
+	var fk := (tint.r + tint.g + tint.b) / 3.0
+	if _toon:
+		# Arbres lointains : petites zones, buissons à part (ils basculent plus près). Une zone dont tous les
+		# arbres sont encore en version proche n'est pas du tout envoyée à la carte graphique (_far_mesh).
+		var fz := Vector3i(floori(foot.x / FAR_TOON_ZONE), floori(foot.z / FAR_TOON_ZONE), 1 if mi == TreeModels.BUISSON else 0)
+		if not _far.has(fz):
+			_far[fz] = []
+		_far[fz].append([tr, mi, fk, rnd])
+		return
+	if not _far.has(z):
+		_far[z] = []
+	_far[z].append([p, md.frame * sxz, md.frame * sy, yaw, mi, md.crown_c.y * sy, fk])
 
 
-func _imps_node(list: Array, mat: Material) -> MultiMeshInstance3D:
+static func _toon_tint(mi: int, rnd: float) -> Color:
+	var c: Color = TOON_TINTS[int(fmod(rnd * 31.7, 1.0) * TOON_TINTS.size()) % TOON_TINTS.size()]
+	if mi == TreeModels.ERABLE:
+		c = Color(1.0, 1.0, 1.0) # érable : ses couleurs d'automne telles quelles
+	return c * (0.94 + 0.12 * fmod(rnd * 5.3, 1.0))
+
+
+## Arbres du fond de la forêt (style dessin) : à plus de PROFONDEUR m de toute clairière (aucun pied d'arbre à moins de
+## 8 m). Rend l'ensemble des entrées de _near concernées.
+const PROFONDEUR := 22.0
+func _fond_de_foret() -> Dictionary:
+	const CASE := 4.0
+	var tous := []
+	var lo := Vector2(INF, INF)
+	var hi := -lo
+	for key in _near:
+		for e: Array in _near[key]:
+			var o: Vector3 = (e[0] as Transform3D).origin
+			tous.append([e, Vector2(o.x, o.z)])
+			lo = lo.min(Vector2(o.x, o.z))
+			hi = hi.max(Vector2(o.x, o.z))
+	var out := {}
+	if tous.is_empty():
+		return out
+	lo -= Vector2.ONE * 12.0
+	hi += Vector2.ONE * 12.0
+	var nx := int((hi.x - lo.x) / CASE) + 1
+	var ny := int((hi.y - lo.y) / CASE) + 1
+	# Cases occupées : un pied d'arbre à moins de 8 m
+	var occ := PackedByteArray()
+	occ.resize(nx * ny)
+	occ.fill(0)
+	var r := int(ceil(8.0 / CASE))
+	for t: Array in tous:
+		var c: Vector2 = (t[1] - lo) / CASE
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				var x := int(c.x) + dx
+				var y := int(c.y) + dy
+				if x >= 0 and y >= 0 and x < nx and y < ny and Vector2(dx, dy).length() * CASE <= 8.0:
+					occ[y * nx + x] = 1
+	# Distance (en cases) à la plus proche case libre : parcours en largeur depuis les cases libres
+	var dist := PackedInt32Array()
+	dist.resize(nx * ny)
+	dist.fill(1 << 20)
+	var file := PackedInt32Array()
+	for i in nx * ny:
+		if occ[i] == 0:
+			dist[i] = 0
+			file.append(i)
+	var k := 0
+	while k < file.size():
+		var i := file[k]
+		k += 1
+		var x := i % nx
+		var y := i / nx
+		for d: Vector2i in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var x2 := x + d.x
+			var y2 := y + d.y
+			if x2 >= 0 and y2 >= 0 and x2 < nx and y2 < ny and dist[y2 * nx + x2] > dist[i] + 1:
+				dist[y2 * nx + x2] = dist[i] + 1
+				file.append(y2 * nx + x2)
+	for t: Array in tous:
+		var c: Vector2 = (t[1] - lo) / CASE
+		if dist[int(c.y) * nx + int(c.x)] * CASE > PROFONDEUR:
+			out[t[0]] = true
+	return out
+
+
+func _near_node(model: int, list: Array, mid := false, cartes := false, dessus := false) -> MultiMeshInstance3D:
+	var md: TreeModels.Model = TreeModels.get_model(model, _toon)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = (md.cartes_dessus if dessus else md.cartes) if cartes else (md.mid if mid else md.mesh)
+	mm.instance_count = list.size()
+	var box := AABB((list[0][0] as Transform3D).origin, Vector3.ZERO)
+	for i in list.size():
+		var t: Transform3D = list[i][0]
+		mm.set_instance_transform(i, t)
+		mm.set_instance_custom_data(i, list[i][1])
+		box = box.merge(t * (md.cartes.custom_aabb if cartes else md.mesh.get_aabb()))
+	mm.custom_aabb = box
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Une zone entière plus loin que le fondu : rien à dessiner
+	if _toon:
+		# Godot mesure jusqu'au centre de la boîte ; les shaders, jusqu'au pied de chaque arbre (même distance 3D).
+		# La demi-diagonale est donc la marge exacte : aucun arbre ne manque, aucune zone inutile n'est dessinée.
+		var marge := box.size.length() * 0.5 + 1.0
+		mi.visibility_range_end = (md.lod1 if mid else md.lod0) + marge
+		if mid:
+			mi.visibility_range_begin = maxf(md.lod0 - marge, 0.0)
+	else:
+		mi.visibility_range_end = TreeModels.LOD1 + ZONE * 0.75
+	return mi
+
+
+func _far_node(list: Array) -> MultiMeshInstance3D:
 	var qm := QuadMesh.new()
 	qm.size = Vector2.ONE
 	qm.center_offset = Vector3(0, 0.5, 0)
@@ -317,65 +267,212 @@ func _imps_node(list: Array, mat: Material) -> MultiMeshInstance3D:
 	for i in list.size():
 		var e: Array = list[i]
 		var foot: Vector3 = e[0]
-		var h: float = e[1]
-		var r: float = e[2]
-		var cell: int = e[3]
-		var k := h / IMP_H
-		var r0 := IMP_R_PINE if cell % 4 == ROW_PINE else IMP_R
-		var sx := IMP_FRAME * clampf(r / r0, k * 0.75, k * 1.3)
-		var sy := IMP_FRAME * k
-		var b := Basis.IDENTITY.scaled(Vector3(sx, sy, 1.0))
-		mm.set_instance_transform(i, Transform3D(b, foot - Vector3(0, IMP_FOOT * k, 0)))
-		# centre de la couronne (même repère que les bouquets) : le passage d'une forme à l'autre se
-		# décide sur le même point
-		var cy := (0.3 + 0.7 * 0.5) * h if cell % 4 != ROW_PINE else (0.12 + 0.88 * 0.4) * h
-		mm.set_instance_custom_data(i, Color(0.0, cy, 0.0, float(cell)))
-		box = box.expand(foot + Vector3(0, h, 0))
-	mm.custom_aabb = box.grow(10.0)
+		var b := Basis.IDENTITY.scaled(Vector3(e[1], e[2], 1.0))
+		mm.set_instance_transform(i, Transform3D(b, foot))
+		mm.set_instance_custom_data(i, Color(e[3], float(e[4]), e[5], e[6]))
+		box = box.expand(foot + Vector3(0, e[2], 0))
+	mm.custom_aabb = box.grow(15.0)
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
+	mi.material_override = TreeModels.far_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
+
+
+## Un bouquet. shrub : bouquet d'arbuste (pas d'image lointaine : il disparaît simplement au loin).
+func _add(p: Vector3, size: float, tint: Color, center: Vector3, row: int, rnd: float, shrub := false) -> void:
+	var z := _zone(p)
+	if not _clumps.has(z):
+		_clumps[z] = []
+	var cell := row * 4 + int(rnd * 4.0) % 4 + (16 if shrub else 0)
+	_clumps[z].append([p, size, tint, center - p, float(cell) + _fr(rnd * 7.31) * 0.99])
+
+
+
+## Arbres lointains du style dessin : toute la zone dans un seul maillage.
+func _far_mesh(list: Array) -> MeshInstance3D:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var cols := PackedColorArray()
+	var uv := PackedVector2Array()
+	var uv2 := PackedVector2Array()
+	var pied := PackedFloat32Array()
+	var idx := PackedInt32Array()
+	for e: Array in list:
+		var t: Transform3D = e[0]
+		var md: TreeModels.Model = TreeModels.get_model(e[1], true)
+		var base := verts.size()
+		var v: PackedVector3Array = t * (md.far[Mesh.ARRAY_VERTEX] as PackedVector3Array)
+		verts.append_array(v)
+		norms.append_array(Transform3D(t.basis.inverse().transposed(), Vector3.ZERO) * (md.far[Mesh.ARRAY_NORMAL] as PackedVector3Array))
+		cols.append_array(md.far[Mesh.ARRAY_COLOR])
+		uv2.append_array(md.far[Mesh.ARRAY_TEX_UV2])
+		var conif := 10.0 if e[1] in [TreeModels.SAPIN_A, TreeModels.SAPIN_B, TreeModels.SAPIN_C] else 0.0 ## aiguilles
+		for q in (md.far[Mesh.ARRAY_TEX_UV] as PackedVector2Array):
+			uv.append(Vector2(e[2] + conif if q.x > 0.5 else -1.0, md.lod1))
+			pied.append(t.origin.x)
+			pied.append(t.origin.y)
+			pied.append(t.origin.z)
+		for i in (md.far[Mesh.ARRAY_INDEX] as PackedInt32Array):
+			idx.append(base + i)
+	for i in norms.size():
+		norms[i] = norms[i].normalized()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	arr[Mesh.ARRAY_COLOR] = cols
+	arr[Mesh.ARRAY_TEX_UV] = uv
+	arr[Mesh.ARRAY_TEX_UV2] = uv2
+	arr[Mesh.ARRAY_CUSTOM0] = pied
+	arr[Mesh.ARRAY_INDEX] = idx
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	# Le shader cache chaque arbre plus proche que sa distance de bascule (lod1), mais ses triangles étaient
+	# quand même envoyés : au départ du trou 1, la moitié des triangles de l'image. Godot mesure la distance
+	# jusqu'au centre de la boîte : la zone est sautée tant qu'aucun de ses arbres ne peut avoir basculé.
+	var centre := mesh.get_aabb().get_center()
+	var reach := 0.0
+	var lod_min := INF
+	for e: Array in list:
+		reach = maxf(reach, (e[0] as Transform3D).origin.distance_to(centre))
+		lod_min = minf(lod_min, TreeModels.get_model(e[1], true).lod1)
+	mi.visibility_range_begin = maxf(lod_min - reach - 1.0, 0.0)
+	var mat := ShaderMaterial.new()
+	mat.shader = preload("res://game/world/tree_dessin_loin.gdshader")
+	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/feuilles.png"))
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
 
 
-## Tronc (cylindre effilé, 7 côtés), et pour un feuillu trois branches maîtresses vers la couronne.
-func _trunk(foot: Vector3, top: float, rad: float, kind: int, rnd: float, crown_base: float, crown_r: float) -> void:
-	var z := _zone(foot)
-	if not _bark.has(z):
-		var st := SurfaceTool.new()
-		st.begin(Mesh.PRIMITIVE_TRIANGLES)
-		_bark[z] = st
-	var st: SurfaceTool = _bark[z]
-	var col: Color = BARK[kind]
-	col.a = 0.35 # le tronc est surtout sous la couronne
-	_limb(st, foot - Vector3(0, 0.3, 0), foot + Vector3(0, top, 0), rad * 1.15, rad * 0.35, col, 0.0)
-	if kind != 0 and crown_r > 0.0:
-		for i in 3:
-			var a := rnd * 6.28 + TAU * i / 3.0
-			var from := foot + Vector3(0, crown_base * (0.85 + 0.15 * i), 0)
-			var to := from + Vector3(cos(a) * crown_r * 0.55, crown_r * 0.6, sin(a) * crown_r * 0.55)
-			_limb(st, from, to, rad * 0.5, rad * 0.15, col, crown_base)
+## Arbres du style dessin depuis le 23 déc. : une image lisse par arbre (tree_sprite.gdshader), à toutes les
+## distances, toute la zone en un seul appel de dessin. Rien ne change avec la distance : ni maillage qui
+## bascule, ni bouquets qui apparaissent, ni facettes ou grain de feuilles qui scintillent en bougeant.
+func _sprite_node(list: Array) -> MultiMeshInstance3D:
+	var qm := QuadMesh.new()
+	qm.size = Vector2.ONE
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = qm
+	mm.instance_count = list.size()
+	var cadres := TreeModels.sprite_frames()
+	var box := AABB()
+	for i in list.size():
+		var e: Array = list[i]
+		var t: Transform3D = e[0]
+		var md: TreeModels.Model = TreeModels.get_model(e[1], true)
+		var cd: Array = cadres[md.name]
+		var sxz := t.basis.x.length()
+		var sy := t.basis.y.length()
+		var version := int(fmod(float(e[3]) * 57.31, 1.0) * 8.0) % 8
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(cd[1] * sxz, cd[1] * sy, 1.0)), t.origin))
+		mm.set_instance_custom_data(i, Color(float(version), float(e[1]), float(cd[0]) * sy, e[2]))
+		var r := float(cd[1]) * maxf(sxz, sy)
+		var b := AABB(t.origin - Vector3(r, r, r), Vector3.ONE * r * 2.0)
+		box = b if i == 0 else box.merge(b)
+	mm.custom_aabb = box
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = TreeModels.sprite_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return mi
 
 
-func _limb(st: SurfaceTool, a: Vector3, b: Vector3, r0: float, r1: float, col: Color, v0: float) -> void:
-	var axis := (b - a).normalized()
-	var side := axis.cross(Vector3.RIGHT if absf(axis.y) > 0.9 else Vector3.UP).normalized()
-	var side2 := axis.cross(side).normalized()
-	var L := a.distance_to(b)
-	const N := 7
-	for i in N:
-		var a0 := TAU * i / N
-		var a1 := TAU * (i + 1) / N
-		var d0 := side * cos(a0) + side2 * sin(a0)
-		var d1 := side * cos(a1) + side2 * sin(a1)
-		var q := [[a + d0 * r0, d0, Vector2(i, v0)], [a + d1 * r0, d1, Vector2(i + 1, v0)],
-			[b + d1 * r1, d1, Vector2(i + 1, v0 + L)], [b + d0 * r1, d0, Vector2(i, v0 + L)]]
-		for k in [0, 2, 1, 0, 3, 2]:
-			st.set_color(col)
-			st.set_normal(q[k][1])
-			st.set_uv(q[k][2])
-			st.add_vertex(q[k][0])
+## Arbres lointains du style dessin : leur image (tree_image.gdshader), toute la zone en un seul appel de dessin.
+## Remplace le maillage lointain (_far_mesh, gardé pour comparer) depuis le 21 déc. : plus de bascule de forme
+## au loin, et 4 triangles par arbre au lieu d'une centaine.
+func _image_node(list: Array) -> MultiMeshInstance3D:
+	var qm := QuadMesh.new()
+	qm.size = Vector2.ONE
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = qm
+	mm.instance_count = list.size()
+	var cadres := TreeModels.image_frames()
+	var box := AABB()
+	var lod_min := INF
+	var centres: Array[Vector3] = []
+	for i in list.size():
+		var e: Array = list[i]
+		var t: Transform3D = e[0]
+		var md: TreeModels.Model = TreeModels.get_model(e[1], true)
+		var cd: Array = cadres[md.name]
+		var sxz := t.basis.x.length()
+		var sy := t.basis.y.length()
+		var yaw := atan2(-t.basis.x.z, t.basis.x.x) # Basis(UP, yaw).x = (cos, 0, -sin)
+		var h := float(cd[0]) * sy
+		var c := t.origin + Vector3(0, h, 0)
+		mm.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3(cd[1] * sxz, cd[1] * sy, cd[2] * sxz)), c))
+		mm.set_instance_custom_data(i, Color(yaw, float(e[1]), h, e[2]))
+		var r := float(cd[1]) * maxf(sxz, sy) * 0.5
+		var b := AABB(c - Vector3.ONE * r, Vector3.ONE * r * 2.0)
+		box = b if i == 0 else box.merge(b)
+		centres.append(t.origin)
+		lod_min = minf(lod_min, md.lod1)
+	mm.custom_aabb = box
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = TreeModels.image_material()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Comme _far_mesh : la zone est sautée tant qu'aucun de ses arbres ne peut avoir basculé
+	var centre := box.get_center()
+	var reach := 0.0
+	for p in centres:
+		reach = maxf(reach, p.distance_to(centre))
+	mi.visibility_range_begin = maxf(lod_min - reach - 1.0, 0.0)
+	return mi
+
+
+## Décor hors jeu : une forêt continue sur les talus, au-delà des arbres du parcours (ferme l'horizon).
+func _decor(c: Course, ground: Terrain) -> void:
+	var a := ground.area()
+	var inner := Rect2(-Terrain.BANK_X + 6.0, a.position.y + Terrain.BANK_END - 6.0, 2.0 * (Terrain.BANK_X - 6.0),
+		a.size.y - 2.0 * (Terrain.BANK_END - 6.0))
+	var outer := a.grow(70.0)
+	var r := Mulberry32.new(c.seed_value * 17 + 5)
+	# 14 m depuis le 19 déc. (un tiers d'arbres de décor en moins, la lisière reste fermée) ; 11 m en Haute
+	var step := 11.0 if TreeModels.detail > 1.0 else 14.0
+	_sparse = true
+	var y := outer.position.y
+	while y < outer.end.y:
+		var x := outer.position.x
+		while x < outer.end.x:
+			var px := x + (r.next() - 0.5) * step
+			var py := y + (r.next() - 0.5) * step
+			var rnd := r.next()
+			if not inner.has_point(Vector2(px, py)):
+				var h := 11.0 + rnd * 9.0
+				var conif := 0.22
+				if _toon:
+					# Allure dessin : lisière irrégulière (grands sapins au-dessus des feuillus), pas un mur
+					var rh := r.next()
+					h = 9.0 + rh * rh * 19.0
+					conif = 0.4
+				var foot := Vector3(px, ground.vis_height(px, py) - 0.3, py)
+				if r.next() < conif:
+					_tree(foot, h, h * 0.28, 0, rnd)
+				else:
+					_tree(foot, h, h * (0.3 + 0.08 * rnd), 1 + int(rnd * 3.0) % 3, rnd)
+			x += step
+		y += step
+	_sparse = false
+
+
+func _shrub(foot: Vector3, h: float, rnd: float) -> void:
+	var row: int = ROW_OAK if rnd < 0.5 else ROW_ASPEN
+	var tint: Color = TINTS[row] * Color(0.82, 0.88, 0.8) * (0.9 + 0.2 * rnd)
+	var center := foot + Vector3(0, h * 0.35, 0)
+	var n := 3 + int(rnd * 3.0)
+	for i in n:
+		var a := rnd * 6.28 + TAU * i / n
+		var t := tint
+		t.a = 0.75
+		_add(center + Vector3(cos(a) * h * 0.35, (_fr(rnd * (i + 1) * 5.3) - 0.3) * h * 0.3, sin(a) * h * 0.35), h * 1.1, t, center, row, _fr(rnd * (i + 2) * 3.9), true)
 
 
 func _leaves_node(list: Array, mat: Material) -> MultiMeshInstance3D:

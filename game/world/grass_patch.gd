@@ -1,15 +1,28 @@
 class_name GrassPatch
 extends MultiMeshInstance3D
-## Brins d'herbe en 3D autour de la balle arrêtée (purement visuel). Leur hauteur suit le lie : rien
-## sur l'allée et le départ (tondus ras), quelques centimètres dans le rough, une dizaine dans le gros rough, où la balle
-## s'enfonce à moitié. Le sol peint prend le relais au bord de la touffe : les brins y raccourcissent.
+## Herbe en 3D autour de la balle arrêtée et du golfeur (purement visuel), sur 5 m. Chaque brin suit la
+## surface où il pousse : ras sur l'allée et le départ (1 à 2 cm), quelques centimètres dans le rough,
+## une dizaine dans le gros rough, où la balle s'enfonce à moitié ; rien sur le green, le sable, l'eau.
+## Les brins sont plus serrés près de la balle et raccourcissent vers le bord : le sol peint prend le relais.
+## Couleurs : celles de la palette du sol (game/world/look.gdshaderinc), pour que l'herbe se fonde dedans.
 
-const RADIUS := 1.6 ## m
-const COUNT := 1300
+const RADIUS := 5.0 ## m (Haute : TreeModels.grass_radius(), même densité)
+const COUNT := 4500 ## brins sur RADIUS (26 déc. : 9000 → 4500, un peu plus larges ; dans le rough, ces milliers de fins triangles coûtaient
+## cher à la carte graphique du téléphone, et leur pose, au moment où la caméra arrive sur la balle, faisait un à-coup)
+## Hauteur des brins (m) et couleur (sRGB, comme look.gdshaderinc) selon la surface
+const LIE := {
+	Course.Surface.TEE: [0.012, Color(0.330, 0.483, 0.213)],
+	Course.Surface.FAIRWAY: [0.014, Color(0.330, 0.483, 0.213)],
+	Course.Surface.FRINGE: [0.018, Color(0.315, 0.471, 0.206)],
+	Course.Surface.ROUGH: [0.050, Color(0.275, 0.405, 0.190)],
+	Course.Surface.DEEP_ROUGH: [0.11, Color(0.255, 0.375, 0.178)],
+}
 
 var _key := Vector3(INF, INF, INF)
+var short_off := false ## style « dessin » : pas de brins sur l'herbe rase (allée, départ, collet), gazon lisse
 var _mat := ShaderMaterial.new()
 var _local: Array[Vector3] = [] ## position (x, z) et rotation de chaque brin, tirées une fois
+var _radius := 0.0
 
 
 func _ready() -> void:
@@ -19,17 +32,26 @@ func _ready() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_colors = true
 	mm.mesh = _blade_mesh()
-	mm.instance_count = COUNT
 	multimesh = mm
 	material_override = _mat
+	_layout(RADIUS)
+	visible = false
+
+
+## Tire la position des brins sur le rayon voulu (même densité qu'à 5 m).
+func _layout(radius: float) -> void:
+	_radius = radius
+	_key = Vector3(INF, INF, INF)
+	var count := int(COUNT * (radius / RADIUS) * (radius / RADIUS))
+	multimesh.instance_count = count
+	_local.clear()
 	var rnd := RandomNumberGenerator.new()
 	rnd.seed = 7
-	for i in COUNT:
+	for i in count:
 		# Plus serré près de la balle (là où l'œil regarde), plus clairsemé au bord
-		var r := RADIUS * pow(rnd.randf(), 0.75)
+		var r := radius * pow(rnd.randf(), 1.6)
 		var a := rnd.randf() * TAU
 		_local.append(Vector3(cos(a) * r, rnd.randf() * TAU, sin(a) * r))
-	visible = false
 
 
 ## Un brin : deux triangles effilés, pliés au milieu pour avoir du volume vu de face comme de côté.
@@ -54,41 +76,57 @@ func _blade_mesh() -> ArrayMesh:
 	return m
 
 
-## Pose la touffe autour de la balle. surface : Course.Surface du lie; height : Callable(x, y) -> hauteur.
-func place(x: float, y: float, surface: int, height: Callable) -> void:
-	var tall := 0.0
-	var col := Color(0.30, 0.48, 0.18)
-	match surface:
-		Course.Surface.ROUGH:
-			tall = 0.045
-			col = Color(0.30, 0.48, 0.18)
-		Course.Surface.DEEP_ROUGH:
-			tall = 0.11
-			col = Color(0.22, 0.37, 0.14)
-		Course.Surface.FRINGE:
-			tall = 0.018
-			col = Color(0.38, 0.60, 0.22)
-	if tall <= 0.0:
+## Carte « ombre » du parcours (ombre des arbres, occlusion) : l'herbe s'éteint sous les arbres, comme le sol.
+func set_shade(tex: Texture2D, origin: Vector2, size: Vector2) -> void:
+	_mat.set_shader_parameter("shade_tex", tex)
+	_mat.set_shader_parameter("shade_origin", origin)
+	_mat.set_shader_parameter("shade_size", size)
+
+
+## Pose l'herbe autour de la balle. surface : Course.Surface du lie; height : Callable(x, y) -> hauteur;
+## surface_at : Callable(x, y) -> Course.Surface (sinon, la surface du lie partout).
+func place(x: float, y: float, surface: int, height: Callable, surface_at := Callable()) -> void:
+	if not LIE.has(surface) and not surface_at.is_valid():
 		visible = false
 		return
 	visible = true
-	var key := Vector3(x, y, float(surface))
+	if not is_equal_approx(TreeModels.grass_radius(), _radius):
+		_layout(TreeModels.grass_radius())
+	var key := Vector3(x, y, float(surface) + (100.0 if short_off else 0.0))
 	if key.is_equal_approx(_key):
 		return
 	_key = key
-	_mat.set_shader_parameter("base_col", Vector3(col.r, col.g, col.b))
 	var rnd := RandomNumberGenerator.new()
 	rnd.seed = 11
 	var mm := multimesh
-	for i in COUNT:
+	# Seuls les brins visibles sont écrits, en tête de liste : le reste n'est pas dessiné du tout
+	var n := 0
+	for i in _local.size():
 		var l: Vector3 = _local[i]
 		var px := x + l.x
 		var py := y + l.z
-		var r := Vector2(l.x, l.z).length() / RADIUS
-		var h := tall * rnd.randf_range(0.55, 1.35) * (1.0 - r * r)
-		var lean := Basis(Vector3(rnd.randf_range(-1, 1), 0, rnd.randf_range(-1, 1)).normalized(), rnd.randf_range(0.0, 0.5))
-		# Échelle dans le repère du brin (largeur, hauteur), puis rotation et inclinaison
-		var b := lean * Basis(Vector3.UP, l.y) * Basis.from_scale(Vector3(rnd.randf_range(0.8, 1.6), maxf(h, 0.001), 1.0))
-		mm.set_instance_transform(i, Transform3D(b, Vector3(px, height.call(px, py) - 0.004, py)))
-		var t := rnd.randf_range(0.82, 1.15)
-		mm.set_instance_color(i, Color(t, t * rnd.randf_range(0.95, 1.05), t * rnd.randf_range(0.85, 1.0), rnd.randf()))
+		var s := surface_at.call(px, py) as int if surface_at.is_valid() else surface
+		var h_rand := rnd.randf_range(0.55, 1.35)
+		var lean_axis := Vector3(rnd.randf_range(-1, 1), 0, rnd.randf_range(-1, 1)).normalized()
+		var lean_a := rnd.randf_range(0.0, 0.55)
+		var wide := rnd.randf_range(0.8, 1.6) * (1.9 if short_off else 1.0) * 1.4
+		var t := rnd.randf_range(0.80, 1.15)
+		var tg := rnd.randf_range(0.94, 1.06)
+		var tb := rnd.randf_range(0.85, 1.0)
+		var phase := rnd.randf()
+		if not LIE.has(s):
+			continue
+		var lie: Array = LIE[s]
+		var r := Vector2(l.x, l.z).length() / _radius
+		# Herbe rase (allée, départ, collet) : invisible au-delà de 2,5 m, on ne la dessine pas
+		if lie[0] < 0.03 and (r > 0.5 or short_off):
+			continue
+		var h: float = lie[0] * h_rand * (1.0 - r * r)
+		var b := Basis(lean_axis, lean_a) * Basis(Vector3.UP, l.y) * Basis.from_scale(Vector3(wide, maxf(h, 0.001), 1.0))
+		mm.set_instance_transform(n, Transform3D(b, Vector3(px, height.call(px, py) - 0.004, py)))
+		var c: Color = lie[1]
+		if short_off:
+			c = c * Color(0.86, 0.95, 0.80)
+		mm.set_instance_color(n, Color(c.r * t, c.g * t * tg, c.b * t * tb, phase))
+		n += 1
+	mm.visible_instance_count = n

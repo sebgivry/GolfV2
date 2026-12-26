@@ -34,6 +34,12 @@ var _out: Array = []
 
 ## Construit le sol sous parent, avec ce matériau. Renvoie le terrain (pour vis_height).
 static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
+	return attach(prepare(c), c, parent, mat)
+
+
+## Le calcul du maillage (sans toucher à la scène) : peut tourner en arrière-plan pendant qu'on joue le
+## trou d'avant (GolfWorld.prefetch). threads : nombre de fils de calcul (-1 = tous).
+static func prepare(c: Course, threads := -1) -> Terrain:
 	var t := Terrain.new()
 	t.course = c
 	var m := c.map
@@ -86,8 +92,15 @@ static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
 	t._jobs.append([cut.position.x, cut.position.y, int(cut.size.x / GREEN_STEP), int(cut.size.y / GREEN_STEP), GREEN_STEP, Rect2(), true, [true, true, true, true], 0.0, 1, LOD_GREEN])
 	t._jobs.append([cut.position.x, cut.position.y, int(cut.size.x), int(cut.size.y), 1.0, Rect2(), true, [true, true, true, true], 0.0, 2, LOD_GREEN])
 	t._out.resize(t._jobs.size())
-	var task := WorkerThreadPool.add_group_task(t._build_job, t._jobs.size(), -1, true, "terrain")
+	var task := WorkerThreadPool.add_group_task(t._build_job, t._jobs.size(), threads, threads < 0, "terrain")
 	WorkerThreadPool.wait_for_group_task_completion(task)
+	return t
+
+
+## Pose dans la scène le maillage calculé par prepare (pour le trou c, le même que celui préparé).
+static func attach(t: Terrain, c: Course, parent: Node3D, mat: Material) -> Terrain:
+	t.course = c
+	var area := t._area
 	for i in t._jobs.size():
 		var arrays: Array = t._out[i]
 		if arrays.is_empty():
@@ -123,15 +136,9 @@ func area() -> Rect2:
 	return _area
 
 
-## Creux ajouté aux bunkers (affichage seulement) : la face descend nettement sous la berge, comme
-## dans les jeux, au lieu des 40 cm du relevé. La balle posée dans le sable suit ce creux (golf_world).
-const SAND_DIP := 0.4
-
+## Creux ajouté aux bunkers : le même que suit la balle qui roule (Course.sand_dip).
 func sand_dip(x: float, y: float) -> float:
-	var s := course.map.sdf(CourseMap.Ch.SAND, x, y)
-	if s > -0.2:
-		return 0.0
-	return SAND_DIP * smoothstep(-0.2, -2.2, s)
+	return course.sand_dip(x, y)
 
 
 static func _has_sand(c: Course, r: Rect2) -> bool:
@@ -436,7 +443,10 @@ func _build_sand_tile(k: int, hs: PackedFloat32Array, w: int) -> void:
 	for cj in nc:
 		for ci in nc:
 			var sd := course.map.sdf(CourseMap.Ch.SAND, x0 + ci + 0.5, y0 + cj + 0.5)
-			fine[cj * nc + ci] = 1 if (sd > -2.9 and sd < 0.9) else 0
+			# Une case du rectangle du green n'est pas fine : le bord du green suit des droites de 1 m, la tuile aussi
+			# (sinon, une fente laissait voir le ciel dans une fosse à cheval sur ce bord)
+			var au_green := cut.size.x > 0.0 and cut.has_point(Vector2(x0 + ci + 0.5, y0 + cj + 0.5))
+			fine[cj * nc + ci] = 1 if (sd > -2.9 and sd < 0.9 and not au_green) else 0
 	# Milieux d'arêtes qui ne sont pas entre deux cases fines : sur la droite
 	for j in n + 1:
 		for i in n + 1:

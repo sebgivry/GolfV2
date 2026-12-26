@@ -42,10 +42,15 @@ const DEFAULT_LEVEL := 1
 enum Kind { PUTT, FULL }
 ## Type de coup complet
 ## (l'ordre ne change jamais : il est enregistré dans les coups rejoués par le serveur)
-enum Style { FULL, PUNCH, LOB, CHIP, BUMP }
-const STYLE_NAMES := ["Complet", "Punch", "Lob", "Chip", "Roulé"]
-const STYLE_DETAILS := ["Élan complet", "Balle basse sous le vent", "Haute et molle, s'arrête vite",
-	"Petit coup près du green : vole un peu, roule", "Balle rasante qui roule jusqu'au trou"]
+## Les types de coups usuels des jeux de golf actuels : complet, punch (sous les branches, sous le
+## vent), rasant (bois ou long fer très bas), pitch (approche haute qui mord), lob (très haute),
+## chip, roulé (bump and run) et explosion (sortie de fosse).
+enum Style { FULL, PUNCH, LOB, CHIP, BUMP, PITCH, SPLASH, STINGER }
+const STYLE_NAMES := ["Complet", "Punch", "Lob", "Chip", "Roulé", "Pitch", "Explosion", "Rasant"]
+const STYLE_DETAILS := ["Élan complet", "Balle basse sous le vent ou les branches", "Très haute et molle, s'arrête vite",
+	"Petit coup près du green : vole un peu, roule", "Balle rasante qui roule jusqu'au trou",
+	"Approche haute avec effet : se pose et mord", "Dans le sable : la balle sort avec le sable, haute et courte",
+	"Bois ou long fer très bas et perçant : roule loin"]
 const CTL_MAX := 2 ## réglage de l'effet : de -2 à +2
 
 var kind := Kind.PUTT
@@ -105,11 +110,16 @@ func is_valid() -> bool:
 	return style_allowed(style, club)
 
 
-## Le lob se joue seulement avec un cocheur; le punch, pas avec un bois.
+## Quel bâton pour quel coup : le lob et l'explosion avec un cocheur, le pitch avec un fer 9 ou un
+## cocheur, le rasant avec un bois, l'hybride ou un long fer, le punch pas avec un bois.
 static func style_allowed(p_style: Style, p_club: int) -> bool:
 	match p_style:
-		Style.LOB:
+		Style.LOB, Style.SPLASH:
 			return Clubs.is_wedge(p_club)
+		Style.PITCH:
+			return p_club >= 10
+		Style.STINGER:
+			return p_club >= 1 and p_club <= 6
 		Style.PUNCH:
 			return p_club >= 4
 		Style.CHIP: # fers et cocheurs
@@ -119,16 +129,28 @@ static func style_allowed(p_style: Style, p_club: int) -> bool:
 	return true
 
 
-## Les coups qui ont du sens ici, selon la distance au drapeau (m) et le lie (comme dans les
-## jeux de golf réalistes : on ne propose pas un roulé à 150 m ni un punch dans une fosse).
+## Les coups qui ont du sens ici, selon la distance au drapeau (m) et le lie (comme dans les jeux
+## de golf actuels : pas de roulé à 150 m, pas de rasant dans le rough, l'explosion dans le sable).
+## Le premier est celui qu'on propose d'office.
 static func styles_for(dist_m: float, lie: int) -> Array:
-	if lie == Course.Surface.SAND:
-		return [Style.FULL, Style.LOB] if dist_m < 60.0 else [Style.FULL]
+	match lie:
+		Course.Surface.SAND:
+			return [Style.SPLASH, Style.FULL] if dist_m < 60.0 else [Style.FULL]
+		Course.Surface.ROUGH, Course.Surface.DEEP_ROUGH:
+			# Dans l'herbe haute, la balle ne roule pas bien : pas de roulé ni de rasant
+			if dist_m < 35.0:
+				return [Style.CHIP, Style.PITCH, Style.LOB, Style.FULL]
+			if dist_m < 100.0:
+				return [Style.FULL, Style.PITCH, Style.PUNCH, Style.LOB]
+			return [Style.FULL, Style.PUNCH]
+		Course.Surface.FRINGE:
+			return [Style.CHIP, Style.BUMP, Style.PITCH, Style.LOB] if dist_m < 35.0 \
+				else [Style.FULL, Style.PITCH, Style.PUNCH, Style.LOB]
 	if dist_m < 35.0:
-		return [Style.CHIP, Style.BUMP, Style.LOB, Style.FULL]
+		return [Style.CHIP, Style.BUMP, Style.PITCH, Style.LOB, Style.FULL]
 	if dist_m < 100.0:
-		return [Style.FULL, Style.PUNCH, Style.LOB]
-	return [Style.FULL, Style.PUNCH]
+		return [Style.FULL, Style.PITCH, Style.PUNCH, Style.LOB]
+	return [Style.FULL, Style.PUNCH, Style.STINGER]
 
 
 ## Difficulté de la jauge : plus le coup est difficile, plus elle redescend vite.
@@ -143,6 +165,12 @@ func speed_factor() -> float:
 		k *= 0.85
 	elif style == Style.LOB:
 		k *= 0.55
+	elif style == Style.STINGER:
+		k *= 0.8 # balle basse avec un long bâton : délicat
+	elif style == Style.PITCH:
+		k *= 0.85
+	elif style == Style.SPLASH:
+		k *= 0.85
 	elif style == Style.CHIP or style == Style.BUMP:
 		k *= 0.95 # petit geste : à peine plus difficile qu'un putt
 	# Effet demandé : la jauge va plus vite, encore plus avec un long bâton (qui donne plus d'effet)

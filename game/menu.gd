@@ -1,25 +1,27 @@
 class_name MainMenu
 extends Control
 ## Les menus de GolfPro, refaits d'après les conventions des jeux de golf mobiles populaires :
-##   - une barre de profil en haut (golfeur, niveau, record), le logo, le décor 3D en fond;
+##   - une barre de profil en haut (golfeur, niveau, record), le logo, une image du parcours en fond
+##     (assets/menu/fond_*.jpg, faites par tools/menu/fond.gd) : aucun trou n'est chargé pour le menu;
 ##   - l'accueil : le parcours en vedette (avec le plan illustré du trou) et un gros bouton JOUER;
-##   - une barre d'onglets en bas : Jouer, Carrière (records et dernières rondes), Aide, Réglages;
-##   - « Nouvelle ronde » : le parcours, le niveau (sélecteur), puis COMMENCER;
+##   - une barre d'onglets en bas : Jouer, Stats (game/career_page.gd), Aide, Réglages;
+##   - « Nouvelle ronde » : 18 trous, aller ou retour, le niveau, puis COMMENCER (le trou se charge là);
 ##   - en partie, le bouton ☰ ouvre la PAUSE : le trou en cours, Reprendre, la carte de pointage,
 ##     Recommencer le trou, Réglages, Aide et Quitter vers l'accueil;
 ##   - les réglages en interrupteurs, regroupés (Jeu, Son, Graphismes).
 ## Le style commun (polices, boutons en relief, icônes) est dans menu_style.gd.
 ## Ce fichier n'affiche que les menus : main.gd branche les boutons sur le jeu.
 
-signal course_chosen(index: int)
+signal course_chosen(index: int, format: String)
 signal level_chosen(index: int)
 signal quality_chosen(index: int)
 signal putting_practice
 signal resume
 signal restart
 signal scorecard
+signal bench
 
-const TABS := [["accueil", "Jouer", "drapeau"], ["carriere", "Carrière", "carriere"], ["aide", "Aide", "aide"],
+const TABS := [["accueil", "Jouer", "drapeau"], ["carriere", "Stats", "carriere"], ["aide", "Aide", "aide"],
 	["reglages", "Réglages", "reglages"]]
 
 var b_resume: Button
@@ -28,6 +30,7 @@ var b_putt: Button
 var b_music: Button
 var b_sfx: Button
 var b_grass: Button
+var b_arbres: Button
 var b_fps: Button
 var b_coach: Button
 var b_vibe: Button
@@ -58,12 +61,26 @@ var _record_chip: Label
 var _hero: Dictionary = {} ## libellés de la carte du parcours (accueil)
 var _round_card: Dictionary = {} ## libellés de la carte du parcours (nouvelle ronde)
 var _pause: Dictionary = {} ## libellés de la pause
-var _career: VBoxContainer
+var _career: CareerPage
+var _past: VBoxContainer ## carte d'une ronde passée (page « ronde »)
+var _format := "18" ## format de la prochaine ronde (RoundStats.FORMATS)
+var _format_buttons: Array[Button] = []
+var _back_image: TextureRect
+var _back_tw: Tween
+var _hole_info := {} ## le trou en cours (set_hole), pour la carte de l'accueil
+var _ask: Control ## question oui / non par-dessus le menu
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	# L'image du parcours; en pause, elle disparaît et on voit le trou en cours
+	_back_image = TextureRect.new()
+	_back_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_back_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_back_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_back_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_back_image)
 	# Le parcours derrière, assombri en dégradé : clair en haut (on voit le golfeur), sombre en bas
 	_shade = TextureRect.new()
 	var g := Gradient.new()
@@ -115,6 +132,7 @@ func _ready() -> void:
 	_build_career(holder)
 	_build_options(holder)
 	_build_help(holder)
+	_past = _scroll_page(holder, "ronde", "CARTE DE LA RONDE")
 	_build_tabbar(root)
 	show_page("accueil")
 
@@ -137,7 +155,7 @@ func _build_topbar(parent: Control) -> void:
 	parent.add_child(_topbar)
 	# Profil : avatar rond, « Golfeur » et le niveau
 	var prof := PanelContainer.new()
-	var sb := MenuStyle.box(Color(MenuStyle.NIGHT, 0.7), 44, Color(1, 1, 1, 0.12), 2, 0)
+	var sb := _pill_box()
 	sb.content_margin_left = 8
 	sb.content_margin_right = 30
 	sb.content_margin_top = 8
@@ -148,7 +166,14 @@ func _build_topbar(parent: Control) -> void:
 	ph.add_theme_constant_override("separation", 16)
 	prof.add_child(ph)
 	var av := PanelContainer.new()
-	var avs := MenuStyle.box(MenuStyle.GOLD, 36, Color.WHITE, 3, 6)
+	var avs: StyleBox = MenuStyle.skin("rond", "or")
+	if avs == null:
+		avs = MenuStyle.box(MenuStyle.GOLD, 36, Color.WHITE, 3, 6)
+	else:
+		avs.content_margin_left = 6
+		avs.content_margin_right = 6
+		avs.content_margin_top = 4
+		avs.content_margin_bottom = 10
 	av.add_theme_stylebox_override("panel", avs)
 	av.custom_minimum_size = Vector2(72, 72)
 	ph.add_child(av)
@@ -165,7 +190,7 @@ func _build_topbar(parent: Control) -> void:
 	_topbar.add_child(sp)
 	# Record sur le parcours
 	var rec := PanelContainer.new()
-	var rs := MenuStyle.box(Color(MenuStyle.NIGHT, 0.7), 44, Color(1, 1, 1, 0.12), 2, 0)
+	var rs := _pill_box()
 	rs.content_margin_left = 20
 	rs.content_margin_right = 28
 	rs.content_margin_top = 10
@@ -182,6 +207,14 @@ func _build_topbar(parent: Control) -> void:
 	rh.add_child(rv)
 	MenuStyle.label(rv, "RECORD", 18, MenuStyle.DIM, "gras")
 	_record_chip = MenuStyle.title(rv, "—", 36)
+
+
+## Pastille en relief de la barre du haut (profil, record).
+func _pill_box() -> StyleBox:
+	var sb: StyleBox = MenuStyle.skin("bouton_p", "verre", false, 0.94)
+	if sb == null:
+		sb = MenuStyle.box(Color(MenuStyle.NIGHT, 0.7), 44, Color(1, 1, 1, 0.12), 2, 0)
+	return sb
 
 
 # ---------------------------------------------------------------- accueil
@@ -213,8 +246,8 @@ func _build_logo(parent: Control) -> Control:
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 4)
 	logo.add_child(h)
-	MenuStyle.title(h, "GOLF", 150)
-	MenuStyle.title(h, "PRO", 150, MenuStyle.GOLD)
+	MenuStyle.raised_text(MenuStyle.title(h, "GOLF", 150), Color("#0b1a3a"), 14)
+	MenuStyle.raised_text(MenuStyle.title(h, "PRO", 150, MenuStyle.GOLD), Color("#6b3d00"), 14)
 	var tag := MenuStyle.label(logo, "LE VRAI GOLF, DANS TA POCHE", 26, Color(1, 1, 1, 0.85), "gras")
 	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tag.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
@@ -231,6 +264,7 @@ func _build_home(holder: Control) -> void:
 	b_resume.pressed.connect(func(): resume.emit())
 	b_new = MenuStyle.big_button(col, "JOUER", "Ronde de 18 trous", MenuStyle.GREEN, MenuStyle.GREEN_EDGE)
 	b_new.pressed.connect(show_page.bind("parcours"))
+	b_new.name = "NouvelleRonde"
 	b_putt = MenuStyle.big_button(col, "ENTRAÎNEMENT", "Putting", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 48)
 	b_putt.pressed.connect(func(): putting_practice.emit())
 
@@ -238,14 +272,8 @@ func _build_home(holder: Control) -> void:
 ## Carte d'un parcours : texte à gauche, plan illustré du trou 1 à droite.
 func _course_card(parent: Control, home: bool) -> Dictionary:
 	var p := PanelContainer.new()
-	var sb := MenuStyle.box(MenuStyle.CARD, 34, MenuStyle.GOLD if not home else Color(1, 1, 1, 0.1), 3 if not home else 2, 0)
+	var sb := MenuStyle.panel_box(16, 0.96, "" if home else "clair")
 	sb.content_margin_left = 30
-	sb.content_margin_right = 16
-	sb.content_margin_top = 16
-	sb.content_margin_bottom = 16
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	sb.shadow_size = 16
-	sb.shadow_offset = Vector2(0, 8)
 	p.add_theme_stylebox_override("panel", sb)
 	parent.add_child(p)
 	var h := HBoxContainer.new()
@@ -268,18 +296,50 @@ func _course_card(parent: Control, home: bool) -> Dictionary:
 	out.chips = chips
 	out.note = MenuStyle.label(v, "", 24, Color(1, 1, 1, 0.75), "texte")
 	out.note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var img := MenuStyle.rounded_image(h, MenuStyle.hole_plan(1), Vector2(220, 320), 24)
-	var badge := MenuStyle.chip(img, "TROU 1", Color(MenuStyle.NIGHT, 0.8), MenuStyle.INK)
-	badge.position = Vector2(12, 12)
+	out.img = MenuStyle.rounded_image(h, MenuStyle.hole_plan(1), Vector2(220, 300), 24)
+	out.badge = MenuStyle.chip(out.img, "TROU 1", Color(MenuStyle.NIGHT, 0.8), MenuStyle.INK)
+	out.badge.position = Vector2(12, 12)
 	return out
 
 
-func _fill_course_card(c: Dictionary, e: Dictionary) -> void:
+func _card_hole(c: Dictionary, n: int) -> void:
+	(c.img.get_node("Image") as TextureRect).texture = MenuStyle.hole_plan(n)
+	c.badge.text = "TROU %d" % n
+
+
+## Les trous du parcours affiché (vrai parcours), dans l'ordre.
+func _course_holes() -> Array:
+	if _courses.is_empty() or _courses[_course_sel].get("kind", "") != "donnees":
+		return []
+	return CourseMap.course_data(_courses[_course_sel].get("layout", "")).get("trous", [])
+
+
+## La carte de l'accueil : la ronde en cours s'il y en a une, sinon le parcours.
+func _fill_hero() -> void:
+	if not _in_game or _hole_info.is_empty():
+		_hero.kicker.text = "PARCOURS EN VEDETTE"
+		_fill_course_card(_hero, _courses[0])
+		_card_hole(_hero, 1)
+		return
+	_hero.kicker.text = "RONDE EN COURS"
+	_hero.name.text = "TROU %d" % _hole_info.n
+	_hero.where.text = "%s · normale %d · %d v" % [_hole_info.course, _hole_info.par, _hole_info.yards]
+	for ch in _hero.chips.get_children():
+		ch.queue_free()
+	MenuStyle.chip(_hero.chips, "SCORE %s" % str(_hole_info.score).to_upper())
+	MenuStyle.chip(_hero.chips, "COUP %s" % _hole_info.stroke)
+	MenuStyle.chip(_hero.chips, str(_hole_info.level).to_upper())
+	_hero.note.text = "La ronde reprend exactement où tu l'as laissée."
+	_card_hole(_hero, _hole_info.n)
+
+
+## first, last : les trous joués (format de la ronde).
+func _fill_course_card(c: Dictionary, e: Dictionary, first := 1, last := 18) -> void:
 	c.name.text = e.get("name", "")
 	for ch in c.chips.get_children():
 		ch.queue_free()
 	if e.get("kind", "") == "donnees":
-		var holes: Array = CourseMap.course_data(e.get("layout", "")).get("trous", [])
+		var holes: Array = CourseMap.course_data(e.get("layout", "")).get("trous", []).slice(first - 1, last)
 		var par := 0
 		var yards := 0
 		for hh in holes:
@@ -319,9 +379,17 @@ func _build_round(holder: Control) -> void:
 	_header(col, "NOUVELLE RONDE", show_page.bind("accueil"))
 	_spacer(col)
 	_round_card = _course_card(col, false)
+	var fc := MenuStyle.card(col, 26)
+	MenuStyle.label(fc, "TA RONDE", 24, MenuStyle.GOLD, "gras")
+	var names := []
+	for k in RoundStats.FORMATS:
+		names.append(RoundStats.FORMATS[k][2])
+	_format_buttons = segmented(fc, names, func(i: int):
+		_format = RoundStats.FORMATS.keys()[i]
+		_fill_round())
 	var card := MenuStyle.card(col)
 	MenuStyle.label(card, "TON NIVEAU", 24, MenuStyle.GOLD, "gras")
-	var seg := _segmented(card, Shot.LEVEL_NAMES, func(i: int): level_chosen.emit(i))
+	var seg := segmented(card, Shot.LEVEL_NAMES, func(i: int): level_chosen.emit(i))
 	_level_buttons = seg
 	_level_detail = MenuStyle.label(card, "", 26, MenuStyle.DIM, "demi")
 	_level_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -330,7 +398,12 @@ func _build_round(holder: Control) -> void:
 	_info_row(info, "drapeau", "Drapeaux", "Nouvelles positions à chaque ronde")
 	_info_row(info, "golfeur", "Départs", "Blancs")
 	var go := MenuStyle.big_button(col, "COMMENCER", "", MenuStyle.GREEN, MenuStyle.GREEN_EDGE)
-	go.pressed.connect(func(): course_chosen.emit(_course_sel))
+	go.pressed.connect(func():
+		if _in_game:
+			ask("REMPLACER TA RONDE ?", "Ta ronde en cours, au trou %d, sera abandonnée. Elle ne comptera pas dans tes rondes." % _hole_info.get("n", 1),
+				"COMMENCER", func(): course_chosen.emit(_course_sel, _format))
+		else:
+			course_chosen.emit(_course_sel, _format))
 
 
 func _info_row(parent: Control, icon: String, title: String, value: String) -> HBoxContainer:
@@ -345,8 +418,24 @@ func _info_row(parent: Control, icon: String, title: String, value: String) -> H
 	return h
 
 
+## La page « Nouvelle ronde » selon le format et le niveau choisis.
+func _fill_round() -> void:
+	set_segment(_format_buttons, RoundStats.FORMATS.keys().find(_format))
+	if _courses.is_empty():
+		return
+	var f: Array = RoundStats.FORMATS[_format]
+	_fill_course_card(_round_card, _courses[_course_sel], f[0], f[1])
+	_card_hole(_round_card, f[0])
+	var note := "© contributeurs OpenStreetMap"
+	if records_source.is_valid():
+		var top := RoundStats.leaderboard(records_source.call(), str(_courses[_course_sel].id), _format, _level)
+		note = ("Pas encore de record à ce niveau" if top.is_empty() else \
+			"Ton record à ce niveau : %d (%s)" % [int(top[0].total), MenuStyle.diff_text(int(top[0].diff))]) + "\n" + note
+	_round_card.note.text = note
+
+
 ## Sélecteur à pastilles (niveau, qualité) : une rangée de boutons, un seul choisi.
-func _segmented(parent: Control, names: Array, on_pick: Callable) -> Array[Button]:
+func segmented(parent: Control, names: Array, on_pick: Callable) -> Array[Button]:
 	var p := PanelContainer.new()
 	var sb := MenuStyle.box(Color(0, 0, 0, 0.3), 30, Color(0, 0, 0, 0), 0, 6)
 	p.add_theme_stylebox_override("panel", sb)
@@ -369,7 +458,7 @@ func _segmented(parent: Control, names: Array, on_pick: Callable) -> Array[Butto
 	return out
 
 
-func _set_segment(buttons: Array[Button], sel: int) -> void:
+func set_segment(buttons: Array[Button], sel: int) -> void:
 	for k in buttons.size():
 		var on := k == sel
 		if on:
@@ -388,19 +477,20 @@ func set_courses(list: Array[Dictionary]) -> void:
 	_course_sel = 0
 	if list.is_empty():
 		return
-	_fill_course_card(_hero, list[0])
-	_fill_course_card(_round_card, list[0])
-	_round_card.note.text = "Le vrai parcours, recréé au LiDAR · © contributeurs OpenStreetMap"
+	_fill_hero()
+	_fill_round()
 	_refresh_records()
 
 
 ## Montre le niveau choisi.
 func set_level(i: int) -> void:
 	_level = i
-	_set_segment(_level_buttons, i)
+	set_segment(_level_buttons, i)
 	if _level_detail != null:
 		_level_detail.text = Shot.LEVEL_DETAILS[i]
 	_profile_level.text = "Niveau " + Shot.LEVEL_NAMES[i]
+	_fill_round()
+	_refresh_records()
 
 
 # ---------------------------------------------------------------- pause (en partie)
@@ -416,10 +506,7 @@ func _build_pause(holder: Control) -> void:
 	_spacer(col)
 	# Le trou en cours : plan illustré et infos
 	var p := PanelContainer.new()
-	var sb := MenuStyle.box(MenuStyle.CARD, 34, Color(1, 1, 1, 0.1), 2, 18)
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	sb.shadow_size = 16
-	p.add_theme_stylebox_override("panel", sb)
+	p.add_theme_stylebox_override("panel", MenuStyle.panel_box(18))
 	col.add_child(p)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 26)
@@ -453,7 +540,12 @@ func _build_pause(holder: Control) -> void:
 	b_card = _tile(grid, "carte", "Carte de pointage")
 	b_card.pressed.connect(func(): scorecard.emit())
 	b_restart = _tile(grid, "recommencer", "Recommencer le trou")
-	b_restart.pressed.connect(func(): restart.emit())
+	b_restart.pressed.connect(func():
+		if int(_hole_info.get("stroke", 1)) <= 1: # rien de joué : rien à perdre
+			restart.emit()
+			return
+		ask("RECOMMENCER LE TROU ?", "Tes coups sur ce trou seront effacés, mais cette ronde ne pourra plus battre un record.",
+			"RECOMMENCER", func(): restart.emit()))
 	var b_opt := _tile(grid, "reglages", "Réglages")
 	b_opt.pressed.connect(func(): _open_from_pause("reglages"))
 	var b_help := _tile(grid, "aide", "Comment jouer")
@@ -515,8 +607,9 @@ func _open_from_pause(page: String) -> void:
 	show_page(page)
 
 
-## Le trou en cours, pour la pause. info : { n, par, yards, course, score, stroke }.
+## Le trou en cours, pour la pause et l'accueil. info : { n, par, yards, course, score, stroke, level }.
 func set_hole(info: Dictionary) -> void:
+	_hole_info = info
 	var n: int = info.get("n", 1)
 	(_pause.img.get_node("Image") as TextureRect).texture = MenuStyle.hole_plan(n)
 	_pause.course.text = str(info.get("course", "")).to_upper()
@@ -544,105 +637,13 @@ func _scroll_page(holder: Control, name: String, heading: String) -> VBoxContain
 
 
 func _build_career(holder: Control) -> void:
-	_career = _scroll_page(holder, "carriere", "CARRIÈRE")
-
-
-## Remplit la page Carrière à partir des records (RoundStats.load_records()).
-func _fill_career(r: Dictionary) -> void:
-	for ch in _career.get_children():
-		ch.queue_free()
-	var cid := str(_courses[0].get("id", "")) if not _courses.is_empty() else ""
-	var best = r.get("best", {}).get(cid, null)
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 16)
-	grid.add_theme_constant_override("v_separation", 16)
-	_career.add_child(grid)
-	_big_stat(grid, str(int(r.get("rounds", 0))), "RONDES\nJOUÉES", MenuStyle.INK)
-	if best != null:
-		_big_stat(grid, str(int(best.total)), "MEILLEURE\nRONDE (%s)" % MenuStyle.diff_text(int(best.diff)), MenuStyle.GOLD)
-	else:
-		_big_stat(grid, "—", "MEILLEURE\nRONDE", MenuStyle.GOLD)
-	_big_stat(grid, str(int(r.get("aces", 0))), "TROUS\nD'UN COUP", MenuStyle.INK)
-	# Dernières rondes
-	var card := MenuStyle.card(_career)
-	MenuStyle.label(card, "DERNIÈRES RONDES", 24, MenuStyle.GOLD, "gras")
-	var hist: Array = r.get("history", [])
-	if hist.is_empty():
-		var l := MenuStyle.label(card, "Termine une ronde de 18 trous : elle apparaîtra ici, avec ton score et tes putts.", 26, MenuStyle.DIM)
-		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	for i in mini(hist.size(), 6):
-		var e: Dictionary = hist[i]
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 16)
-		card.add_child(row)
-		var dl := MenuStyle.label(row, _date_text(str(e.get("date", ""))), 28, MenuStyle.INK, "demi")
-		dl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		MenuStyle.label(row, "%d putts" % int(e.get("putts", 0)), 24, MenuStyle.DIM)
-		var d := int(e.get("diff", 0))
-		var sc := MenuStyle.title(row, str(int(e.get("total", 0))), 44)
-		sc.custom_minimum_size.x = 80
-		sc.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		var dc := MenuStyle.chip(row, MenuStyle.diff_text(d), Color(MenuStyle.diff_color(d), 0.22), MenuStyle.diff_color(d))
-		dc.custom_minimum_size.x = 90
-		dc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	# Meilleur score sur chaque trou
-	var card2 := MenuStyle.card(_career)
-	MenuStyle.label(card2, "TES MEILLEURS TROUS", 24, MenuStyle.GOLD, "gras")
-	var holes: Array = []
-	if not _courses.is_empty() and _courses[0].get("kind", "") == "donnees":
-		holes = CourseMap.course_data(_courses[0].get("layout", "")).get("trous", [])
-	var hg := GridContainer.new()
-	hg.columns = 9
-	hg.add_theme_constant_override("h_separation", 8)
-	hg.add_theme_constant_override("v_separation", 8)
-	card2.add_child(hg)
-	var bh: Dictionary = r.get("best_hole", {})
-	for i in holes.size():
-		var n := i + 1
-		var par := int(holes[i].get("normale", 4))
-		var b := int(bh.get("%s:%d" % [cid, n], -1))
-		var cell := VBoxContainer.new()
-		cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		cell.add_theme_constant_override("separation", 2)
-		hg.add_child(cell)
-		var nl := MenuStyle.label(cell, str(n), 20, MenuStyle.DIM, "gras")
-		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var v := MenuStyle.title(cell, "·" if b < 0 else str(b), 38, MenuStyle.FAINT if b < 0 else MenuStyle.INK)
-		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.custom_minimum_size = Vector2(0, 62)
-		v.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		if b > 0:
-			var k := clampi(b - par + 2, 0, 4)
-			var sb := MenuStyle.box(MenuStyle.SCORE_COLORS[k] if k != 2 else Color(1, 1, 1, 0.08), 31 if k < 2 else 10, Color(0, 0, 0, 0), 0, 0)
-			v.add_theme_stylebox_override("normal", sb)
-	var legend := MenuStyle.label(card2, "Rouge : sous la normale · bleu : au-dessus", 24, MenuStyle.DIM)
-	legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-
-func _big_stat(parent: Control, value: String, caption: String, color: Color) -> void:
-	var p := PanelContainer.new()
-	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	p.add_theme_stylebox_override("panel", MenuStyle.box(MenuStyle.CARD, 28, Color(1, 1, 1, 0.08), 2, 20))
-	parent.add_child(p)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 0)
-	p.add_child(v)
-	var l := MenuStyle.title(v, value, 84, color)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	var c := MenuStyle.label(v, caption, 22, MenuStyle.DIM, "gras")
-	c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-
-
-const MONTHS := ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
-
-
-## « 2026-12-18 » → « 18 déc. 2026 ».
-func _date_text(iso: String) -> String:
-	var p := iso.split("-")
-	if p.size() != 3:
-		return iso
-	return "%d %s %s" % [int(p[2]), MONTHS[clampi(int(p[1]) - 1, 0, 11)], p[0]]
+	_career = CareerPage.new()
+	_scroll_page(holder, "carriere", "STATISTIQUES").add_child(_career)
+	_career.build(self)
+	_career.round_opened.connect(func(e: Dictionary):
+		CareerPage.fill_round(_past, e)
+		(_past.get_parent() as ScrollContainer).scroll_vertical = 0
+		show_page("ronde"))
 
 
 func _refresh_records() -> void:
@@ -650,11 +651,13 @@ func _refresh_records() -> void:
 		return
 	var r: Dictionary = records_source.call()
 	var cid := str(_courses[0].get("id", "")) if not _courses.is_empty() else ""
-	var best = r.get("best", {}).get(cid, null)
-	_record_chip.text = "—" if best == null else "%d (%s)" % [int(best.total), MenuStyle.diff_text(int(best.diff))]
-	_hero.note.text = "Pas encore de ronde complète : à toi de jouer !" if best == null else \
-		"Ton record : %d (%s) · %d ronde%s" % [int(best.total), MenuStyle.diff_text(int(best.diff)), int(r.rounds), "s" if int(r.rounds) > 1 else ""]
-	_fill_career(r)
+	# Le record affiché est celui des 18 trous au niveau choisi
+	var top := RoundStats.leaderboard(r, cid, "18", _level)
+	_record_chip.text = "—" if top.is_empty() else "%d (%s)" % [int(top[0].total), MenuStyle.diff_text(int(top[0].diff))]
+	if not _in_game:
+		_hero.note.text = "Pas encore de record à ce niveau : à toi de jouer !" if top.is_empty() else \
+			"À battre : %d (%s), le %s" % [int(top[0].total), MenuStyle.diff_text(int(top[0].diff)), CareerPage.date_text(str(top[0].date))]
+	_career.fill(r, cid, _course_holes().map(func(h: Dictionary) -> int: return int(h.get("normale", 4))))
 
 
 # ---------------------------------------------------------------- réglages
@@ -672,12 +675,16 @@ func _build_options(holder: Control) -> void:
 	q.add_theme_constant_override("separation", 12)
 	gfx.add_child(q)
 	MenuStyle.label(q, "Qualité 3D", 32, MenuStyle.INK, "demi")
-	_quality_buttons = _segmented(q, GameUI.QUALITY_NAMES, func(i: int): quality_chosen.emit(i))
-	var qd := MenuStyle.label(q, "Équilibrée : fluide partout. Haute : ombres des arbres en temps réel. Économie : si le jeu saccade.", 24, MenuStyle.DIM)
+	_quality_buttons = segmented(q, GameUI.QUALITY_NAMES, func(i: int): quality_chosen.emit(i))
+	var qd := MenuStyle.label(q, "Équilibrée (conseillée) : bords lissés 2x. Haute : bords lissés 4x, pleine résolution, pour les téléphones puissants. Économie : sans lissage, résolution réduite et arbres légers, pour les téléphones plus anciens.", 24, MenuStyle.DIM)
 	qd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_row_line(gfx)
 	b_grass = _toggle(gfx, "Herbe 3D", "Brins d'herbe dans le rough. Coupe-la si le jeu saccade.")
+	b_arbres = _toggle(gfx, "Arbres légers (essai)", "Sans les grappes de feuilles dessinées : si le jeu saccade. Au trou suivant.")
 	b_fps = _toggle(gfx, "Compteur FPS", "Images par seconde, en haut de l'écran.")
+	_row_line(gfx)
+	var bb := MenuStyle.big_button(gfx, "BANC D'ESSAI FPS", "Environ 1 minute 30, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)
+	bb.pressed.connect(func(): bench.emit())
 	var version := str(ProjectSettings.get_setting("application/config/version", ""))
 	var ver := MenuStyle.label(list, "GolfPro" + (" · version " + version if version != "" else ""), 24, MenuStyle.FAINT)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -746,7 +753,11 @@ func set_fps_label(on: bool) -> void:
 
 
 func set_quality_label(q: int) -> void:
-	_set_segment(_quality_buttons, q)
+	set_segment(_quality_buttons, q)
+
+
+func set_arbres_label(on: bool) -> void:
+	_set_toggle(b_arbres, on)
 
 
 func set_grass_label(on: bool) -> void:
@@ -836,10 +847,13 @@ func _style_tabs() -> void:
 	for k in _tab_buttons:
 		var b: Button = _tab_buttons[k]
 		var on: bool = k == _page
-		var sb := MenuStyle.box(Color(1, 1, 1, 0.08) if on else Color(0, 0, 0, 0), 26, Color(0, 0, 0, 0), 0, 0)
-		if on:
-			sb.border_color = MenuStyle.GOLD
-			sb.border_width_top = 5
+		var sb: StyleBox = MenuStyle.skin("bouton_p", "bleu") if on else null
+		if sb == null:
+			var f := MenuStyle.box(Color(1, 1, 1, 0.08) if on else Color(0, 0, 0, 0), 26, Color(0, 0, 0, 0), 0, 0)
+			if on:
+				f.border_color = MenuStyle.GOLD
+				f.border_width_top = 5
+			sb = f
 		for s in ["normal", "hover", "pressed", "hover_pressed"]:
 			b.add_theme_stylebox_override(s, sb)
 		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
@@ -849,7 +863,7 @@ func _style_tabs() -> void:
 
 # ---------------------------------------------------------------- navigation
 
-## Affiche une page : "accueil", "parcours", "pause", "carriere", "reglages" ou "aide".
+## Affiche une page : "accueil", "parcours", "pause", "carriere", "ronde", "reglages" ou "aide".
 func show_page(page: String) -> void:
 	if page == "accueil" or page == "pause" or page == "parcours":
 		_from_pause = false
@@ -860,6 +874,9 @@ func show_page(page: String) -> void:
 	_tabbar.visible = tab_page
 	_topbar.visible = page in ["accueil", "parcours"]
 	_shade_dark.visible = page not in ["accueil", "parcours"]
+	_show_back("" if page == "pause" or _from_pause else ("accueil" if page == "accueil" else "ronde"))
+	if page == "parcours":
+		_fill_round()
 	# Sur les pages d'onglet, pas de bouton Retour (sauf venues de la pause)
 	for k in ["carriere", "reglages", "aide"]:
 		var back := _pages[k].find_child("Retour", true, false) as Button
@@ -877,16 +894,72 @@ func go_back() -> bool:
 		_from_pause = false
 		show_page("pause")
 		return true
+	if _ask != null:
+		_close_ask()
+		return true
+	if _page == "ronde":
+		show_page("carriere")
+		return true
 	if _page == "accueil" or _page == "pause":
 		return false
 	show_page("accueil")
 	return true
 
 
+## L'image derrière le menu : "accueil", "ronde", ou "" (le trou en cours). Un lent mouvement la rend vivante.
+func _show_back(name: String) -> void:
+	_back_image.visible = name != ""
+	if name == "":
+		return
+	var tex: Texture2D = load("res://assets/menu/fond_%s.jpg" % name)
+	if _back_image.texture == tex and _back_tw != null:
+		return
+	_back_image.texture = tex
+	if _back_tw != null:
+		_back_tw.kill()
+	_back_image.scale = Vector2.ONE
+	_back_image.pivot_offset_ratio = Vector2(0.5, 0.35)
+	_back_tw = create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_back_tw.tween_property(_back_image, "scale", Vector2.ONE * 1.06, 14.0)
+	_back_tw.tween_property(_back_image, "scale", Vector2.ONE, 14.0)
+
+
+## Question oui / non par-dessus le menu.
+func ask(heading: String, text: String, yes: String, on_yes: Callable) -> void:
+	_close_ask()
+	var shade := ColorRect.new()
+	shade.color = Color(0, 0, 0, 0.6)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(shade)
+	_ask = shade
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.add_child(center)
+	var v := MenuStyle.card(center, 40)
+	v.custom_minimum_size.x = 820
+	MenuStyle.title(v, heading, 60).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var l := MenuStyle.label(v, text, 30, MenuStyle.DIM, "demi")
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var ok := MenuStyle.big_button(v, yes, "", MenuStyle.GREEN, MenuStyle.GREEN_EDGE, MenuStyle.INK, 130, 52)
+	ok.pressed.connect(func():
+		_close_ask()
+		on_yes.call())
+	_link(v, "Annuler").pressed.connect(_close_ask)
+
+
+func _close_ask() -> void:
+	if _ask != null:
+		_ask.queue_free()
+		_ask = null
+
+
 ## Ouvre le menu. in_game : une partie est en cours (bouton Continuer); pause : ouvrir la pause
 ## (bouton ☰ en partie) plutôt que l'accueil. info : où en est la partie (« Trou 3 · +1 »).
 func open(in_game: bool, info: String, pause := false) -> void:
 	_in_game = in_game
+	_close_ask()
+	_fill_hero()
 	b_resume.visible = in_game
 	MenuStyle.set_big_text(b_resume, "CONTINUER", info if info != "" else "Reprendre la partie en cours")
 	# En partie, « Jouer » devient « Nouvelle ronde », plus petit et en bleu (en second)
@@ -896,7 +969,7 @@ func open(in_game: bool, info: String, pause := false) -> void:
 		b_new.custom_minimum_size.y = 120
 		(b_new.find_child("Titre", true, false) as Label).add_theme_font_size_override("font_size", 48)
 	else:
-		MenuStyle.set_big_text(b_new, "JOUER", "Ronde de 18 trous · niveau " + Shot.LEVEL_NAMES[_level])
+		MenuStyle.set_big_text(b_new, "JOUER", "18 trous, aller ou retour")
 		MenuStyle.bevel(b_new, MenuStyle.GREEN, MenuStyle.GREEN_EDGE, 34, 12)
 		b_new.custom_minimum_size.y = 168
 		(b_new.find_child("Titre", true, false) as Label).add_theme_font_size_override("font_size", 64)

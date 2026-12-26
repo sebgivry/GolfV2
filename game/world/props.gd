@@ -64,23 +64,26 @@ static func make_ball_shadow() -> MeshInstance3D:
 
 ## Trou : fond noir, paroi qui s'assombrit, liner blanc sur le bord intérieur.
 static func make_cup() -> MeshInstance3D:
-	return flat_decal(0.108, radial([[0.0, Color("#020403")], [0.6, Color("#0b0f0c")], [0.8, Color("#2a2d2a")],
-		[0.84, Color.WHITE], [0.97, Color("#e6e6dc")], [1.0, Color(0.23, 0.35, 0.2, 0.0)]]))
+	# Liner blanc fin et un peu cassé, juste sous le bord (épais et blanc pur, il faisait un « pot » en relief)
+	return flat_decal(0.108, radial([[0.0, Color("#010201")], [0.7, Color("#060807")], [0.86, Color("#1c201c")],
+		[0.89, Color("#cfd0c4")], [0.93, Color("#b9bbae")], [0.95, Color("#2b3a24")], [1.0, Color(0.23, 0.35, 0.2, 0.0)]]))
 
 
 ## Le trou en 3D (le gazon est découpé au-dessus par le shader) : paroi et fond, pour voir la balle tomber.
 static func make_cup_3d() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	cm.top_radius = PuttSim.HOLE_R
-	cm.bottom_radius = PuttSim.HOLE_R
+	# 1 mm de plus que la découpe du gazon : pas de jour entre les deux
+	cm.top_radius = PuttSim.HOLE_R + 0.001
+	cm.bottom_radius = PuttSim.HOLE_R + 0.001
 	cm.height = PuttSim.CUP_DEPTH
 	cm.cap_top = false
-	cm.radial_segments = 32
+	cm.radial_segments = 48
 	mi.mesh = cm
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://game/world/cup.gdshader")
 	m.set_shader_parameter("depth", PuttSim.CUP_DEPTH)
+	m.set_shader_parameter("radius", PuttSim.HOLE_R)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -96,9 +99,11 @@ static func make_pin() -> Node3D:
 			stripes.set_pixel(i, j, Color("#f7f4ea") if (j / 9) % 2 == 1 else Color("#f0c419"))
 	var stick := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
+	# En bas, le vrai diamètre (19 mm, celui de la physique) : le poteau ne remplit pas le trou.
+	# Il descend jusqu'au fond de la coupe.
 	cm.top_radius = 0.011
-	cm.bottom_radius = 0.012
-	cm.height = 2.2
+	cm.bottom_radius = Cup.PIN_R
+	cm.height = 2.2 + Cup.DEPTH
 	cm.radial_segments = 12
 	stick.mesh = cm
 	var stm := StandardMaterial3D.new()
@@ -108,7 +113,7 @@ static func make_pin() -> Node3D:
 	stm.emission_enabled = true
 	stm.emission = Color(0.25, 0.25, 0.22)
 	stick.material_override = stm
-	stick.position.y = 1.1
+	stick.position.y = 1.1 - Cup.DEPTH * 0.5
 	pin.add_child(stick)
 	var top := MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -132,6 +137,9 @@ static func make_pin() -> Node3D:
 	pin.add_child(flag)
 	for mi: MeshInstance3D in [stick, top, flag]:
 		mi.layers = 1 | 2 # couche 2 : projette l'ombre du soleil sur le green
+	# Le mât ne projette pas d'ombre : vue de près, elle faisait une grosse barre noire sur le green
+	stick.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return pin
 
 ## La balle roule : elle tourne sur elle-même d'autant qu'elle a avancé au sol (purement visuel).

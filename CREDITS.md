@@ -14,11 +14,25 @@ The data used in this project was obtained from mocap.cs.cmu.edu. The database w
 
 Le golfeur est fabriqué par `tools/golfeur2/build_swing.py` (voir le `README.md` de ce dossier).
 
-## Feuillage des arbres
+## Arbres
 
 | Fichiers | Source | Licence |
 |---|---|---|
-| `tools/sources/leaves_*.png` (rameaux photographiés, rendus en bouquets dans `assets/arbres/` par `tools/make_clumps.py`) | ez-tree, Daniel Greenheck (<https://github.com/dgreenheck/ez-tree>, paquet npm `@dgreenheck/ez-tree`) | MIT, voir ci-dessous |
+| `assets/arbres/` (modèles allégés, écorces, cartes de feuillage, images lointaines; voir `assets/arbres/SOURCES.md`) | Poly Haven (<https://polyhaven.com>) : jacaranda_tree, tree_small_02, fir_tree_01 | CC0 1.0 (domaine public) |
+| `assets/parcours/objets/` (arbres, objets du départ et berges des trous au style « dessin ») | Création originale, modelée par les scripts de `tools/blender/` (`arbres.py`, `objets_depart.py`, `berges.py`) | Aucune ressource externe |
+
+## Sol (grain photo)
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `assets/ciel/ciel.jpg` (moitié haute du panorama, `tools/ciel/make_sky.py`) | Poly Haven : kloofendal_48d_partly_cloudy_puresky (Greg Zaal, Jarod Guest) | CC0 1.0 (domaine public) |
+| `assets/sol/photo_sol.png`, `assets/sol/photo_normales.png` (grain et relief seulement, fabriqués par `tools/sol/make_photo_ground.py`) | Poly Haven (<https://polyhaven.com>) : leafy_grass (Charlotte Baglioni), sparse_grass (Amal Kumar), sand_01 (Rob Tuytel) | CC0 1.0 (domaine public) |
+
+## Feuillage des arbustes
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `tools/sources/leaves_*.png` (rameaux photographiés, rendus en bouquets dans `assets/arbres/feuillage.png` par `tools/make_clumps.py`) | ez-tree, Daniel Greenheck (<https://github.com/dgreenheck/ez-tree>, paquet npm `@dgreenheck/ez-tree`) | MIT, voir ci-dessous |
 
 Licence MIT d'ez-tree :
 
@@ -57,7 +71,21 @@ des données du parcours (`data/longchamp/`, voir plus bas) : mêmes licences qu
 
 ## Sons et musique
 
-Synthétisés par le jeu lui-même (`tools/make_audio.py`) : aucune ressource externe.
+Musique : synthétisée par `tools/make_audio.py`, aucune ressource externe.
+
+Bruitages et ambiance : montés par `tools/make_sfx.py` à partir d'enregistrements du domaine public
+(CC0, aucune attribution exigée) et de synthèse (face du bâton, coupe, sifflement de l'élan).
+
+| Source (CC0) | Sert à |
+| --- | --- |
+| « Impact Sounds » de Kenney (kenney.nl) : gazon, neige, bois, métal, chocs sourds | Frappes, rebonds, sable, tronc, poteau, clic |
+| Freesound 174797, toiletrolltube (pierres dans un bain) | Balle dans l'eau |
+| Freesound 218304, MentalSanityOff (pas dans les feuilles) | Balle dans un arbre |
+| Freesound 187769, dwareing ; 181132 et 223127, keweldog ; 122616, urupin | Oiseaux |
+| Freesound 117504, klangfabrik | Vent |
+
+Les extraits Freesound ont été pris dans la copie du jeu de données ESC-50 (K. J. Piczak), dont le fichier
+LICENSE indique la licence de chaque extrait ; seuls des extraits marqués CC0 sont utilisés.
 
 ## Parcours Longchamp (Sherbrooke)
 
@@ -80,3 +108,9 @@ Synthétisés par le jeu lui-même (`tools/make_audio.py`) : aucune ressource ex
   leur creux dans le LiDAR quand les deux concordent.
 - Aucune image satellite (Google Maps ou autre) n'a été utilisée.
 - Avant de publier le jeu avec le nom du club, il faut l'accord du Golf et Académie Longchamp.
+
+## Sol des trous finis dans Blender
+
+| Fichiers | Source | Licence |
+|---|---|---|
+| `assets/parcours/trou_NN/sol.png` (grain et nuances du sol, cuits par `tools/blender/cuire_trou.py`) | Textures Poly Haven (<https://polyhaven.com>) : leafy_grass, sparse_grass, forest_leaves_02, coast_sand_01, forrest_ground_01 | CC0 1.0 (domaine public) |

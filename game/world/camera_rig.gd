@@ -19,7 +19,8 @@ const LANDING_LEAD := 1.6 ## on part vers le plan d'arrivée quand la chute est 
 const SHAKE_SPEED := 62.0 ## vitesse de balle (m/s) à partir de laquelle la caméra tremble à l'impact
 const RETURN_S := 1.1 ## durée du retour en douceur à l'adresse (s)
 
-const SHORT_SPEED := 32.0 ## en dessous (m/s au départ) : approche, chip : plan « court »
+const SHORT_SPEED := 32.0
+const AERIAL_DIST := 45.0 ## la balle va tomber à moins de 45 m du trou : vue d'arrivée aérienne ## en dessous (m/s au départ) : approche, chip : plan « court »
 
 enum Shot { NONE, LAUNCH, FOLLOW, LANDING, SHORT }
 
@@ -33,6 +34,7 @@ var _land_set := false
 var _start := Vector3.ZERO ## position de la balle à l'impact
 var _addr := Vector3.ZERO ## position de la caméra à l'impact
 var _seed := 0.0
+var _aerial := false ## plan d'arrivée vu d'en haut (balle qui arrive au green)
 var _side := 1.0 ## plan d'arrivée : côté choisi (1 = droite, -1 = gauche), celui sans arbres
 var trees: TreeField ## arbres du trou (lus seulement) : le plan d'arrivée les évite
 
@@ -107,9 +109,11 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 	if state != Shot.LANDING and f.phase == FlightSim.Phase.AIR and vel.y < 0.0:
 		var land := _predict_land(f, ground)
 		var long_shot := Vector2(land.x - _start.x, land.z - _start.z).length() > LANDING_MIN
+		var to_green := Vector2(land.x - hole.x, land.z - hole.z).length() < AERIAL_DIST
 		var t_left := _time_to_ground(f, ground)
-		if long_shot and t_left < LANDING_LEAD:
+		if (long_shot or to_green) and t_left < LANDING_LEAD:
 			state = Shot.LANDING
+			_aerial = to_green
 			_land = land
 			_land_set = true
 			_side = 1.0 if _clear(_landing_pos(d, right, 1.0)) or not _clear(_landing_pos(d, right, -1.0)) else -1.0
@@ -131,6 +135,10 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 			# Comme à la télé : un peu avant le point de chute et de biais, la caméra regarde la zone
 			# d'arrivée; la balle entre par le haut de l'image, se pose, rebondit et roule vers l'avant.
 			pos = _landing_pos(d, right, _side)
+			if _aerial:
+				# Arrivée au green, vue d'en haut et de biais : on voit la balle tomber, rebondir et rouler vers le
+				# drapeau (vidéo du 19 déc. : la caméra restait basse, face aux arbres, sans voir la balle)
+				pos = _land - d * 13.0 + right * 7.0 * _side + Vector3(0, 17.0, 0)
 			if not _clear(pos):
 				pos.y = maxf(pos.y, _tree_top(pos) + 3.0) # un arbre quand même : on passe au-dessus
 			var roll_to := _land + d * 6.0
@@ -138,6 +146,11 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 				roll_to = roll_to.lerp(ball_pos + d * 4.0, 0.6) # on accompagne le roulé
 			look = roll_to
 			want_fov = 48.0
+			if _aerial:
+				# Le point de chute puis la balle qui roule, toujours avec le drapeau dans l'image
+				var b := _land if f.phase == FlightSim.Phase.AIR else ball_pos
+				look = b.lerp(hole, 0.35)
+				want_fov = 50.0
 		_:
 			pos = _addr
 			look = ball_pos + d * 20.0
@@ -150,7 +163,19 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 			if not inside_tree(pos):
 				break
 	fov = lerpf(fov, want_fov, 1.0 - exp(-3.0 * delta))
-	return [pos, look]
+	return [pos, _cap_pitch(pos, look, 14.0 if state == Shot.LAUNCH else 3.0)]
+
+
+## Le regard ne monte jamais plus de max_deg au-dessus de l'horizontale : vu sur téléphone, la caméra
+## suivait une balle haute et l'écran n'était plus que du ciel. La balle peut sortir un instant par le haut,
+## la trace et le sol restent à l'image.
+static func _cap_pitch(pos: Vector3, look: Vector3, max_deg: float) -> Vector3:
+	var to := look - pos
+	var flat := Vector2(to.x, to.z).length()
+	var up := tan(deg_to_rad(max_deg)) * maxf(flat, 1.0)
+	if to.y > up:
+		look.y = pos.y + up
+	return look
 
 
 ## Chip et petite approche (comme les jeux de golf à la télé) : la caméra reste derrière le joueur, monte un
@@ -164,22 +189,28 @@ func _short(f: FlightSim, ball_pos: Vector3, d: Vector3, ground: Callable, delta
 	var flat := Vector3(ball_pos.x - _addr.x, 0.0, ball_pos.z - _addr.z)
 	var dist := flat.length()
 	var dir := flat / dist if dist > 0.5 else d
-	var pos := _addr + Vector3(0, 0.8, 0)
+	# Un peu surélevée : on voit la balle se poser et rouler sur le green
+	var pos := _addr + Vector3(0, 2.0, 0)
 	if dist > 9.0:
 		pos = Vector3(ball_pos.x, 0.0, ball_pos.z) - dir * 9.0
-		pos.y = maxf(_addr.y + 0.8, ground.call(pos.x, pos.z) + 2.2)
+		pos.y = maxf(_addr.y + 2.0, ground.call(pos.x, pos.z) + 3.2)
 	var look := ball_pos + Vector3(0, 0.3, 0)
+	# Balle haute (petit coup lobé) : on regarde entre la balle et son point de chute, pas le ciel
+	if f.phase == FlightSim.Phase.AIR:
+		look = look.lerp(_predict_land(f, ground), 0.45)
 	# Près du trou, on cadre la balle ET la coupe
 	var to_hole := Vector2(hole.x - ball_pos.x, hole.z - ball_pos.z).length()
 	if f.phase != FlightSim.Phase.AIR and to_hole < 6.0:
 		look = look.lerp(hole, 0.4 * (1.0 - to_hole / 6.0))
 	pos.y = maxf(pos.y, ground.call(pos.x, pos.z) + 1.4)
 	fov = lerpf(fov, 46.0, 1.0 - exp(-3.0 * delta))
-	return [pos, look]
+	return [pos, _cap_pitch(pos, look, 12.0)]
 
 
 func _landing_pos(d: Vector3, right: Vector3, side: float) -> Vector3:
-	return _land - d * 24.0 + right * 9.0 * side + Vector3(0, 7.0, 0)
+	# Plus près pour une approche : on doit voir la balle rebondir, mordre et reculer
+	var k := clampf(Vector2(_land.x - _start.x, _land.z - _start.z).length() / 160.0, 0.55, 1.0)
+	return _land - d * 24.0 * k + right * 9.0 * k * side + Vector3(0, 7.0 * k, 0)
 
 
 ## Vrai si aucun arbre n'occupe la place de la caméra (avec 2 m de marge autour de la couronne).
@@ -287,9 +318,12 @@ func relax_fov(delta: float) -> void:
 
 ## Temps avant que la balle touche le sol, en chute libre (sans l'air : pour cadrer, pas pour calculer).
 func _time_to_ground(f: FlightSim, ground: Callable) -> float:
-	var h := f.z - float(ground.call(f.x, f.y))
+	# Hauteur au-dessus du sol de la PHYSIQUE (f.z est dans son repère) : sur un vrai parcours,
+	# le sol affiché (ground) est décalé en hauteur, et la prévision tombait loin derrière la balle :
+	# la caméra d'arrivée se plaçait 50 m trop tôt et on ne voyait pas la balle rebondir.
+	var h := maxf(f.z - f.course.height(f.x, f.y), 0.0)
 	var g := FlightSim.G
-	return (f.vz + sqrt(maxf(f.vz * f.vz + 2.0 * g * h, 0.0))) / g
+	return maxf((f.vz + sqrt(maxf(f.vz * f.vz + 2.0 * g * h, 0.0))) / g, 0.0)
 
 
 func _predict_land(f: FlightSim, ground: Callable) -> Vector3:

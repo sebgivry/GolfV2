@@ -35,14 +35,18 @@ static func strength_color(kmh: float) -> Color:
 func _draw() -> void:
 	var c := size * 0.5
 	var r := minf(size.x, size.y) * 0.5 - 3.0
-	draw_circle(c + Vector2(0, 3), r, Color(0, 0, 0, 0.25))
-	draw_circle(c, r, Color(0.03, 0.07, 0.16, 0.72))
-	draw_arc(c, r, 0.0, TAU, 64, Color(1, 1, 1, 0.28), 2.0, true)
+	var disc := MenuStyle.ui_tex("rond_verre")
+	if disc != null: # disque en relief (image Blender)
+		draw_texture_rect(disc, Rect2(c - Vector2(r, r) * 1.2, Vector2(r, r) * 2.4), false, Color(1, 1, 1, 0.94))
+	else:
+		draw_circle(c + Vector2(0, 3), r, Color(0, 0, 0, 0.25))
+		draw_circle(c, r, Color(0.03, 0.07, 0.16, 0.72))
+		draw_arc(c, r, 0.0, TAU, 64, Color(1, 1, 1, 0.28), 2.0, true)
 	# Repères : la cible en haut (petit triangle)
 	var top := c + Vector2(0, -r + 4)
 	draw_colored_polygon(PackedVector2Array([top + Vector2(-7, 0), top + Vector2(7, 0), top + Vector2(0, 9)]), Color(1, 1, 1, 0.5))
 	var col := strength_color(speed_kmh)
-	var font := get_theme_default_font()
+	var font := MenuStyle.font("titre")
 	if speed_kmh >= 1.0:
 		# Flèche : 0 = vers la cible = vers le haut de l'écran ; + = vers la droite
 		var dir := Vector2(sin(rel), -cos(rel))
@@ -53,7 +57,7 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([tip, tip - dir * 26.0 + side * 15.0, tip - dir * 26.0 - side * 15.0]), col)
 		var txt := "%d" % roundi(speed_kmh)
 		draw_circle(c, r * 0.42, Color(0.03, 0.07, 0.16, 0.92))
-		draw_string(font, c + Vector2(-r, 8), txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 34, INK)
-		draw_string(font, c + Vector2(-r, 30), "km/h", HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 16, DIM)
+		draw_string(font, c + Vector2(-r, 12), txt, HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 42, INK)
+		draw_string(MenuStyle.font("gras"), c + Vector2(-r, 32), "km/h", HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 16, DIM)
 	else:
 		draw_string(font, c + Vector2(-r, 10), "Calme", HORIZONTAL_ALIGNMENT_CENTER, r * 2.0, 26, INK)

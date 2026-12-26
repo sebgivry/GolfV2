@@ -91,6 +91,31 @@ static func image(path: String) -> Image:
 	return img if err == OK else null
 
 
+## Contour du green arrondi (demande du 19 déc. : « lissé en rondeur, jamais en carré ») : les relevés
+## donnent des polygones aux coins pointus. La carte de distance est lissée (réduite puis agrandie en
+## bicubique) : les bords droits ne bougent pas (une distance y varie en ligne droite), les coins
+## s'arrondissent sur environ ROUND_PX pixels (1 m à 12,5 cm le pixel). Le jeu et le dessin lisent la même carte.
+## Depuis le 24 déc. : 16 pixels (2 m) en réductions par moitiés ; à 8 pixels en une seule réduction, le contour
+## gardait ses segments droits (« des angles de 20 degrés », vidéo du 24 déc.).
+const ROUND_PX := 16
+
+
+static func rounded_sdf(img: Image, k: int) -> Image:
+	if img == null or k <= 1:
+		return img
+	var w := img.get_width()
+	var h := img.get_height()
+	# Réduction par moitiés successives (chaque pixel est la moyenne de 4 : un vrai flou, sans repliement),
+	# puis agrandissement bicubique : le contour devient une courbe continue
+	var r := img.duplicate() as Image
+	var s := 1
+	while s < k:
+		r.resize(maxi(r.get_width() / 2, 2), maxi(r.get_height() / 2, 2), Image.INTERPOLATE_BILINEAR)
+		s *= 2
+	r.resize(w, h, Image.INTERPOLATE_CUBIC)
+	return r
+
+
 func _load(h: Dictionary) -> void:
 	data = h
 	var dir := ROOT + course_name + "/"
@@ -137,7 +162,7 @@ func _load(h: Dictionary) -> void:
 	green_h = g.h
 	green_res = g.res
 	green_scale = g.echelle
-	green_img = image(dir + g.image)
+	green_img = rounded_sdf(image(dir + g.image), ROUND_PX)
 	pin = Vector2(g.drapeau[0], g.drapeau[1])
 	if g.has("pente"):
 		var p: Dictionary = g.pente

@@ -174,7 +174,7 @@ func _sync() -> void:
 
 func _settle(p_holed: bool) -> void:
 	holed = p_holed
-	if flight != null and flight.in_water:
+	if (flight != null and flight.in_water) or (putt != null and putt.in_water):
 		# Dans l'eau : 1 coup de pénalité, balle déposée près de l'endroit où elle est entrée
 		splash_x = x
 		splash_y = y
