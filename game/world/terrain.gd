@@ -81,12 +81,20 @@ static func prepare(c: Course, threads := -1) -> Terrain:
 	# Jupe seulement là où les mailles diffèrent (ou au bord du relief) : entre deux tuiles de même
 	# maille, les sommets sont exactement les mêmes, sans fente possible (et une jupe se verrait en
 	# fil clair le long de la jointure)
+	var lod_tiles := {} ## tuiles qui ont une version allégée
+	for job in t._jobs:
+		if job[9] == 2:
+			lod_tiles[Vector2i(roundi(job[0] / TILE), roundi(job[1] / TILE))] = true
 	for job in t._jobs:
 		var k := Vector2i(roundi(job[0] / TILE), roundi(job[1] / TILE))
 		var own: float = job[8] if job[8] > 0.0 else maxf(job[4], 1.0) # maille du bord de la tuile
 		var sides := []
 		for o in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
-			sides.append(steps.get(k + o, -1.0) != own)
+			# (26 déc.) Jupe aussi entre deux tuiles de même maille quand l'une des deux peut passer en version
+			# allégée : sur le téléphone, la jointure entre une tuile fine et sa voisine allégée laissait voir un
+			# double trait pointillé en travers de l'allée, tous les 80 m (vidéos du 24 au 26 déc.), alors que les
+			# sommets sont les mêmes. La jupe, sous le sol, bouche cette fente.
+			sides.append(steps.get(k + o, -1.0) != own or job[9] != 0 or lod_tiles.has(k + o))
 		job[7] = sides
 	# Le green : 0,25 m de près (le putting y lit les pentes fines), 1 m de loin
 	t._jobs.append([cut.position.x, cut.position.y, int(cut.size.x / GREEN_STEP), int(cut.size.y / GREEN_STEP), GREEN_STEP, Rect2(), true, [true, true, true, true], 0.0, 1, LOD_GREEN])
