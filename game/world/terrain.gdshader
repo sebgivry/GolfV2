@@ -147,9 +147,12 @@ void fragment() {
 	// (le sol entier, puis l'eau par-dessus).
 	float eau_v = (textureGrad(map_loin, clamp(luv, vec2(0.0), vec2(1.0)), luv_dx, luv_dy).b * 255.0 - 128.0) / map_scale;
 	bool fond = banc != 4 && eau_v < -2.5 && luv.x > 0.0 && luv.y > 0.0 && luv.x < 1.0 && luv.y < 1.0;
+	// (lu partout où le sol précalculé existe, sans branche : vidéo du 26 déc., le double trait pointillé en
+	// travers de l'allée en vol était encore là, au bord de la zone 62-66 m ; tout ce qui touche au raccord est
+	// maintenant calculé sans branche, et la zone sautée donne elle-même le sol précalculé)
 	vec3 loin = vec3(0.0);
-	if (wl > 0.0) {
-		loin = textureGrad(sol_loin, luv, luv_dx, luv_dy).rgb * 2.0;
+	if (use_loin) {
+		loin = textureGrad(sol_loin, clamp(luv, vec2(0.0), vec2(1.0)), luv_dx, luv_dy).rgb * 2.0;
 		// Ce qui dépend du regard ou du temps est remis ici : le velours de l'herbe en rasant, les ombres de nuages
 		float herbe = smoothstep(0.0, 0.04, loin.g - loin.r) * vif;
 		float ras_l = 1.0 - max(dot(normalize(wnrm), normalize(CAMERA_POSITION_WORLD - wpos)), 0.0);
@@ -168,10 +171,9 @@ void fragment() {
 		EMISSION = mix(srgb(MUD), srgb(vec3(0.42, 0.40, 0.28)), vif);
 		sun_part = vec3(0.0);
 	} else if (wl >= 1.0 && dist > 66.0) {
-		// (calcul complet sauté seulement au-delà de 66 m : entre 62 et 66 m, il est fait mais pèse zéro, et le bord
-		// où il s'arrête, aux dérivées incertaines, ne se voit donc jamais)
+		// (calcul complet sauté seulement au-delà de 66 m : entre 62 et 66 m, il est fait mais pèse zéro)
 		ALBEDO = vec3(0.0);
-		EMISSION = vec3(0.0);
+		EMISSION = loin;
 		sun_part = vec3(0.0);
 	} else {
 	vec2 muv = (p - map_origin) / map_size;
@@ -478,15 +480,12 @@ void fragment() {
 		sun_part = vec3(0.0);
 	}
 	}
-	if (wl >= 1.0) {
-		ALBEDO = vec3(0.0);
-		sun_part = vec3(0.0);
-		EMISSION = loin;
-	} else if (wl > 0.0) {
-		ALBEDO *= 1.0 - wl;
-		sun_part *= 1.0 - wl;
-		EMISSION = EMISSION * (1.0 - wl) + loin * wl;
-	}
+	// Raccord sans branche (mix) ; au-delà de 62 m, rien du calcul complet ne passe, même une valeur invalide
+	float wk = clamp(wl, 0.0, 1.0);
+	float vk = wk >= 1.0 ? 0.0 : 1.0 - wk;
+	ALBEDO = wk >= 1.0 ? vec3(0.0) : ALBEDO * vk;
+	sun_part = wk >= 1.0 ? vec3(0.0) : sun_part * vk;
+	EMISSION = wk >= 1.0 ? loin : EMISSION * vk + loin * wk;
 	ombre_w = 1.0 - smoothstep(14.0, 18.0, dist);
 	ROUGHNESS = 1.0;
 }

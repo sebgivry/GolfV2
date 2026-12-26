@@ -7,7 +7,8 @@ extends MultiMeshInstance3D
 ## Couleurs : celles de la palette du sol (game/world/look.gdshaderinc), pour que l'herbe se fonde dedans.
 
 const RADIUS := 5.0 ## m (Haute : TreeModels.grass_radius(), même densité)
-const COUNT := 9000 ## brins sur RADIUS
+const COUNT := 4500 ## brins sur RADIUS (26 déc. : 9000 → 4500, un peu plus larges ; dans le rough, ces milliers de fins triangles coûtaient
+## cher à la carte graphique du téléphone, et leur pose, au moment où la caméra arrive sur la balle, faisait un à-coup)
 ## Hauteur des brins (m) et couleur (sRGB, comme look.gdshaderinc) selon la surface
 const LIE := {
 	Course.Surface.TEE: [0.012, Color(0.330, 0.483, 0.213)],
@@ -108,7 +109,7 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 		var h_rand := rnd.randf_range(0.55, 1.35)
 		var lean_axis := Vector3(rnd.randf_range(-1, 1), 0, rnd.randf_range(-1, 1)).normalized()
 		var lean_a := rnd.randf_range(0.0, 0.55)
-		var wide := rnd.randf_range(0.8, 1.6) * (1.9 if short_off else 1.0)
+		var wide := rnd.randf_range(0.8, 1.6) * (1.9 if short_off else 1.0) * 1.4
 		var t := rnd.randf_range(0.80, 1.15)
 		var tg := rnd.randf_range(0.94, 1.06)
 		var tb := rnd.randf_range(0.85, 1.0)
