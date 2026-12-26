@@ -329,6 +329,7 @@ static func _cartes(m: Model, boules: Array, sorte: float, dessus := false) -> A
 	mesh.custom_aabb = box
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://game/world/tree_cartes.gdshader")
+	mat.set_shader_parameter("crown_r", m.crown_r)
 	mat.set_shader_parameter("grappe", load("res://assets/parcours/objets/grappe_feuilles.png"))
 	mat.set_shader_parameter("crown_c", m.crown_c)
 	mat.set_shader_parameter("height", m.height)

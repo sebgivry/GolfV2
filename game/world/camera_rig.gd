@@ -252,54 +252,33 @@ func inside_tree(p: Vector3) -> bool:
 	return false
 
 
-## Vrai si la vue de p jusqu'à la balle traverse une couronne.
-func view_blocked(p: Vector3, ball: Vector3) -> bool:
-	for k: float in [0.25, 0.5, 0.75]:
-		if inside_tree(p.lerp(ball + Vector3(0, 1.0, 0), k)):
-			return true
-	return false
-
-
-## Position d'adresse qui ne soit pas dans un arbre et d'où l'on voit la balle : on se rapproche
-## de la balle, puis on monte au-dessus des arbres (vue plongeante, comme sous les arbres à la télé).
+## Position d'adresse d'où l'on voit la balle. Le feuillage se replie tout seul (degage.gdshaderinc) : seuls les
+## troncs gênent. On tourne un peu autour de la balle ; avant le 26 déc., on tournait jusqu'à 60 degrés et le
+## golfeur, la balle et le drapeau sortaient de l'image.
 func clear_address(ball: Vector3, ideal: Vector3) -> Vector3:
-	if not inside_tree(ideal) and not view_blocked(ideal, ball):
+	if not _trunk_blocks(ideal, ball):
 		return ideal
 	var back := ideal - ball
-	var flat := Vector3(back.x, 0.0, back.z)
-	# 1) Se rapprocher, puis tourner autour de la balle (à gauche, à droite) à hauteur normale
-	for k: float in [1.0, 0.7, 0.5, 0.35]:
-		for a: float in [0.0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05]:
-			if k == 1.0 and a == 0.0:
-				continue
-			var p := ball + flat.rotated(Vector3.UP, a) * k
-			p.y = maxf(ball.y + back.y * k, ball.y + 1.6)
-			if not inside_tree(p) and not view_blocked(p, ball):
+	for k: float in [1.0, 0.75, 0.55]:
+		for a: float in [0.0, 0.12, -0.12, 0.24, -0.24, 0.36, -0.36]:
+			var p := ball + (back * k).rotated(Vector3.UP, a)
+			p.y = maxf(p.y, ball.y + 1.6)
+			if not _trunk_blocks(p, ball):
 				return p
-	# 2) Dernier recours : monter juste ce qu'il faut, assez près de la balle pour la voir.
-	# Balle dans le feuillage même (arbre en contrebas) : on la verra mal de toute façon,
-	# on se contente de passer au-dessus de la couronne.
-	var buried := inside_tree(ball + Vector3(0, 1.0, 0))
-	var ahead := ball - flat.normalized() * 22.0 + Vector3(0, -2.6, 0) # là où regarde l'adresse
-	var up := ball + back * 0.4
-	up.y = maxf(up.y, ball.y + 1.6)
-	for i in 20:
-		up.y += 1.0
-		if inside_tree(up) or inside_tree(up + Vector3(0, -2.0, 0)):
-			continue
-		if buried:
-			# Le regard vers l'avant doit sortir du feuillage (les couronnes affichées sont bombées)
-			if not _sight_blocked(up, ahead):
-				return up
-		elif not view_blocked(up, ball):
-			return up
-	return up
+	return ideal
 
 
-func _sight_blocked(p: Vector3, target: Vector3) -> bool:
-	for k: float in [0.12, 0.25, 0.4, 0.55]:
-		if inside_tree(p.lerp(target, k)):
-			return true
+## Vrai si un tronc touche la caméra en p ou passe entre elle et la balle.
+func _trunk_blocks(p: Vector3, ball: Vector3) -> bool:
+	if trees == null:
+		return false
+	for s in 7:
+		var q := p.lerp(ball, s / 7.0)
+		for o: Vector2 in [Vector2.ZERO, Vector2(2, 0), Vector2(-2, 0), Vector2(0, 2), Vector2(0, -2)]:
+			for i in trees.near(q.x + o.x, q.z + o.y):
+				var dd := Vector2(q.x - trees.tx[i], q.z - trees.ty[i]).length()
+				if dd < trees.trunk_r(i) + (0.9 if s == 0 else 0.35) and q.y - trees.tz[i] < trees.th[i]:
+					return true
 	return false
 
 

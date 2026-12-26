@@ -16,6 +16,7 @@ const WATER := Color("#ff8a3c") ## alerte : la balle peut finir dans l'eau
 
 var world: GolfWorld
 var view: SubViewportContainer
+var ui: GameUI ## pour garder le drapeau lisible sous le bandeau, les boutons, le compteur et la mini-carte
 var _state := []
 var _pill := StyleBoxFlat.new()
 var _alert := StyleBoxFlat.new()
@@ -54,9 +55,30 @@ func _process(_delta: float) -> void:
 				break
 			ring.append(q)
 		s.append(ring)
+		s.append(_label_top())
+		_fade_minimap(s)
 	if s != _state:
 		_state = s
 		queue_redraw()
+
+
+## Bas du bandeau et des textes du haut : la distance du drapeau ne s'écrit jamais dessous.
+func _label_top() -> float:
+	if ui == null:
+		return 0.0
+	var c: Control = ui.fps_label if ui.fps_label.is_visible_in_tree() else ui.b_view
+	return c.get_global_rect().end.y if c.is_visible_in_tree() else 0.0
+
+
+## La mini-carte s'efface quand le drapeau passe derrière elle.
+func _fade_minimap(s: Array) -> void:
+	if ui == null:
+		return
+	var hit := false
+	if s[0] != null and ui.minimap.is_visible_in_tree():
+		var r := Rect2(s[0] - Vector2(20, POLE), Vector2(FLAG.x + 20, POLE)).abs()
+		hit = r.intersects(ui.minimap.get_global_rect().grow(10))
+	ui.minimap.modulate.a = 0.25 if hit else 1.0
 
 
 ## Point 3D -> point de l'interface (null si le point est derrière la caméra).
@@ -74,13 +96,13 @@ func _draw() -> void:
 	if _state[6].size() > 2:
 		draw_polyline(_state[6], Color(1, 1, 1, 0.9), 3.0, true) # le trou, sans son drapeau, se voyait mal de loin
 	if _state[0] != null:
-		_draw_flag(_state[0], _state[1], _state[2])
+		_draw_flag(_state[0], _state[1], _state[2], _state[7])
 	if _state[3] != null:
 		_draw_arrow(_state[3], _state[4], _state[5])
 
 
 ## real_h : hauteur à l'écran du vrai drapeau. De près, il se voit bien : on ne garde que la distance au-dessus.
-func _draw_flag(foot: Vector2, real_h: float, text: String) -> void:
+func _draw_flag(foot: Vector2, real_h: float, text: String, haut: float) -> void:
 	var near := real_h >= POLE * 0.5
 	var top := foot - Vector2(0, real_h if near else POLE)
 	if not near:
@@ -90,7 +112,10 @@ func _draw_flag(foot: Vector2, real_h: float, text: String) -> void:
 		draw_circle(foot, 6.5, INK, true, -1.0, true)
 		draw_colored_polygon(cloth, RED)
 		draw_line(foot, top, Color.WHITE, 5.0, true)
-	_draw_text(top - Vector2(0, 16), text, 44)
+	if top.y - 60.0 >= haut:
+		_draw_text(top - Vector2(0, 16), text, 44)
+	else: # pas de place au-dessus : à droite du drapeau, sous les textes du haut
+		_draw_text(Vector2(top.x + (0.0 if near else FLAG.x) + 72.0, clampf(top.y + 38.0, haut + 46.0, maxf(foot.y, haut + 46.0))), text, 44)
 
 
 func _draw_arrow(tip: Vector2, text: String, water: int) -> void:

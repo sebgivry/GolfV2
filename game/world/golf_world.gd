@@ -76,6 +76,7 @@ var aim_water := 0 ## LandingPreview.Water
 var pin_shown := false
 var pin_point := Vector3.ZERO ## pied du drapeau
 var pin_text := ""
+var _degage := 0.0 ## force du feuillage replié devant la balle (degage.gdshaderinc)
 var trail_mesh := ImmediateMesh.new()
 var _putt_fade := 1.0 ## opacité de la trace du putt
 var _trail_fade := 1.0 ## opacité de la trace (1 en vol, s'efface après l'arrêt)
@@ -651,6 +652,12 @@ func _process(delta: float) -> void:
 	var g: Node = game
 	var play: HolePlay = g.play
 	var putting := _putting(g)
+	# Les couronnes entre la caméra et la balle se replient à l'adresse et pendant l'élan (pas en vol ni au survol)
+	var clear_view: bool = g.view3d and flyover_t < 0.0 and rig.state == CameraRig.Shot.NONE
+	_degage = move_toward(_degage, 1.0 if clear_view else 0.0, delta / 0.4)
+	# Jusqu'à 3 m devant la balle : une branche juste au-dessus d'elle bouchait aussi la vue
+	var front := ball.position + Vector3(cos(g.aim) * 3.0, 0.8, sin(g.aim) * 3.0)
+	RenderingServer.global_shader_parameter_set("degage", Vector4(front.x, front.y, front.z, _degage))
 	var holed: bool = g.holed
 	var moving: bool = play.is_moving()
 	# Lecture des pentes : seulement au putting (en vue du dessus, toujours en couleurs)
@@ -950,8 +957,12 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		# Style vif : caméra un peu plus haute et regard plongeant : en portrait, le ciel prenait la moitié de
 		# l'écran (vidéo du 19 déc.) ; l'allée et le green occupent maintenant le centre
 		var vk := 1.0 if _vif else 0.0
-		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 5.5, vk), gk), 3.6 + gk * 1.8, near)
-		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 2.5, vk), gk), CHIP_UP, near)
+		# 7,2 m de recul (5,5 avant le 26 déc.) : la balle et les pieds étaient cachés par les commandes du bas
+		# Chip long (20 m) : plus loin et plus bas que pour un chip court, sinon le drapeau passait derrière le bandeau du haut
+		var far := smoothstep(8.0, 22.0, to_hole)
+		var chip_up := lerpf(CHIP_UP, 2.7, far)
+		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 7.2, vk), gk), 3.6 + gk * 1.8 + far, near)
+		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 2.5, vk), gk), chip_up, near)
 		pos = ballp - d * addr_back + Vector3(0, addr_up, 0)
 		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
 		pos = rig.clear_address(ballp, pos)
@@ -959,11 +970,14 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		# Drapeau plus bas que la balle (coup en descente) : on ne plonge pas le regard, sinon le golfeur
 		# remonte dans l'image et cache le drapeau
 		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 5.0, vk), lerpf(ballp.y, maxf(hole_y, ballp.y - 0.5), 0.7) - 1.2, near)
-		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
+		# Un tronc a décalé la caméra : le regard passe entre la balle et la cible, pour garder les deux à l'image
+		var vd := _view_dir(pos, ballp, d)
+		look = pos + vd * (addr_back + ahead)
+		look.y = look_y
 		if near > 0.0:
 			# Le golfeur et la balle restent au-dessus des commandes du bas
-			var cp := atan2(pos.y - ballp.y, Vector2(ballp.x - pos.x, ballp.z - pos.z).length()) - deg_to_rad(4.0)
-			look = look.lerp(pos + (d * cos(cp) - Vector3(0, sin(cp), 0)) * (addr_back + ahead), near)
+			var cp := _chip_pitch(pos, ballp, Vector3(course.hole_x, hole_y, course.hole_y))
+			look = look.lerp(pos + (vd * cos(cp) - Vector3(0, sin(cp), 0)) * (addr_back + ahead), near)
 		if golfer.visible:
 			# On se décale un peu vers le golfeur (il se tient plus loin de la balle avec le bois 1)
 			var feet := golfer.position + golfer.basis * Vector3(-0.3, 0.0, 0.0)
@@ -991,15 +1005,16 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 			# Vue d'élan : plus loin et plus haut, on voit la balle, la visée et la zone d'arrivée.
 			# Le passage se fait sans ressort (position calculée), pour que l'image soit posée quand
 			# la 3D se fige pendant la jauge.
-			var back := lerpf(SWING_BACK, 5.5, near)
-			var sp := ballp - d * back + Vector3(0, lerpf(SWING_UP, CHIP_UP + 0.2, near), 0)
+			var back := lerpf(SWING_BACK, 5.5 + far, near)
+			var sp := ballp - d * back + Vector3(0, lerpf(SWING_UP, chip_up + 0.2, near), 0)
 			sp.y = maxf(sp.y, vis_height(sp.x, sp.z) + 1.8)
 			sp = rig.clear_address(ballp, sp)
 			# Le regard : un peu au-dessus de la balle, pour qu'elle reste visible juste au-dessus des
 			# commandes du bas, et qu'on voie l'allée loin devant
 			var flat := Vector2(ballp.x - sp.x, ballp.z - sp.z).length()
 			var pitch := atan2(sp.y - ballp.y, maxf(flat, 0.1)) - deg_to_rad(SWING_TILT)
-			var sl := sp + (Vector3(d.x, 0, d.z) * cos(pitch) - Vector3(0, sin(pitch), 0)) * 40.0
+			var sd := _view_dir(sp, ballp, d)
+			var sl := sp + (sd * cos(pitch) - Vector3(0, sin(pitch), 0)) * 40.0
 			var e := _swing_k * _swing_k * (3.0 - 2.0 * _swing_k)
 			var from_pos := _swing_from_pos if _swing_from_set else pos
 			var from_look := _swing_from_look if _swing_from_set else look
@@ -1037,6 +1052,20 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 	camera.position = _cam_pos + rig.shake_offset(Time.get_ticks_msec() / 1000.0)
 	camera.fov = rig.fov
 	camera.look_at(_look)
+
+
+## Direction du regard (à plat) : celle de la visée ; à mi-chemin entre la balle et la visée si la caméra a dû se décaler.
+func _view_dir(pos: Vector3, ballp: Vector3, d: Vector3) -> Vector3:
+	var to_ball := Vector3(ballp.x - pos.x, 0.0, ballp.z - pos.z).normalized()
+	return (to_ball + d).normalized() if to_ball != Vector3.ZERO else d
+
+
+## Chip : angle du regard sous l'horizon. La balle est 4 degrés sous le centre, jusqu'à 8 quand il faut remonter le
+## regard pour garder le trou sous le bandeau du haut.
+func _chip_pitch(pos: Vector3, ballp: Vector3, hole: Vector3) -> float:
+	var b := atan2(pos.y - ballp.y, Vector2(ballp.x - pos.x, ballp.z - pos.z).length())
+	var h := atan2(pos.y - hole.y, Vector2(hole.x - pos.x, hole.z - pos.z).length())
+	return b - clampf(b - h - deg_to_rad(13.0), deg_to_rad(4.0), deg_to_rad(8.0))
 
 
 ## Putting : accroupi derrière la balle ; pendant le roulement, la caméra suit la balle d'un peu
