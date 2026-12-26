@@ -153,6 +153,7 @@ func _ready() -> void:
 	view_container.add_child(viewport)
 	aim_marks = AimMarks.new()
 	aim_marks.view = view_container
+	aim_marks.ui = self
 	add_child(aim_marks)
 	resized.connect(apply_render_scale)
 	apply_render_scale.call_deferred()
@@ -1338,6 +1339,7 @@ const LIE_COLORS := [Color("#9fe07a"), Color("#7fd35a"), Color("#3f8f2e"), Color
 ## Lie avant le coup. ratio : distance obtenue de ce sol / depuis l'allée (NAN = en calcul).
 func set_lie(surface: int, ratio: float, slope: String, touchy: bool) -> void:
 	lie_badge.visible = surface >= 0
+	lie_slope.text = slope # avant le retour : sur le green, l'ancienne pente restait affichée (vidéo du 26 déc.)
 	if surface < 0:
 		return
 	var nm: String = Course.SURFACE_NAMES[surface]
@@ -1355,8 +1357,6 @@ func set_lie(surface: int, ratio: float, slope: String, touchy: bool) -> void:
 		lie_effect.add_theme_color_override("font_color", ACCENT if pct < 15 else WARN)
 	if touchy and not is_nan(ratio):
 		lie_effect.text += " · frappe délicate"
-	lie_slope.text = slope
-	lie_slope.visible = true # garde la visée à droite
 
 
 ## Écran de chargement (nouveau parcours, trou suivant) : par-dessus tout, il bloque les touchers.

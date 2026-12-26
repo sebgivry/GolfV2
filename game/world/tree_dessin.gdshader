@@ -9,6 +9,7 @@ shader_type spatial;
 render_mode unshaded, shadows_disabled, cull_disabled;
 
 #include "res://game/world/look.gdshaderinc"
+#include "res://game/world/degage.gdshaderinc"
 
 uniform float lod0 = 0.0; // distances entre lesquelles ce maillage est montré (puis tree_dessin_loin.gdshader)
 uniform float lod1 = 70.0;
@@ -73,6 +74,7 @@ void vertex() {
 		// Caméra dans la couronne : le feuillage se replie au lieu de remplir l'écran
 		vec3 rw = crown_r * vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
 		float k = smoothstep(0.95, 1.25, length((CAMERA_POSITION_WORLD - cc) / rw));
+		k *= degage_k(CAMERA_POSITION_WORLD, cc, rw);
 		VERTEX = mix(VERTEX, crown_c + (VERTEX - crown_c) * k, leaf);
 		// Vent : la cime ondule doucement
 		float ph = foot.x * 0.13 + foot.z * 0.07;

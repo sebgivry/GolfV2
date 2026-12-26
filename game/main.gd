@@ -1461,7 +1461,7 @@ func _update_hud() -> void:
 		var diff := stat_strokes - stat_par
 		var score := "Pair" if diff == 0 else "%+d" % diff
 		ui.set_hole_info("TROU %d · NORMALE %d" % [hole_no, par],
-			"Coup %d · %s" % [play.strokes + (0 if play.holed else 1), "Score " + score if stat_holes > 0 else Fmt.yards(play.course.length)])
+			"Coup %d · %s" % [play.strokes + (0 if play.holed or is_rolling() or _awaiting else 1), "Score " + score if stat_holes > 0 else _hole_length()])
 		var sub := "au trou" if on_green else "au drapeau"
 		var dz := play.elevation_to_hole() if not on_green else 0.0
 		if not on_green and not play.holed and absf(dz) >= 0.9144:
@@ -1478,10 +1478,9 @@ func _update_hud() -> void:
 		ui.aim_label.text = ""
 		return
 	var h := play.hole_world()
-	# Pendant que la balle bouge, la visée reste celle du coup joué (depuis le point de départ)
-	var fx: float = start_x if is_rolling() else play.x
-	var fy: float = start_y if is_rolling() else play.y
-	var off := rad_to_deg(wrapf(aim - atan2(h.y - fy, h.x - fx), -PI, PI))
+	if is_rolling():
+		return # le texte reste celui du coup joué
+	var off := rad_to_deg(wrapf(aim - atan2(h.y - play.y, h.x - play.x), -PI, PI))
 	if absf(off) < 0.05:
 		ui.aim_label.text = "Visée : droit au drapeau" if not on_green else "Visée : droit au trou"
 	else:
@@ -1732,6 +1731,12 @@ func _menu_info() -> String:
 
 
 ## Numéro, normale et longueur (départs blancs) d'un trou du vrai parcours ({} pour un trou généré).
+## Longueur du trou : celle de la carte du club, comme au menu et au chargement ; sinon, celle du terrain.
+func _hole_length() -> String:
+	var y := int(_hole_facts(hole_no).get("yards", 0))
+	return "carte %d v" % y if y > 0 else Fmt.yards(play.course.length)
+
+
 func _hole_facts(n: int) -> Dictionary:
 	if round_course.get("kind", "") != "donnees":
 		return {}

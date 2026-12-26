@@ -10,6 +10,9 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled;
 
 #include "res://game/world/look.gdshaderinc"
+#include "res://game/world/degage.gdshaderinc"
+
+uniform vec3 crown_r = vec3(3.0);
 
 uniform sampler2D grappe : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 crown_c;
@@ -41,7 +44,12 @@ void vertex() {
 	float ph = foot.x * 0.13 + foot.z * 0.07;
 	float hy = clamp((wc.y - foot.y) / max(height * sc, 0.1), 0.0, 1.5);
 	vec3 vent = vec3(sin(TIME * 1.1 + ph), 0.0, cos(TIME * 0.9 + ph * 1.3)) * 0.006 * height * sc * hy * hy;
-	vec3 w = wc + vent + (right * k.x + up * k.y) * UV2.x * sc;
+	// Les grappes se replient avec le cœur plein (tree_dessin) : caméra dans la couronne, ou couronne devant la balle
+	vec3 cc = (MODEL_MATRIX * vec4(crown_c, 1.0)).xyz;
+	vec3 rw = crown_r * vec3(sc, length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+	float ouvert = smoothstep(0.95, 1.25, length((cam - cc) / rw)) * degage_k(cam, cc, rw);
+	wc = mix(cc, wc, ouvert);
+	vec3 w = wc + vent + (right * k.x + up * k.y) * UV2.x * sc * ouvert;
 	w_p = w;
 	w_b = (MODEL_MATRIX * vec4(CUSTOM0.xyz, 1.0)).xyz + vent;
 	w_cc = (MODEL_MATRIX * vec4(crown_c, 1.0)).xyz;
