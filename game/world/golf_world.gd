@@ -20,6 +20,9 @@ const SWING_BACK := 10.0 ## recul derrière la balle (m)
 const SWING_UP := 4.2 ## hauteur au-dessus de la balle (m)
 const SWING_TILT := 6.0 ## la balle est à ce nombre de degrés sous le centre de l'image
 const SWING_S := 0.35 ## durée du passage à la vue d'élan (s)
+## Petits coups près du green : la caméra regarde par-dessus la tête du golfeur, qui cachait le trou et le point visé
+## (vidéo du 26 déc., chip de 7 verges)
+const CHIP_UP := 3.4
 const CUP_CAM_DIST := 1.0
 const PUTT_BALL_DEG := 4.0 ## putting, à l'adresse : la balle est à ce nombre de degrés sous le centre de l'image
 const PUTT_EYE_BACK := 1.7 ## putting, à l'adresse : recul de l'œil derrière la balle (m)
@@ -68,8 +71,8 @@ var _aim_dir := Vector3.RIGHT
 var _aim_dir_vel := Vector3.ZERO
 var _aim_dir_set := false ## calculée par la caméra pour cette image
 var aim_text := "" ## sa distance ("" quand c'est celle du drapeau)
+var cup_mark := PackedVector3Array() ## contour du trou à souligner (putt court, drapeau retiré), vide sinon
 var aim_water := 0 ## LandingPreview.Water
-var roll_points := PackedVector3Array() ## du point de chute au point d'arrêt prévu (vide : pas encore calculé)
 var pin_shown := false
 var pin_point := Vector3.ZERO ## pied du drapeau
 var pin_text := ""
@@ -214,7 +217,7 @@ func _make_props() -> void:
 	pin = Props.make_pin()
 	add_child(pin)
 	target_ring = Props.flat_decal(1.0, Props.radial([[0.0, Color(1, 1, 1, 0)], [0.78, Color(1, 1, 1, 0)],
-		[0.84, Color(1, 1, 1, 0.85)], [0.94, Color(1, 1, 1, 0.85)], [1.0, Color(1, 1, 1, 0)]]))
+		[0.84, Color(1, 0.82, 0.23, 0.9)], [0.94, Color(1, 0.82, 0.23, 0.9)], [1.0, Color(1, 0.82, 0.23, 0)]]))
 	target_ring.material_override.no_depth_test = true
 	add_child(target_ring)
 	var trail_mi := MeshInstance3D.new()
@@ -733,12 +736,18 @@ func _process(delta: float) -> void:
 	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
 	pin.visible = _pin_out < 0.98 and not (holed and putting)
+	cup_mark.clear()
+	if putting and g.view3d and not moving and not holed and not dropping and want_out > 0.0 and not g.menu.visible:
+		for i in 25:
+			var ca := TAU * i / 24.0
+			cup_mark.append(gp3(green.hole_x + cos(ca) * PuttSim.HOLE_R * 1.25, green.hole_y + sin(ca) * PuttSim.HOLE_R * 1.25, 0.003))
 	_update_golfer(g, play, putting, moving, holed or (g._drop >= 0.0 and play.putt == null))
 	# ---- aides : point visé, drapeau lointain
 	var bx: float = play.x
 	var by: float = play.y
-	target_ring.visible = not moving and not holed and g._drop < 0.0 and g.full_shot() and not g._awaiting and not g.menu.visible
-	aim_shown = target_ring.visible and flyover_t < 0.0
+	target_ring.visible = not moving and not holed and g._drop < 0.0 and g.full_shot() and not g._awaiting and not g.menu.visible \
+		and flyover_t < 0.0 # le rond du point visé traversait l'écran pendant le survol
+	aim_shown = target_ring.visible
 	pin_text = Fmt.yards(Course.dist(bx, by, course.hole_x, course.hole_y))
 	pin_shown = (not holed and (not g.view3d or Course.dist(bx, by, course.hole_x, course.hole_y) > 25.0)) \
 		and not g.menu.visible and not putting
@@ -780,21 +789,7 @@ func _process(delta: float) -> void:
 		aim_point = p3(tx, ty)
 		# À portée du drapeau, la distance visée est la sienne : on ne l'écrit pas deux fois
 		aim_text = Fmt.yards(carry) if carry < play.distance_to_hole() - 1.0 else ""
-		var pv: Dictionary = g.landing
-		roll_points.clear()
-		aim_water = LandingPreview.Water.NONE
-		if not pv.is_empty():
-			aim_water = pv.water
-			var along: float = pv.along
-			for i in 7:
-				var k := i / 6.0
-				roll_points.append(p3(tx + (_aim_dir.x * along - _aim_dir.z * float(pv.side)) * k,
-					ty + (_aim_dir.z * along + _aim_dir.x * float(pv.side)) * k))
-			# Vol, puis vol + roulement (ou recul)
-			if absf(along) >= 1.8:
-				aim_text = ("%s · finit à %s" % [aim_text, Fmt.yards(carry + along)]) if aim_text != "" \
-					else ("roule %s" % Fmt.yards(along) if along > 0.0 else "recule %s" % Fmt.yards(-along))
-
+		aim_water = g.landing_water
 
 ## Le golfeur : en vue 3D, à côté de la balle pour les coups hors du green. Il reste à sa place
 ## (fin d'élan tenue) pendant le vol, puis revient à l'adresse à côté de la balle arrêtée.
@@ -955,8 +950,8 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		# Style vif : caméra un peu plus haute et regard plongeant : en portrait, le ciel prenait la moitié de
 		# l'écran (vidéo du 19 déc.) ; l'allée et le green occupent maintenant le centre
 		var vk := 1.0 if _vif else 0.0
-		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 5.5, vk), gk), 3.6 + gk, near)
-		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 2.5, vk), gk), 1.9, near)
+		var addr_back := lerpf(lerpf(ADDR_BACK, lerpf(ADDR_BACK_GOLFER, 5.5, vk), gk), 3.6 + gk * 1.8, near)
+		var addr_up := lerpf(lerpf(ADDR_UP, lerpf(ADDR_UP_GOLFER, 2.5, vk), gk), CHIP_UP, near)
 		pos = ballp - d * addr_back + Vector3(0, addr_up, 0)
 		pos.y = maxf(pos.y, vis_height(pos.x, pos.z) + 1.5)
 		pos = rig.clear_address(ballp, pos)
@@ -965,6 +960,10 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		# remonte dans l'image et cache le drapeau
 		var look_y := lerpf(ballp.y - lerpf(ADDR_DROP, 5.0, vk), lerpf(ballp.y, maxf(hole_y, ballp.y - 0.5), 0.7) - 1.2, near)
 		look = Vector3(ballp.x + d.x * ahead, look_y, ballp.z + d.z * ahead)
+		if near > 0.0:
+			# Le golfeur et la balle restent au-dessus des commandes du bas
+			var cp := atan2(pos.y - ballp.y, Vector2(ballp.x - pos.x, ballp.z - pos.z).length()) - deg_to_rad(4.0)
+			look = look.lerp(pos + (d * cos(cp) - Vector3(0, sin(cp), 0)) * (addr_back + ahead), near)
 		if golfer.visible:
 			# On se décale un peu vers le golfeur (il se tient plus loin de la balle avec le bois 1)
 			var feet := golfer.position + golfer.basis * Vector3(-0.3, 0.0, 0.0)
@@ -977,13 +976,23 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 			# La caméra s'écarte du côté opposé au golfeur et monte un peu : il passe sur le côté de l'image.
 			if near > 0.0 and lat.length() > 0.01:
 				pos += lat.normalized() * 0.6 * near
+		# Vue haute près du green (même bouton qu'au putting) : au-dessus de la balle, tout le green devant soi
+		_high_k = move_toward(_high_k, 1.0 if putt_high and near > 0.0 else 0.0, delta / PUTT_HIGH_S)
+		if _high_k > 0.0:
+			var hp := ballp - d * (3.0 + to_hole * 0.2) + Vector3(0, 4.5 + to_hole * 0.35, 0)
+			var ht := ballp + d * to_hole * 0.55
+			ht.y = lerpf(ballp.y, hole_y, 0.5)
+			if not rig.inside_tree(hp):
+				var he := _high_k * _high_k * (3.0 - 2.0 * _high_k)
+				pos = pos.lerp(hp, he)
+				look = look.lerp(ht, he)
 		_swing_k = move_toward(_swing_k, 1.0 if swing_view else 0.0, delta / SWING_S)
 		if _swing_k > 0.0:
 			# Vue d'élan : plus loin et plus haut, on voit la balle, la visée et la zone d'arrivée.
 			# Le passage se fait sans ressort (position calculée), pour que l'image soit posée quand
 			# la 3D se fige pendant la jauge.
 			var back := lerpf(SWING_BACK, 5.5, near)
-			var sp := ballp - d * back + Vector3(0, lerpf(SWING_UP, 2.4, near), 0)
+			var sp := ballp - d * back + Vector3(0, lerpf(SWING_UP, CHIP_UP + 0.2, near), 0)
 			sp.y = maxf(sp.y, vis_height(sp.x, sp.z) + 1.8)
 			sp = rig.clear_address(ballp, sp)
 			# Le regard : un peu au-dessus de la balle, pour qu'elle reste visible juste au-dessus des
@@ -1174,6 +1183,8 @@ func _fly_at(dist: float) -> Vector2:
 
 
 func skip_flyover() -> void:
+	if flyover_t < 0.0:
+		return
 	flyover_t = -1.0
 	_has_cam = false
 

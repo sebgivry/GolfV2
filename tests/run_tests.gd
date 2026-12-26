@@ -1525,20 +1525,11 @@ func test_carry_by_level() -> void:
 	check(ok and FlightSim.full_carry(8) == FlightSim.full_carry(8, 2), "portée de chaque bâton selon le niveau")
 
 
-## La prévision d'un coup parfait tombe et s'arrête au même endroit que le vrai coup, sans vent ni arbres.
+## L'alerte d'eau des repères de visée.
 func test_landing_preview() -> void:
 	Course.layout = ""
-	var c := Course.flat()
-	var ok := true
-	for club: int in [1, 5, 8, 13]:
-		var f := _fly(c, club)
-		var s := Shot.make_full(PI / 2.0, club, Shot.UP_US - 1, 0)
-		var r := LandingPreview.predict(c, 0.0, 0.0, s)
-		ok = ok and absf(float(r.along) - (Course.dist(0, 0, f.x, f.y) - f.carry)) < 0.3 and int(r.water) == LandingPreview.Water.NONE
-	check(ok, "arrivée prévue = vrai coup sans vent")
-	c.wind_x = 8.0
-	var a := LandingPreview.predict(c, 0.0, 0.0, Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, 0))
-	check(absf(float(a.side)) < 0.2, "la prévision ne dit rien du vent")
+	check(LandingPreview.water(Course.flat(), 0.0, 0.0, Shot.make_full(PI / 2.0, 8, Shot.UP_US - 1, 0)) == LandingPreview.Water.NONE,
+		"pas d'eau : pas d'alerte")
 	# Trou 2 de Longchamp, bois 5 en Élite, droit devant : l'étang des vidéos du 25 déc.
 	var h := HolePlay.map_hole("longchamp", 2)
 	var hole := h.hole_world()
@@ -1546,7 +1537,7 @@ func test_landing_preview() -> void:
 	for off in range(-14, 15, 2):
 		var s := Shot.make_full(atan2(hole.y - h.y, hole.x - h.x) + deg_to_rad(off), 3, Shot.UP_US - 1, 0)
 		s.difficulty = 3
-		var r := LandingPreview.predict(h.course, h.x, h.y, s)
+		var r := LandingPreview.water(h.course, h.x, h.y, s)
 		s.down_us = s.down_time_us()
 		h.course.wind_x = 0.0
 		h.course.wind_y = 0.0
@@ -1554,7 +1545,7 @@ func test_landing_preview() -> void:
 		f.start(s, Golfer.new())
 		f.run_to_end()
 		if f.in_water and f.tree_hits == 0:
-			wet[off] = int(r.water) == LandingPreview.Water.IN
+			wet[off] = r == LandingPreview.Water.IN
 	check(wet.size() > 0 and not wet.values().has(false), "trou 2 : l'étang est annoncé pour chaque visée qui y finit (%s)" % [wet])
 
 

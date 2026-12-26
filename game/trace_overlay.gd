@@ -129,7 +129,8 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if line.size() != 4:
 		return
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.07, 0.04, 0.55))
+	if _active: # le voile s'enlève dès que le coup part : il cachait l'élan et le départ de la balle
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.07, 0.04, 0.55))
 	var a := _to_screen(line[0], line[1])
 	var b := _to_screen(line[2], line[3])
 	var u := (b - a).normalized()
@@ -166,9 +167,9 @@ func _draw() -> void:
 		var sub := "Tracé %d %% · contact %d %%" % [roundi(_result.quality * 100.0), roundi(FlightSim.contact(_result) * 100.0)]
 		var tip := SwingTrace.fault_tip(_result.fault)
 		if tip != "":
-			sub += " · " + tip
-		draw_string_outline(font, Vector2(0, y + 64), sub, HORIZONTAL_ALIGNMENT_CENTER, size.x, 36, 10, Color(0.02, 0.07, 0.04, a_res))
-		draw_string(font, Vector2(0, y + 64), sub, HORIZONTAL_ALIGNMENT_CENTER, size.x, 36, Color(INK, a_res))
+			sub += "\n" + tip
+		draw_multiline_string_outline(font, Vector2(0, y + 64), sub, HORIZONTAL_ALIGNMENT_CENTER, size.x, 36, -1, 10, Color(0.02, 0.07, 0.04, a_res))
+		draw_multiline_string(font, Vector2(0, y + 64), sub, HORIZONTAL_ALIGNMENT_CENTER, size.x, 36, -1, Color(INK, a_res))
 		return
 	# Temps restant
 	var left := clampf(1.0 - float(_elapsed_ms()) / limit_ms, 0.0, 1.0)

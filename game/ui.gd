@@ -236,7 +236,7 @@ func _build_top(col: VBoxContainer) -> void:
 	dist_big = MenuStyle.title(dv, "–", 70, INK)
 	dv.add_theme_constant_override("separation", -10)
 	dist_big.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	dist_sub = _label(dv, "", 20, DIM)
+	dist_sub = _label(dv, "", 26, INK)
 	dist_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	# Sous la carte : vue du dessus, lecture du green, FPS
 	var chips := HBoxContainer.new()
@@ -251,7 +251,13 @@ func _build_top(col: VBoxContainer) -> void:
 	b_style.theme_type_variation = "ChipButton"
 	b_style.custom_minimum_size = Vector2(0, 66)
 	b_style.add_theme_font_size_override("font_size", 24)
-	fps_label = _small(chips, "")
+	# Le compteur a sa propre ligne, dans un cadre sans largeur minimale : sa 2e ligne de texte élargissait tout
+	# l'écran au putting, et FRAPPER sortait du cadre (vidéo du 26 déc.)
+	var fps_line := Control.new()
+	fps_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	left.add_child(fps_line)
+	fps_label = _small(fps_line, "")
+	fps_label.visibility_changed.connect(func(): fps_line.custom_minimum_size.y = 62.0 if fps_label.visible else 0.0)
 	fps_label.visible = false
 	legend = HBoxContainer.new()
 	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -509,10 +515,10 @@ func _build_bottom(col: VBoxContainer) -> void:
 	row2.add_theme_constant_override("separation", 12)
 	row2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info.add_child(row2)
-	lie_slope = _label(row2, "", 21, DIM)
+	lie_slope = _label(row2, "", 25, INK)
 	lie_slope.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lie_slope.clip_text = true
-	aim_label = _label(row2, "", 21, DIM)
+	aim_label = _label(row2, "", 25, INK)
 	aim_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	var sb := HBoxContainer.new()
 	sb.add_theme_constant_override("separation", 8)

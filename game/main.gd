@@ -5,6 +5,7 @@ extends Node
 const SETTINGS_PATH := "user://reglages.cfg"
 const SLOWMO_RADIUS := 0.35 ## ralenti quand la balle roule à moins de 35 cm du trou
 const SLOWMO := 0.55
+const HIGH_VIEW_M := 45.0 ## la vue haute est offerte au putting, et pour les approches plus courtes que ça (m)
 const ON_GREEN_DELAY := 1.4 ## secondes avant de passer à la vue de putting quand la balle arrive sur le green
 
 var ui: GameUI
@@ -65,7 +66,7 @@ var start_x := 0.0
 var start_y := 0.0
 var shot_aim := 0.0
 var holed := false
-var landing := {} ## roulement prévu et eau à l'arrivée pour le coup préparé (LandingPreview), vide pendant le calcul
+var landing_water := 0 ## eau à l'arrivée du coup préparé (LandingPreview.Water)
 var trail := PackedVector2Array() ## trace sur le green
 var flight_trail := PackedVector3Array() ## trace en vol
 var _trail_landed := false ## la balle a touché le sol : la trace ne s'allonge plus
@@ -126,6 +127,11 @@ func _ready() -> void:
 			_set_fx(SpinBall.PRESETS[i][1], SpinBall.PRESETS[i][2]))
 	ui.b_hole.pressed.connect(open_scorecard)
 	ui.meter.started.connect(_on_swing_started)
+	ui.meter.start_blocked = func() -> bool:
+		if world.flyover_t >= 0.0:
+			world.skip_flyover()
+			return true
+		return ui.sheet_open()
 	ui.view_container.gui_input.connect(_on_view_input)
 	ui.continue_btn.pressed.connect(_continue)
 	ui.b_chip.toggled.connect(func(on: bool):
@@ -449,7 +455,7 @@ func _update_controls() -> void:
 	ui.meter.snap = Shot.FULL_SNAP if full else 1.0
 	ui.b_style.visible = putting_view() and view3d # vue du dessus : toujours en couleurs
 	ui.legend.visible = putting_view()
-	ui.b_high.visible = putting_view() and view3d
+	ui.b_high.visible = view3d and (putting_view() or play.distance_to_hole() < HIGH_VIEW_M)
 	if full:
 		ui.meter.text_for_level = func(lv: float) -> String:
 			if lv >= Shot.FULL_SNAP:
@@ -567,7 +573,8 @@ func _process(delta: float) -> void:
 	# Coup complet : les commandes se rangent dès que la balle part, et reviennent au coup suivant
 	var full_in_play := play != null and play.putt == null and play.flight != null \
 		and ((is_rolling() and _hold <= 0.0) or _awaiting or _drop >= 0.0)
-	ui.show_controls(not full_in_play)
+	# Pendant le survol du trou aussi : un toucher sur FRAPPER y lançait l'élan sans qu'on voie la balle (vidéo du 26 déc.)
+	ui.show_controls(not full_in_play and world.flyover_t < 0.0)
 	_tick_celebration(delta)
 	_tick_next_hole(delta)
 	if _green_timer >= 0.0:
@@ -1239,15 +1246,14 @@ func _refresh_minimap() -> void:
 	ui.minimap.visible = show
 	if show:
 		# Pendant le vol, seule la balle bouge : la visée s'efface
-		ui.minimap.set_state(Vector2(play.x, play.y), aim, 0.0 if play.is_moving() else _preview_carry(),
+		ui.minimap.set_state(Vector2(play.x, play.y), aim, 0.0 if play.is_moving() else aim_carry(),
 			Vector2(play.course.hole_x, play.course.hole_y),
-			Vector2(landing.along, landing.side) if not landing.is_empty() and aim_carry() >= _preview_carry() else Vector2.ZERO,
-			not landing.is_empty() and landing.water != LandingPreview.Water.NONE)
+			landing_water != LandingPreview.Water.NONE)
 
 
-## Roulement prévu et eau à l'arrivée pour le coup préparé (core/landing_preview.gd), sur un autre cœur : un calcul à
-## la fois, et le dernier réglage demandé dès que le précédent est fini. Pendant qu'on tourne la visée, l'ancien
-## roulement reste affiché ; après un changement de bâton ou de place, on attend le nouveau.
+## Eau à l'arrivée du coup préparé (core/landing_preview.gd), sur un autre cœur : un calcul à
+## la fois, et le dernier réglage demandé dès que le précédent est fini. Pendant qu'on tourne la visée, l'ancienne
+## alerte reste affichée ; après un changement de bâton ou de place, on attend la nouvelle.
 var _landing_key := ""
 var _landing_task := -1
 
@@ -1262,7 +1268,7 @@ func _tick_landing() -> void:
 	if key == _landing_key:
 		return
 	if not _landing_key.begins_with(setup + "|"):
-		landing = {}
+		landing_water = LandingPreview.Water.NONE
 	_landing_key = key
 	var s := Shot.make_full(aim, club, clampi(roundi(lv * Shot.UP_US), 1, Shot.UP_US - 1), 0, false, style_full, spin_ctl, side_ctl)
 	s.difficulty = difficulty
@@ -1275,15 +1281,15 @@ func _tick_landing() -> void:
 		# La calibration de la jauge (24 vols, voir FlightSim.effort) se prépare ici : au premier coup à force
 		# partielle avec un bâton, elle se faisait à l'impact et l'image se figeait
 		FlightSim.effort(half)
-		_landing_done.call_deferred(key, LandingPreview.predict(c, x, y, s)))
+		_landing_done.call_deferred(key, LandingPreview.water(c, x, y, s)))
 
 
-func _landing_done(key: String, r: Dictionary) -> void:
+func _landing_done(key: String, r: int) -> void:
 	WorkerThreadPool.wait_for_task_completion(_landing_task)
 	_landing_task = -1
 	if key != _landing_key:
 		return
-	landing = r
+	landing_water = r
 	_force_render = maxi(_force_render, 3)
 	_refresh_minimap()
 
@@ -1304,15 +1310,9 @@ func _refresh_lie() -> void:
 	if mode == "putting" or play == null or play.holed or play.on_green_area() and not (chip and play.can_chip()):
 		ui.set_lie(-1, 1.0, "", false)
 		return
-	var dz := play.elevation_to_hole()
 	var gr := play.course.gradient(play.x, play.y)
 	var along := (gr[0] * cos(aim) + gr[1] * sin(aim)) * 100.0
-	var slope := "Sol à plat" if absf(along) < 1.0 else ("Sol en montée %d %%" % roundi(along) if along > 0 else "Sol en descente %d %%" % roundi(-along))
-	if absf(dz) >= 0.9144:
-		slope += " · drapeau %s %s plus %s" % ["▲" if dz > 0.0 else "▼", Fmt.yards(absf(dz)),
-			"haut" if dz > 0.0 else "bas"]
-	else:
-		slope += " · drapeau au même niveau"
+	var slope := "Sol à plat" if absf(along) < 1.0 else ("Sol : monte de %d %%" % roundi(along) if along > 0 else "Sol : descend de %d %%" % roundi(-along))
 	var surf := play.course.surface_at(play.x, play.y)
 	var touchy: bool = FlightSim.LIE[surf][3] > 1.05 # la face tourne plus facilement : frappe plus délicate
 	ui.set_lie(surf, _lie_ratio(surf), slope, touchy)
@@ -1466,7 +1466,7 @@ func _update_hud() -> void:
 		var dz := play.elevation_to_hole() if not on_green else 0.0
 		if not on_green and not play.holed and absf(dz) >= 0.9144:
 			# Distance jouée : un drapeau plus haut se joue plus long (règle des caddies)
-			sub = "joue %s · %s %s" % [Fmt.yards(play.plays_like()), "▲" if dz > 0.0 else "▼", Fmt.yards(absf(dz))]
+			sub = "joue %s (%s %s)" % [Fmt.yards(play.plays_like()), "▲" if dz > 0.0 else "▼", Fmt.yards(absf(dz))]
 		ui.set_distance("–" if play.holed else (Fmt.feet(d) if on_green else Fmt.yards(d)), sub)
 		if on_green:
 			ui.set_wind(0.0, 0.0, 0.0, "Green\n%s pi" % Fmt.comma(str(play.green.stimp)))
@@ -1485,8 +1485,7 @@ func _update_hud() -> void:
 	if absf(off) < 0.05:
 		ui.aim_label.text = "Visée : droit au drapeau" if not on_green else "Visée : droit au trou"
 	else:
-		ui.aim_label.text = "Visée : %s° à %s %s" % [Fmt.comma("%.1f" % absf(off)), "droite" if off > 0 else "gauche",
-			"du drapeau" if not on_green else "du trou"]
+		ui.aim_label.text = "Visée : %s° à %s" % [Fmt.comma("%.1f" % absf(off)), "droite" if off > 0 else "gauche"]
 
 
 # ---------------------------------------------------------------- menu

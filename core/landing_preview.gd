@@ -1,7 +1,7 @@
 class_name LandingPreview
 extends RefCounted
-## Où la balle va finir si le coup est parfait, pour les repères de visée : le roulement après la chute, et l'eau
-## dans la zone d'arrivée. La vraie physique est rejouée sur le vrai terrain, depuis le vrai lie, mais SANS vent,
+## Y a-t-il de l'eau là où la balle irait finir si le coup est parfait ? Pour l'alerte des repères de visée. Le
+## roulement prévu n'est PAS montré au joueur (demande du 26 déc. : lire le green fait partie du jeu). La vraie physique est rejouée sur le vrai terrain, depuis le vrai lie, mais SANS vent,
 ## sans arbres et sans drapeau : au joueur de les lire. Purement informatif, ne décide jamais où va la balle.
 
 enum Water { NONE, NEAR, IN } ## rien ; de l'eau juste à côté de l'arrivée ; la balle finit dans l'eau
@@ -10,10 +10,8 @@ const SHORT := 0.05 ## marge autour du coup parfait : 5 % trop court ou trop lon
 const WIDE := 0.05 ## et 5 % de chaque côté
 
 
-## Coup parfait (3e touche et tracé) avec les réglages de « shot ». Renvoie :
-##   along, side : du point de chute au point d'arrêt (m), dans l'axe de la visée et vers la droite;
-##   water : voir Water.
-static func predict(course: Course, x: float, y: float, shot: Shot) -> Dictionary:
+## Coup parfait (3e touche et tracé) avec les réglages de « shot ». Renvoie une valeur de Water.
+static func water(course: Course, x: float, y: float, shot: Shot) -> int:
 	var s := Shot.from_dict(shot.to_dict())
 	s.down_us = s.down_time_us()
 	s.line = PackedInt32Array()
@@ -25,12 +23,9 @@ static func predict(course: Course, x: float, y: float, shot: Shot) -> Dictionar
 		f.step()
 	var land := Vector2(f.x, f.y)
 	f.run_to_end()
-	var end := Vector2(f.x, f.y)
-	var d := Vector2(cos(s.aim()), sin(s.aim()))
-	var right := Vector2(-d.y, d.x)
-	var roll := end - land
-	return {"along": roll.dot(d), "side": roll.dot(right),
-		"water": Water.IN if f.in_water else (Water.NEAR if _water_near(course, Vector2(x, y), land, end) else Water.NONE)}
+	if f.in_water:
+		return Water.IN
+	return Water.NEAR if _water_near(course, Vector2(x, y), land, Vector2(f.x, f.y)) else Water.NONE
 
 
 static func _water_near(course: Course, from: Vector2, land: Vector2, end: Vector2) -> bool:
