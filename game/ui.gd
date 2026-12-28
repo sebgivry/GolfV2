@@ -85,7 +85,8 @@ var ball_caption: Label
 var putt_row: HBoxContainer
 var reach_buttons := {} ## portée (%) -> bouton : jauge des chips courts
 var reach_row: HBoxContainer
-var caddie_label: Label ## indice du caddie au putting
+var note_label: Label ## une phrase en haut de l'image (putt du partenaire)
+var b_fast: Button ## vitesse à laquelle on regarde le coup
 var mode_buttons := {}
 var b_chip: Button
 var meter: PowerMeter
@@ -267,7 +268,7 @@ func _build_top(col: VBoxContainer) -> void:
 	b_view.theme_type_variation = "ChipButton"
 	b_view.custom_minimum_size = Vector2(0, 66)
 	b_view.add_theme_font_size_override("font_size", 24)
-	b_style = _button(chips, "Lecture", false)
+	b_style = _button(chips, "Putt du partenaire", false)
 	b_style.theme_type_variation = "ChipButton"
 	b_style.custom_minimum_size = Vector2(0, 66)
 	b_style.add_theme_font_size_override("font_size", 24)
@@ -279,9 +280,9 @@ func _build_top(col: VBoxContainer) -> void:
 	fps_label = _small(fps_line, "")
 	fps_label.visibility_changed.connect(func(): fps_line.custom_minimum_size.y = 62.0 if fps_label.visible else 0.0)
 	fps_label.visible = false
-	caddie_label = MenuStyle.label(left, "", 32, ACCENT, "gras")
-	_outline(caddie_label)
-	caddie_label.visible = false
+	note_label = MenuStyle.label(left, "", 30, INK, "gras")
+	_outline(note_label)
+	note_label.visible = false
 	legend = HBoxContainer.new()
 	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	left.add_child(legend)
@@ -312,6 +313,12 @@ func _build_top(col: VBoxContainer) -> void:
 	b_high.custom_minimum_size = Vector2(172, 88)
 	b_high.add_theme_font_size_override("font_size", 25)
 	b_high.visible = false
+	b_fast = _button(wv, "▶▶ ×1", false)
+	b_fast.toggle_mode = true
+	b_fast.theme_type_variation = "ModeButton"
+	b_fast.custom_minimum_size = Vector2(150, 88)
+	b_fast.add_theme_font_size_override("font_size", 27)
+	b_fast.visible = false
 	wv.add_theme_constant_override("separation", 10)
 
 
@@ -762,9 +769,14 @@ func set_reach_row(shown: bool, sel: int, text_for: Callable) -> void:
 		reach_buttons[r].set_pressed_no_signal(r == sel)
 
 
-func set_caddie(text: String) -> void:
-	caddie_label.text = text
-	caddie_label.visible = text != ""
+func set_note(text: String) -> void:
+	note_label.text = text
+	note_label.visible = text != ""
+
+
+func set_speed(k: int) -> void:
+	b_fast.text = "▶▶ ×%d" % k
+	b_fast.set_pressed_no_signal(k > 1)
 
 
 func set_full_shot(full: bool) -> void:
@@ -1701,12 +1713,7 @@ func safe_insets() -> Vector2:
 func set_legend(style: String) -> void:
 	for c in legend.get_children():
 		c.queue_free()
-	b_style.text = "Lecture : " + {"niveaux": "niveaux", "perles": "perles", "caddie": "caddie", "shade": "ombrage", "colors": "couleurs"}[style]
 	if style != "colors":
-		var t: String = {"niveaux": "Barre penchée = pente · orange monte, bleu descend", "perles": "Les perles glissent vers le bas",
-			"shade": "Lumière du haut à gauche"}.get(style, "")
-		if t != "":
-			_small(legend, t)
 		return
 	_small(legend, "Bas")
 	var grad := Gradient.new()

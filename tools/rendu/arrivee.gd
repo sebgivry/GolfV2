@@ -1,6 +1,6 @@
 extends SceneTree
 ## Un putt qui arrive au trou, en images : il tombe, ou il frôle le bord (outil de développement).
-## VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run godot --path . --fixed-fps 30 --script res://tools/rendu/arrivee.gd -- /tmp/cap/arrivee [trou] [vitesse m/s] [écart m] [images] [1 : vue du dessus]
+## VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run godot --path . --fixed-fps 30 --script res://tools/rendu/arrivee.gd -- /tmp/cap/arrivee [trou] [vitesse m/s] [écart m] [images] [1 : vue du dessus] [départ : m du trou]
 
 var main: Node
 var frames := 0
@@ -11,6 +11,7 @@ var speed := 1.0
 var off := 0.0
 var count := 60
 var top := false
+var from := 0.45
 
 
 func _initialize() -> void:
@@ -26,6 +27,8 @@ func _initialize() -> void:
 	if a.size() > 4:
 		count = int(a[4])
 	top = a.size() > 5 and a[5] == "1"
+	if a.size() > 6:
+		from = float(a[6])
 	root.size = Vector2i(360, 720)
 	main = load("res://game/main.tscn").instantiate()
 	root.add_child(main)
@@ -48,14 +51,14 @@ func _process(_delta: float) -> bool:
 		play.y = c.hole_y + d.y * 2.0
 		main._prepare_next_shot()
 	if frames == 24:
-		# Un vrai putt, puis on place la balle à 45 cm du trou
+		# Un vrai putt, puis on place la balle près du trou
 		var c: Course = play.course
 		var d := Vector2(c.hole_x - c.tee_x, c.hole_y - c.tee_y).normalized()
 		var shot := Shot.make(d.angle(), 10, Shot.UP_US / 2, Shot.DOWN_US)
 		print("putt : ", play.begin(shot))
 		var p := play.putt
-		p.x = c.green.hole_x - d.x * 0.45 - d.y * off
-		p.y = c.green.hole_y - d.y * 0.45 + d.x * off
+		p.x = c.green.hole_x - d.x * from - d.y * off
+		p.y = c.green.hole_y - d.y * from + d.x * off
 		p.vx = d.x * speed
 		p.vy = d.y * speed
 		main._hold = 0.0

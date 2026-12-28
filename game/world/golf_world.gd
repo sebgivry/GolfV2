@@ -23,7 +23,8 @@ const SWING_S := 0.35 ## durée du passage à la vue d'élan (s)
 ## Petits coups près du green : la caméra regarde par-dessus la tête du golfeur, qui cachait le trou et le point visé
 ## (vidéo du 26 déc., chip de 7 verges)
 const CHIP_UP := 3.4
-const CUP_CAM_DIST := 1.0
+const CUP_CAM_DIST := 1.6
+const CUP_CAM_NEAR := 0.6 ## la balle passera à moins de 60 cm du trou
 const PUTT_BALL_DEG := 4.0 ## putting, à l'adresse : la balle est à ce nombre de degrés sous le centre de l'image
 const PUTT_EYE_BACK := 1.7 ## putting, à l'adresse : recul de l'œil derrière la balle (m)
 ## Vue haute du green (bouton « Vue haute ») : toujours derrière la balle, mais debout et en recul, pour lire la
@@ -31,7 +32,7 @@ const PUTT_EYE_BACK := 1.7 ## putting, à l'adresse : recul de l'œil derrière 
 const PUTT_HIGH_S := 0.35 ## durée du passage d'une vue à l'autre (s)
 ## Putt court : le drapeau est retiré dès l'adresse, le mât cachait le trou (vidéos du 25 déc.)
 const PIN_OUT_M := 10.0 * 0.3048
-const PUTT_EYE_UP := 0.2 ## hauteur de l'œil au-dessus du green (m) ; bas = pentes plus lisibles (demande du 21 déc.)
+const PUTT_EYE_UP := 0.4 ## hauteur de l'œil au-dessus du green (m) : accroupi ; plus bas, le trou disparaît derrière la moindre bosse
 
 var game: Node
 var course: Course
@@ -76,7 +77,13 @@ var aim_water := 0 ## LandingPreview.Water
 var pin_shown := false
 var pin_point := Vector3.ZERO ## pied du drapeau
 var pin_text := ""
-var hints := GreenHints.new() ## repères de lecture du green (niveaux, perles)
+## Relief ressenti : au putting, les pentes du green se voient plus marquées, comme l'œil les perçoit sur place (la photo
+## et l'écran les aplatissent). Rien n'est dessiné par-dessus et la physique ne change pas (demande du 27 déc.).
+const RELIEF := 2.0 ## hauteurs ajoutées : les pentes affichées font 3 fois les vraies
+var relief_k := 0.0
+var _relief_ref := 0.0
+var mate_ball: MeshInstance3D ## balle du partenaire
+var mate_shadow: MeshInstance3D
 var _degage := 0.0 ## force du feuillage replié devant la balle (degage.gdshaderinc)
 var trail_mesh := ImmediateMesh.new()
 var _putt_fade := 1.0 ## opacité de la trace du putt
@@ -136,7 +143,6 @@ func _ready() -> void:
 	_make_props()
 	add_child(golfer)
 	golfer.visible = false
-	add_child(hints)
 	add_child(grass)
 	camera.fov = 52.0
 	camera.near = 0.03
@@ -208,10 +214,15 @@ func _make_environment() -> void:
 
 func _make_props() -> void:
 	ball = Props.make_ball(BALL_R)
-	(ball.material_override as StandardMaterial3D).emission = Color(0.55, 0.55, 0.53)
 	add_child(ball)
 	ball_shadow = Props.make_ball_shadow()
 	add_child(ball_shadow)
+	mate_ball = Props.make_ball(BALL_R)
+	(mate_ball.material_override as StandardMaterial3D).albedo_color = Color("#ff9a2e")
+	(mate_ball.material_override as StandardMaterial3D).emission = Color(0.75, 0.3, 0.02)
+	add_child(mate_ball)
+	mate_shadow = Props.make_ball_shadow()
+	add_child(mate_shadow)
 	cup = Props.make_cup()
 	(cup.material_override as StandardMaterial3D).render_priority = 10
 	add_child(cup)
@@ -248,7 +259,28 @@ func p3(x: float, y: float, lift := 0.0) -> Vector3:
 
 ## Point 3D au-dessus du point (x, y) du green (coordonnées du green).
 func gp3(x: float, y: float, lift := 0.0) -> Vector3:
-	return p3(x + course.green_origin_x(), y + course.green_origin_y(), lift)
+	return p3(x + course.green_origin_x(), y + course.green_origin_y(), lift + _felt(x, y))
+
+
+## Hauteur ajoutée à l'écran au point (x, y) du green (même calcul que le sommet dans terrain.gdshader).
+func _felt(x: float, y: float) -> float:
+	if relief_k <= 0.0 or green == null:
+		return 0.0
+	var m := 1.0 - smoothstep(0.0, 6.0, green.edge(x, y) * Green.EDGE_UNIT)
+	return relief_k * (green.height(x, y) - _relief_ref) * m
+
+
+## Relief ressenti : en vue 3D de putting seulement. La hauteur de référence est à mi-chemin entre la balle et le trou.
+func _update_relief(g: Node, putting: bool, moving: bool) -> void:
+	var k := RELIEF if putting and g.view3d and green.real else 0.0
+	if k > 0.0 and (not moving or relief_k <= 0.0) and not g.holed and g._drop < 0.0:
+		_relief_ref = (green.height(g.ball_x, g.ball_y) + green.height(green.hole_x, green.hole_y)) * 0.5
+	relief_k = k
+	_terrain_mat.set_shader_parameter("relief_k", relief_k)
+	_terrain_mat.set_shader_parameter("relief_ref", _relief_ref)
+	var up := Vector3(0, _felt(green.hole_x, green.hole_y), 0)
+	_hole_p = p3(course.hole_x, course.hole_y) + up
+	cup3d.position = _hole_p - Vector3(0, PuttSim.CUP_DEPTH * 0.5, 0)
 
 
 func vis_height(x: float, y: float) -> float:
@@ -535,9 +567,11 @@ func _slope_maps(g: Green) -> Dictionary:
 			var n := Vector3(-gx * ex, -gy * ex, 1.0).normalized()
 			var f := clampf(1.0 + 1.6 * (n.dot(light) - light.z), 0.45, 1.5)
 			shade[j * pw + i] = roundi(f / 1.5 * 255.0)
+	var himg := Image.create_from_data(pw, ph, false, Image.FORMAT_RF, hm.to_byte_array())
+	himg.convert(Image.FORMAT_RH) # plusieurs téléphones ne savent pas lisser une texture à 32 bits
 	var n0 := floorf(lo / BAND)
 	return {
-		"height": Image.create_from_data(pw, ph, false, Image.FORMAT_RF, hm.to_byte_array()),
+		"height": himg,
 		"shade": Image.create_from_data(pw, ph, false, Image.FORMAT_L8, shade),
 		"n0": n0,
 		"nb": maxf(1.0, floorf(hi / BAND) - n0),
@@ -668,9 +702,23 @@ func _process(delta: float) -> void:
 		gm = 1 if (style == "colors" or not g.view3d) else 2
 	_terrain_mat.set_shader_parameter("green_mode", gm)
 	if green != null:
-		hints.refresh(putting and g.view3d and not moving and not holed and g._drop < 0.0, style, green, g.ball_x, g.ball_y, gp3)
+		_update_relief(g, putting, moving)
 	# ---- la balle
 	var dist_cam := camera.global_position.distance_to(ball.position)
+	var mate: PuttSim = g.mate
+	mate_ball.visible = mate != null
+	mate_shadow.visible = mate != null and mate.zc >= BALL_R - 0.001 and not mate.holed
+	if mate != null:
+		var mp := gp3(mate.x, mate.y, minf(mate.zc, BALL_R))
+		Props.roll_ball(mate_ball, mate_ball.position, mp, BALL_R)
+		mate_ball.position = mp
+		mate_shadow.position = gp3(mate.x + 0.008, mate.y + 0.006, 0.004)
+	# (28 déc.) Plan proche selon l'éloignement de la balle : 3 cm de près (putting, adresse), jusqu'à
+	# 40 cm quand la caméra suit le vol de loin. Sur le téléphone, la profondeur sur 24 bits avec un plan
+	# proche à 3 cm ne distingue plus que 3 cm à 120 m : les jupes des tuiles, 3 cm sous le sol, perçaient
+	# en pointillés (le double trait en travers de l'allée, vidéos du 24 au 27 déc.).
+	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		camera.near = clampf(dist_cam * 0.012, 0.03, 0.4)
 	var bs := 1.0
 	var bp: Vector3
 	var shadow_s := 0.0 ## 0 : ombre de la vue du green
@@ -687,9 +735,17 @@ func _process(delta: float) -> void:
 			bp.y += 0.8 # vue du dessus : jamais cachée par le trou, dessiné plus grand que nature
 		ball_shadow.visible = not holed and bz > -0.001
 		ball_shadow.position = gp3(g.ball_x + 0.008, g.ball_y + 0.006, 0.004)
-		if moving and bz > -0.001:
-			Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
+		if play.putt != null and (moving or g._drop >= 0.0):
+			# La vraie rotation de la physique : la balle glisse d'abord, puis roule, et tourne sur le bord du trou
+			var ps: PuttSim = play.putt
+			var v3 := Vector3(ps.vx, ps.vy, ps.vz).length()
+			var gone := ball.position.distance_to(bp) / bs
+			if v3 > 0.01 and gone < 1.0:
+				var w := ps.spin() * (gone / v3)
+				Props.spin_ball(ball, Vector3(w.x, w.z, w.y) * -1.0)
+		Props.shade_ball(ball, -bz)
 	else:
+		Props.shade_ball(ball, 0.0, 2.75) # de loin, elle ressort bien blanche
 		var ground := course.height(play.x, play.y)
 		# Pendant l'élan (_hold), le vol a commencé dans la physique mais la balle n'est pas encore
 		# frappée : ball_z n'est pas encore à jour (0, hauteur absolue). Sans ce test, là où le sol est
@@ -727,8 +783,19 @@ func _process(delta: float) -> void:
 				Props.roll_ball(ball, ball.position, ball.position + q, BALL_R * bs)
 			else:
 				Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
+	if not moving and not holed and g._drop < 0.0 and g._green_timer < 0.0:
+		Props.aim_ball(ball, Vector3(cos(g.aim), 0.0, sin(g.aim)))
 	ball.scale = Vector3.ONE * bs
 	ball.position = bp
+	if cup3d.visible and on_green_ball:
+		# La coupe suit la pente du green (sinon un liseré clair apparaît au bord) et reçoit l'ombre de la balle
+		var hx := course.hole_x - course.green_origin_x()
+		var hy := course.hole_y - course.green_origin_y()
+		var ex := gp3(hx + 0.05, hy) - gp3(hx - 0.05, hy)
+		var ey := gp3(hx, hy + 0.05) - gp3(hx, hy - 0.05)
+		var cup_up := ey.cross(ex).normalized()
+		cup3d.basis = Basis(ex.normalized(), cup_up, ex.normalized().cross(cup_up))
+		(cup3d.material_override as ShaderMaterial).set_shader_parameter("ball", cup3d.to_local(bp))
 	ball_shadow.basis = shadow_basis.scaled(Vector3.ONE * shadow_s) if shadow_s > 0.0 else Basis().scaled(Vector3.ONE * minf(bs, 1.5))
 	ball.visible = not holed or g.view3d
 	if _vif and not moving:
@@ -742,13 +809,13 @@ func _process(delta: float) -> void:
 	# (la caméra de putting est basse : à l'adresse, le drapeau reste planté pour qu'on voie le trou)
 	# (dropping : la balle d'un putt est en train de tomber au fond du trou)
 	var dropping: bool = g._drop >= 0.0 and play.putt != null
-	var want_out := 1.0 if putting and g.view3d and (g.is_rolling() or holed or dropping or play.distance_to_hole() < PIN_OUT_M) else 0.0
+	var want_out := 1.0 if putting and g.view3d and (g.is_rolling() or holed or dropping or mate != null or play.distance_to_hole() < PIN_OUT_M) else 0.0
 	_pin_out = move_toward(_pin_out, want_out, get_process_delta_time() * (1.2 if want_out > _pin_out else 3.0))
 	var e := _pin_out * _pin_out * (3.0 - 2.0 * _pin_out)
 	pin.position = _hole_p + Vector3(0, e * 2.6, 0)
 	pin.visible = _pin_out < 0.98 and not (holed and putting)
 	cup_mark.clear()
-	if putting and g.view3d and not moving and not holed and not dropping and want_out > 0.0 and not g.menu.visible:
+	if mate == null and putting and g.view3d and not moving and not holed and not dropping and want_out > 0.0 and not g.menu.visible:
 		for i in 25:
 			var ca := TAU * i / 24.0
 			cup_mark.append(gp3(green.hole_x + cos(ca) * PuttSim.HOLE_R * 1.25, green.hole_y + sin(ca) * PuttSim.HOLE_R * 1.25, 0.003))
@@ -762,7 +829,7 @@ func _process(delta: float) -> void:
 	pin_text = Fmt.yards(Course.dist(bx, by, course.hole_x, course.hole_y))
 	pin_shown = (not holed and (not g.view3d or Course.dist(bx, by, course.hole_x, course.hole_y) > 25.0)) \
 		and not g.menu.visible and not putting
-	marker.visible = putting and not moving and not holed and not dropping and g.view3d
+	marker.visible = mate == null and putting and not moving and not holed and not dropping and g.view3d
 	if marker.visible:
 		var a := gp3(g.ball_x + cos(g.aim) * 0.06, g.ball_y + sin(g.aim) * 0.06, 0.004)
 		var b := gp3(g.ball_x + cos(g.aim) * 0.4, g.ball_y + sin(g.aim) * 0.4, 0.004)
@@ -785,7 +852,7 @@ func _process(delta: float) -> void:
 	_putt_fade = maxf(_putt_fade - delta / 0.4, 0.0) if holed or dropping or (moving and play.putt != null and g.ball_z < -BALL_R) else 1.0
 	_update_putt_trail(g.trail, play.putt != null and moving, Vector2(g.ball_x, g.ball_y), _putt_fade)
 	_aim_dir_set = false
-	_update_camera(g, delta, putting)
+	_update_camera(g, delta * g.shot_speed(), putting)
 	if Landscape.on:
 		_landscape_lens(g, delta)
 	if not _aim_dir_set:
@@ -1106,15 +1173,17 @@ func _putt_camera(g: Node, delta: float) -> void:
 	var rolling: bool = g.is_rolling()
 	var holed: bool = g.holed
 	camera.fov = 46.0
+	if g.mate != null:
+		_mate_camera(g)
+		return
 	var fx: float = g.start_x if rolling else g.ball_x
 	var fy: float = g.start_y if rolling else g.ball_y
 	var a: float = g.shot_aim if rolling else g.aim
 	var dx := cos(a)
 	var dy := sin(a)
 	# À l'adresse : accroupi derrière la balle, l'œil bas dans l'axe balle-visée, le regard vers le
-	# trou : le green penche sous les yeux comme quand on lit un putt (la balle reste en bas de l'image).
-	# Avec les niveaux, l'œil est à 50 cm : plus bas, les barres se superposaient toutes à l'horizon
-	var cam_target := gp3(fx - dx * PUTT_EYE_BACK, fy - dy * PUTT_EYE_BACK, 0.5 if style == "niveaux" else PUTT_EYE_UP)
+	# trou : le green penche sous les yeux comme quand on lit un putt (la balle reste en bas de l'image)
+	var cam_target := gp3(fx - dx * PUTT_EYE_BACK, fy - dy * PUTT_EYE_BACK, PUTT_EYE_UP)
 	var ahead := clampf(Vector2(green.hole_x - fx, green.hole_y - fy).length(), 2.5, 12.0)
 	var target := gp3(g.ball_x, g.ball_y) if rolling or holed else gp3(fx + dx * ahead, fy + dy * ahead, 0.02)
 	if not rolling and not holed:
@@ -1141,10 +1210,10 @@ func _putt_camera(g: Node, delta: float) -> void:
 	if not rolling and not holed and g._drop < 0.0:
 		_cup_cam = false
 	elif not _cup_cam and rolling and g.play.putt != null and to_hole.length() < CUP_CAM_DIST:
-		var v := Vector2(g.play.putt.vx, g.play.putt.vy)
-		if v.length() > 0.05 and v.normalized().dot(to_hole.normalized()) > 0.9:
+		# Seulement si la balle va vraiment passer près du trou ; une balle qui meurt courte garde la caméra qui la suit
+		if g.hole_pass() < CUP_CAM_NEAR:
 			_cup_cam = true
-			_cup_dir = v.normalized()
+			_cup_dir = Vector2(g.play.putt.vx, g.play.putt.vy).normalized()
 	if rolling and not _cup_cam and g.play.putt != null:
 		var v := Vector2(g.play.putt.vx, g.play.putt.vy)
 		if v.length() > 0.02:
@@ -1154,11 +1223,16 @@ func _putt_camera(g: Node, delta: float) -> void:
 	elif not rolling:
 		_follow_dir = Vector2(dx, dy)
 	if _cup_cam:
-		var sd := Vector2(-_cup_dir.y, _cup_dir.x)
-		var hx: float = green.hole_x
-		var hy: float = green.hole_y
-		cam_target = gp3(hx + _cup_dir.x * 0.85 + sd.x * 0.3, hy + _cup_dir.y * 0.85 + sd.y * 0.3, 0.45)
-		target = gp3(hx - _cup_dir.x * 0.15, hy - _cup_dir.y * 0.15, -0.01)
+		# On reste derrière la balle et on dézoome avec l'écart : la balle et le trou sont toujours tous les deux à l'image,
+		# même quand elle passe tout droit (avant le 28 déc., la caméra fixait le trou et la balle sortait de l'écran)
+		var hole2 := Vector2(green.hole_x, green.hole_y)
+		var ball2 := Vector2(g.ball_x, g.ball_y)
+		var sep := hole2.distance_to(ball2)
+		var rear := ball2 if (hole2 - ball2).dot(_cup_dir) > 0.0 else hole2
+		var cam2 := rear - _cup_dir * (1.35 + 0.55 * sep)
+		var mid2 := (hole2 + ball2) * 0.5
+		cam_target = gp3(cam2.x, cam2.y, 0.85 + 0.35 * sep)
+		target = gp3(mid2.x, mid2.y)
 	if not _has_cam:
 		_look = target
 		_cam_pos = cam_target
@@ -1169,6 +1243,21 @@ func _putt_camera(g: Node, delta: float) -> void:
 			k = 0.12
 		_look = _look.lerp(target, 1.0 - pow(1.0 - k, delta * 60.0))
 		_cam_pos = _cam_pos.lerp(cam_target, 1.0 - pow(1.0 - 0.1, delta * 60.0)) if rolling or _cup_cam else cam_target
+	camera.position = _cam_pos
+	camera.look_at(_look)
+
+
+## Putt du partenaire : on le regarde de derrière sa balle, sans bouger, pour voir de quel côté elle tourne.
+func _mate_camera(g: Node) -> void:
+	var from: Vector2 = g.mate_from
+	var hole2 := Vector2(green.hole_x, green.hole_y)
+	var u := (hole2 - from).normalized()
+	var L := hole2.distance_to(from)
+	var c := from - u * (1.5 + L * 0.12)
+	var t := from.lerp(hole2, 0.45)
+	_cam_pos = gp3(c.x, c.y, 0.75 + L * 0.08)
+	_look = gp3(t.x, t.y)
+	_has_cam = true
 	camera.position = _cam_pos
 	camera.look_at(_look)
 
