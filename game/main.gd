@@ -308,7 +308,7 @@ func _load_hole(s: int) -> void:
 	_inset_pending = Callable()
 	ui.hide_banner()
 	ui.continue_btn.visible = false
-	ui.continue_btn.text = "Coup suivant ▶"
+	ui.continue_btn.text = "Coup suivant"
 	ui.tap_pad.disabled = false
 	ui.impact_inset.clear()
 	_clear_putt_report()
@@ -1174,7 +1174,7 @@ func _tick_celebration(delta: float) -> void:
 	if before < CELEB_BUTTON_S and _celebrate >= CELEB_BUTTON_S:
 		_celebrate = -1.0
 		_next_left = AUTO_NEXT_S
-		ui.continue_btn.text = "Trou suivant ▶  %d" % ceili(AUTO_NEXT_S)
+		ui.continue_btn.text = "Trou suivant · %d" % ceili(AUTO_NEXT_S)
 		ui.continue_btn.visible = true
 		ui.continue_btn.modulate.a = 0.0
 		create_tween().tween_property(ui.continue_btn, "modulate:a", 1.0, 0.35)
@@ -1201,7 +1201,7 @@ func _tick_next_hole(delta: float) -> void:
 	if _next_left < 0.0 or menu.visible:
 		return
 	_next_left -= delta
-	ui.continue_btn.text = "Trou suivant ▶  %d" % ceili(maxf(_next_left, 0.0))
+	ui.continue_btn.text = "Trou suivant · %d" % ceili(maxf(_next_left, 0.0))
 	if _next_left <= 0.0:
 		_next_hole()
 
@@ -1577,7 +1577,7 @@ func _refresh_lie() -> void:
 		return
 	var gr := play.course.gradient(play.x, play.y)
 	var along := (gr[0] * cos(aim) + gr[1] * sin(aim)) * 100.0
-	var slope := "Sol à plat" if absf(along) < 1.0 else ("Sol : monte de %d %%" % roundi(along) if along > 0 else "Sol : descend de %d %%" % roundi(-along))
+	var slope := "À plat" if absf(along) < 1.0 else ("Monte de %d %%" % roundi(along) if along > 0 else "Descend de %d %%" % roundi(-along))
 	var surf := play.course.surface_at(play.x, play.y)
 	var touchy: bool = FlightSim.LIE[surf][3] > 1.05 # la face tourne plus facilement : frappe plus délicate
 	ui.set_lie(surf, _lie_ratio(surf), slope, touchy)
@@ -1748,9 +1748,9 @@ func _update_hud() -> void:
 		return # le texte reste celui du coup joué
 	var off := rad_to_deg(wrapf(aim - atan2(h.y - play.y, h.x - play.x), -PI, PI))
 	if absf(off) < 0.05:
-		ui.aim_label.text = "Visée : droit au drapeau" if not on_green else "Visée : droit au trou"
+		ui.aim_label.text = "Au drapeau" if not on_green else "Au trou"
 	else:
-		ui.aim_label.text = "Visée : %s° à %s" % [Fmt.comma("%.1f" % absf(off)), "droite" if off > 0 else "gauche"]
+		ui.aim_label.text = "%s° à %s" % [Fmt.comma("%.1f" % absf(off)), "droite" if off > 0 else "gauche"]
 
 
 # ---------------------------------------------------------------- menu

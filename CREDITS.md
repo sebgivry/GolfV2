@@ -87,6 +87,11 @@ Bruitages et ambiance : montés par `tools/make_sfx.py` à partir d'enregistreme
 Les extraits Freesound ont été pris dans la copie du jeu de données ESC-50 (K. J. Piczak), dont le fichier
 LICENSE indique la licence de chaque extrait ; seuls des extraits marqués CC0 sont utilisés.
 
+## Icônes de l'interface
+
+- `assets/icones/*.png` : [Lucide](https://lucide.dev), licence ISC (`assets/icones/LICENCE-lucide.txt`), converties en
+  images blanches de 96 px.
+
 ## Parcours Longchamp (Sherbrooke)
 
 - **Greens, drapeaux, fosses de sable, étangs, ruisseaux, arbres, boisés et limites du club** :

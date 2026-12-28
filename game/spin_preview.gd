@@ -32,7 +32,7 @@ func _draw() -> void:
 	var w := size.x
 	var hh := (size.y - 66.0) * 0.5
 	var font := MenuStyle.font("gras")
-	var gold := Color("#ffc935")
+	var gold := MenuStyle.GOLD
 	var path_col := Color.WHITE
 	# --- Vue du dessus : la courbe
 	var r1 := Rect2(0, 0, w, hh)

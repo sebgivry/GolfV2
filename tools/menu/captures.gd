@@ -19,7 +19,7 @@ func _initialize() -> void:
 	if args.size() > 1 and args[1] != "":
 		pages = Array(args[1].split(","))
 	sample = args.size() > 2 and args[2] == "exemple"
-	root.size = Vector2i(540, 1080)
+	root.size = Vector2i(540, 1170)
 	main = load("res://game/main.tscn").instantiate()
 	root.add_child(main)
 
@@ -61,6 +61,8 @@ func _records() -> Dictionary:
 
 func _process(_delta: float) -> bool:
 	frames += 1
+	if frames == 2:
+		root.size = Vector2i(540, 1170) # la fenêtre reprend la taille du projet au premier affichage
 	var k := frames - 5
 	if k < 0:
 		return false
@@ -128,7 +130,7 @@ func _setup(s: String) -> void:
 			main.menu.set_hole(main._pause_info())
 			main.menu.open(true, main._menu_info())
 			main.menu.show_page("parcours")
-			main.menu.ask("REMPLACER TA RONDE ?", "Ta ronde en cours, au trou 13, sera abandonnée. Elle ne comptera pas dans tes rondes.", "COMMENCER", Callable())
+			main.menu.ask("Remplacer ta ronde ?", "Ta ronde en cours, au trou 13, sera abandonnée. Elle ne comptera pas dans tes rondes.", "COMMENCER", Callable())
 		"carte":
 			main._close_menu()
 			main.open_scorecard()

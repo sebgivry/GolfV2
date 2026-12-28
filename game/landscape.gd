@@ -10,8 +10,8 @@ extends Node
 signal changed(on: bool)
 
 const BASE := Vector2i(1080, 2160) ## taille de l'interface à la verticale (project.godot)
-const LEFT_W := 800.0 ## largeur des réglages du coup, en bas à gauche
-const INFO_W := 660.0 ## largeur de la carte du trou, en haut à gauche
+const LEFT_W := 760.0 ## largeur des réglages du coup, en bas à gauche
+const INFO_W := 780.0 ## largeur de la carte du trou, en haut à gauche
 const STAGE_W := 1000.0 ## tracé, cartes de résultat : même taille réelle qu'à la verticale
 const RELIEF_W := 860.0 ## choix après une balle à l'eau, à droite
 const MARGIN := 28
@@ -131,18 +131,10 @@ func _layout_ui() -> void:
 	_center.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_center.offset_left = LEFT_W + 24.0
 	_center.offset_right = -(ui.tap_pad.custom_minimum_size.x + 48.0)
-	var aim: Control = ui.b_left.get_parent().get_parent()
 	var pad_row: Control = ui.tap_row
 	var pad_size := ui.tap_pad.custom_minimum_size
-	# La visée fine et, pour un chip court, les portées de la jauge sur la même rangée : le golfeur reste dégagé
-	var above := HBoxContainer.new()
-	above.add_theme_constant_override("separation", 20)
-	above.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	left.add_child(above)
-	_ui_moves.move(aim, above)
-	_ui_moves.move(ui.reach_row, above)
-	ui.reach_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_ui_moves.set_prop(ui.reach_row, "size_flags_vertical", Control.SIZE_SHRINK_CENTER)
+	# Pour un chip court, les portées de la jauge au-dessus des réglages
+	_ui_moves.move(ui.reach_row, left)
 	_ui_moves.move(ui.tap_pad, bottom)
 	ui.tap_pad.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
 	ui.tap_pad.offset_left = -pad_size.x - 12.0
@@ -151,12 +143,13 @@ func _layout_ui() -> void:
 	ui.tap_pad.offset_bottom = -12.0
 	# Les réglages sous le pouce gauche ; tout le reste (messages, guide, jauge) au centre, dans le même ordre
 	for c in ui.controls.get_children():
-		if c == ui.setup_bar:
+		if c == ui.info_card:
 			_ui_moves.move(c, left)
 		elif c != pad_row and c != ui.meter:
 			_ui_moves.move(c, _center)
 			if c.get_class() == "Control":
 				_ui_moves.set_prop(c, "visible", false) # marge au-dessus de la barre de gestes : inutile ici
+	_ui_moves.move(ui.setup_bar, left)
 	_ui_moves.move(ui.meter, _center)
 	_portrait_controls = ui.controls
 	bottom.modulate.a = ui.controls.modulate.a
@@ -251,14 +244,14 @@ static func _column(parent: Control, sep: int) -> VBoxContainer:
 ## Accueil, nouvelle ronde et pause : la carte à gauche, les choix et les boutons à droite.
 func _layout_menu() -> void:
 	_split("accueil", 0, 3)
-	_split("parcours", 1, 3, [_menu.round_info])
+	_split("parcours", 1, 3)
 	_split("pause", 0, 3)
 	for k in _menu.tab_buttons():
 		_menu_moves.set_prop(_menu.tab_buttons()[k], "custom_minimum_size", Vector2(0, 104))
 
 
-## Page en deux colonnes. Les enfants [from, to[ vont à gauche avec ceux de extra, les suivants à droite.
-func _split(page: String, from: int, to: int, extra: Array = []) -> void:
+## Page en deux colonnes. Les enfants [from, to[ vont à gauche, les suivants à droite.
+func _split(page: String, from: int, to: int) -> void:
 	var col := _menu.page(page)
 	var kids := col.get_children()
 	var row := HBoxContainer.new()
@@ -273,7 +266,7 @@ func _split(page: String, from: int, to: int, extra: Array = []) -> void:
 		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sides.append(v)
 	for i in range(from, kids.size()):
-		_menu_moves.move(kids[i], sides[0 if i < to or kids[i] in extra else 1])
+		_menu_moves.move(kids[i], sides[0 if i < to else 1])
 
 
 ## Déplacements de blocs d'une disposition à l'autre, et leur retour exact.
