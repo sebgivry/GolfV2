@@ -281,7 +281,9 @@ func _build_top(col: VBoxContainer) -> void:
 	fps_label.visibility_changed.connect(func(): fps_line.custom_minimum_size.y = 62.0 if fps_label.visible else 0.0)
 	fps_label.visible = false
 	note_label = MenuStyle.label(left, "", 30, INK, "gras")
-	_outline(note_label)
+	note_label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var nb := MenuStyle.skin("bouton_p", "hud")
+	note_label.add_theme_stylebox_override("normal", nb)
 	note_label.visible = false
 	legend = HBoxContainer.new()
 	legend.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -313,10 +315,10 @@ func _build_top(col: VBoxContainer) -> void:
 	b_high.custom_minimum_size = Vector2(172, 88)
 	b_high.add_theme_font_size_override("font_size", 25)
 	b_high.visible = false
-	b_fast = _button(wv, "▶▶ ×1", false)
+	b_fast = _button(wv, "Vitesse ×1", false)
 	b_fast.toggle_mode = true
 	b_fast.theme_type_variation = "ModeButton"
-	b_fast.custom_minimum_size = Vector2(150, 88)
+	b_fast.custom_minimum_size = Vector2(172, 88)
 	b_fast.add_theme_font_size_override("font_size", 27)
 	b_fast.visible = false
 	wv.add_theme_constant_override("separation", 10)
@@ -775,7 +777,7 @@ func set_note(text: String) -> void:
 
 
 func set_speed(k: int) -> void:
-	b_fast.text = "▶▶ ×%d" % k
+	b_fast.text = "Vitesse ×%d" % k
 	b_fast.set_pressed_no_signal(k > 1)
 
 

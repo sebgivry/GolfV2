@@ -76,6 +76,64 @@ func _landscape_round_trip() -> void:
 	check(_tree_of(main.ui) + _tree_of(main.menu) == before, "retour à la verticale : tous les blocs à leur place")
 
 
+## Un vrai toucher au centre d'un bouton : il passe par tout ce qui pourrait le couvrir.
+func _tap(c: Control) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = down
+		e.position = root.get_final_transform() * c.get_global_rect().get_center()
+		e.global_position = e.position
+		root.push_input(e)
+		await process_frame
+
+
+## Chaque commande de l'écran de jeu, touchée pour vrai.
+func _touches(where: String) -> void:
+	var ui: GameUI = main.ui
+	main.world.skip_flyover()
+	ui.show_controls(true)
+	await process_frame
+	await process_frame
+	var club: int = main.club
+	await _tap(ui.b_club_next)
+	check(main.club == club + 1, where + " : bâton suivant")
+	await _tap(ui.b_club_prev)
+	check(main.club == club, where + " : bâton précédent")
+	var aim: float = main.aim
+	await _tap(ui.b_right)
+	check(not is_equal_approx(main.aim, aim), where + " : visée à droite")
+	await _tap(ui.b_left)
+	check(is_equal_approx(main.aim, aim), where + " : visée à gauche")
+	for e in [[ui.b_club, "club"], [ui.b_shot, "type"], [ui.b_ball, "effet"], [ui.b_hole, "pointage"]]:
+		await _tap(e[0])
+		check(ui.sheet_open() and ui.sheets()[e[1]].visible, where + " : panneau « %s »" % e[1])
+		await _tap(ui.tap_pad)
+		check(ui.meter.phase == PowerMeter.Phase.IDLE, where + " : panneau ouvert, FRAPPER ne part pas")
+		ui.close_sheets()
+	await _tap(ui.minimap)
+	check(not main.view3d, where + " : la mini-carte ouvre la vue du dessus")
+	await process_frame
+	await _tap(ui.b_view)
+	check(main.view3d, where + " : retour à la vue 3D")
+	await process_frame
+	# La jauge reste à sa place, avec ou sans guide, et au-dessus du pouce posé sur FRAPPER
+	var y := ui.meter.global_position.y
+	ui.coach_enabled = false
+	await process_frame
+	await process_frame
+	check(is_equal_approx(ui.meter.global_position.y, y), where + " : la jauge ne bouge pas sans le guide")
+	ui.coach_enabled = true
+	check(not ui.meter.get_global_rect().intersects(ui.tap_pad.get_global_rect().grow(60.0 if not Landscape.on else 10.0)), where + " : la jauge est loin de FRAPPER")
+	await _tap(ui.tap_pad)
+	check(ui.meter.phase == PowerMeter.Phase.UP, where + " : FRAPPER lance l'élan")
+	ui.meter.cancel()
+	await _tap(ui.b_menu)
+	check(main.menu.visible, where + " : pause")
+	main.menu.resume.emit()
+	await process_frame
+
+
 func _tree_of(n: Node) -> Array:
 	var out := []
 	for c in n.get_children():
@@ -97,6 +155,14 @@ func _run() -> void:
 	main.menu.course_chosen.emit(0, "retour")
 	check(await _until(_loaded), "le trou se charge après le choix de la ronde")
 	check(main.hole_no == 10 and main.difficulty == 2 and not main.menu.visible, "retour, niveau Pro : trou 10")
+	await _touches("à la verticale")
+	var size := root.size
+	root.size = Vector2i(1170, 540)
+	main.landscape.choose(true)
+	await _touches("à l'horizontale")
+	main.landscape.choose(false)
+	root.size = size
+	await process_frame
 	main.menu.level_chosen.emit(0)
 	check(main.difficulty == 2, "changer le niveau dans le menu ne change pas la ronde en cours")
 	_hit()

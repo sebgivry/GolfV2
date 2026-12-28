@@ -749,7 +749,7 @@ func set_audio_labels(music: bool, sfx: bool) -> void:
 # ---------------------------------------------------------------- aide
 
 func _build_help(holder: Control) -> void:
-	var list := _scroll_page(holder, "aide", "COMMENT JOUER")
+	var list := _scroll_page(holder, "aide", "Comment jouer")
 	var steps := [
 		["drapeau", "Choisis ton bâton", "Touche le bâton en bas à gauche : ton sac s'ouvre avec la distance de vol de chaque bâton. Le bâton CONSEILLÉ porte jusqu'au drapeau. Les flèches ‹ › changent de bâton d'un coup."],
 		["jouer", "Vise", "Glisse le doigt sur le terrain, ou touche ◀ ▶ pour un réglage fin. Le cercle au sol montre où la balle tombera à pleine force."],
