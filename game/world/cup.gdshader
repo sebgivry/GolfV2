@@ -6,6 +6,9 @@ render_mode cull_front, unshaded, shadows_disabled;
 
 uniform float depth = 0.1;
 uniform float radius = 0.054;
+uniform float lip = 0.0025; // brins qui dépassent du gazon
+uniform vec3 ball = vec3(0.0, 1.0, 0.0); // centre de la balle, dans le repère de la coupe
+const float BALL_R = 0.02135;
 const vec3 SUN_DIR = vec3(-0.7018, 0.4067, -0.5848); // vers le soleil (golf_world.gd)
 const float SOIL = 0.025; // épaisseur de terre au-dessus du gobelet
 
@@ -21,6 +24,7 @@ float noise(float x) {
 }
 
 void vertex() {
+	VERTEX.y += lip * 0.5; // le mesh dépasse du gazon de « lip »
 	lp = VERTEX; // y de +depth/2 (haut) à -depth/2 (fond)
 }
 
@@ -51,8 +55,16 @@ void fragment() {
 		// Soleil : la lumière entre par-dessus le bord et descend sur la paroi d'en face
 		vec2 lh = normalize(SUN_DIR.xz);
 		float reach = max(-2.0 * radius * dot(rn, lh), 0.0) * SUN_DIR.y / length(SUN_DIR.xz);
-		lit = smoothstep(-0.003 - px, 0.003 + px, reach - d);
+		lit = smoothstep(0.0, 0.006 + px, reach - max(d, 0.0));
 	}
-	float sky = mix(0.60, 0.17, smoothstep(0.0, depth * 0.8, d)); // lumière du ciel : le trou reste sombre, il se lit de loin
+	// Lumière du ciel : la part de ciel vue depuis la paroi tombe vite avec la profondeur. Un vrai trou est sombre.
+	float dd = max(d, 0.0);
+	float open = 1.0 - dd / sqrt(dd * dd + 4.0 * radius * radius);
+	float sky = 0.54 * open * open * open + 0.025;
+	// Ombre de la balle sur la paroi et le fond
+	float bd = length(lp - ball) / BALL_R;
+	float shade = 1.0 - 0.7 * (1.0 - smoothstep(1.0, 2.4, bd));
+	sky *= shade;
+	lit *= shade;
 	ALBEDO = c * (vec3(0.92, 0.98, 1.08) * sky + vec3(1.0, 0.94, 0.82) * 0.50 * lit);
 }

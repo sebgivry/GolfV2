@@ -48,6 +48,8 @@ func _initialize() -> void:
 	test_pin_and_cup()
 	test_fairway_first_bounce()
 	test_edge_of_hole()
+	test_capture_width()
+	test_putt_skid()
 	test_slopes_everywhere()
 	test_rolls_back_down()
 	print("— Sons")
@@ -287,7 +289,7 @@ func test_too_fast_does_not_drop() -> void:
 	check(not lipped.holed and lipped.lip, "trop fort en frôlant le bord : lèvre")
 	var shoe := _flat_putt_off(2.0, 0.035)
 	check(not shoe.holed and shoe.horseshoe, "assez vite, à 3,5 cm du centre : la balle fait le tour du trou (horseshoe)")
-	check(_flat_putt_off(0.3, 0.045).holed, "lentement, en accrochant le bord : la balle tombe")
+	check(_flat_putt_off(0.3, 0.040).holed, "lentement, en accrochant le bord : la balle tombe")
 	check(_flat_putt_off(1.0, 0.0).holed and not _flat_putt_off(4.5, 0.0).holed, "plein centre : tombe à vitesse normale, ressort si beaucoup trop fort")
 
 
@@ -1375,9 +1377,51 @@ func test_edge_of_hole() -> void:
 		var who := "putt" if putt else "chip"
 		var slow := _turn_past_hole(c, putt, 0.066, 0.5)
 		var fast := _turn_past_hole(c, putt, 0.066, 1.6)
-		check(slow > 4.0 and slow < 25.0, "%s lent à 1,2 cm du bord : dévié de %.1f° vers le trou" % [who, slow])
-		check(fast > 0.1 and fast < 3.0, "%s rapide à 1,2 cm du bord : à peine dévié (%.1f°)" % [who, fast])
+		check(slow > 0.5 and slow < 6.0, "%s lent à 1,2 cm du bord : dévié de %.1f° vers le trou" % [who, slow])
+		check(fast > 0.01 and fast < 1.0, "%s rapide à 1,2 cm du bord : à peine dévié (%.1f°)" % [who, fast])
 		check(absf(_turn_past_hole(c, putt, 0.10, 0.5)) < 0.01, "%s à 4,6 cm du bord : tout droit" % who)
+
+
+## Le trou capture une balle comme un vrai : modèle de Holmes (« Putting: How a golf ball and hole interact », 1991),
+## vitesse maximale 1,63 m/s plein centre, de moins en moins vers le bord. Et une balle qui meurt à côté n'y tombe pas.
+func test_capture_width() -> void:
+	var c := Course.flat()
+	for v in [0.45, 0.66, 0.94, 1.2, 1.4]:
+		var best := 0
+		for mm in range(0, 70):
+			var p := PuttSim.new(c.green, c.green.hole_x + mm * 0.001, c.green.hole_y - 0.12)
+			p.course = c
+			p.vy = sqrt(v * v + 2.0 * c.green.green_decel() * 0.066)
+			p.rolling = true
+			p.run_to_end()
+			if p.holed:
+				best = mm
+		var real := Cup.HOLE_R * 1000.0 * sqrt(1.0 - v / 1.63)
+		check(absf(best - real) < 5.0, "à %.2f m/s, le trou prend la balle jusqu'à %d mm du centre (vrai trou : %d)" % [v, best, real])
+	var dead := PuttSim.new(c.green, c.green.hole_x + 0.06, c.green.hole_y - 0.5)
+	dead.course = c
+	dead.launch(PI / 2.0, 0.5)
+	dead.run_to_end()
+	check(not dead.holed, "balle qui meurt à 6 mm du bord : elle reste sur le gazon")
+
+
+## Au départ d'un putt, la balle glisse puis roule ; la distance sur le plat reste celle de la jauge.
+func test_putt_skid() -> void:
+	var c := Course.flat()
+	for power in [1.0, 5.0, 15.0]:
+		var p := PuttSim.new(c.green, c.green.hole_x + 0.7, 2.0)
+		p.course = c
+		p.launch(PI / 2.0, power)
+		var skid := 0.0
+		var free := Course.flat().green
+		p.green = free
+		free.hole_x += 500.0
+		while p.rolling:
+			p.step()
+			if p.sliding:
+				skid = p.y - 2.0
+		check(absf(p.y - 2.0 - power) < 0.02 * power, "putt de %.0f m : s'arrête à %.2f m" % [power, p.y - 2.0])
+		check(skid > 0.04 * power and skid < 0.18 * power, "... après avoir glissé sur %.0f cm" % (skid * 100.0))
 
 
 ## Angle (degrés, positif = vers le trou) dont tourne une balle qui passe à `off` du centre du trou, à la vitesse v.

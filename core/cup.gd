@@ -19,8 +19,14 @@ const PIN_KEEP := 0.8 ## part de la vitesse le long du poteau gardée après le 
 
 ## Le bord du trou est un peu usé et arrondi : le gazon plonge doucement vers la coupe sur les derniers
 ## centimètres. Une balle qui frôle le trou est donc un peu tirée vers lui.
-const LIP_W := 0.035 ## largeur de ce bord arrondi, à partir du trou (m)
-const LIP_SLOPE := 0.11 ## pente au ras du trou (elle diminue jusqu'à 0 au bout de LIP_W)
+## La pente reste plus faible que le frottement du gazon : une balle qui s'arrête à côté y reste (avant le
+## 28 déc., elle y tombait, et le trou comptait pour 1,5 fois sa largeur).
+const LIP_W := 0.02 ## largeur de ce bord arrondi, à partir du trou (m)
+const LIP_SLOPE := 0.035 ## pente au ras du trou (elle diminue jusqu'à 0 au bout de LIP_W)
+## Frottement de la balle sur le bord du trou et sur la paroi. C'est lui qui fait « tourner » une balle autour
+## du trou : elle arrive en roulant, son effet mord sur le bord et la relance.
+const RIM_MU := 0.35
+const WALL_MU := 0.2
 
 enum State { IN, OUT, HOLED }
 
@@ -30,19 +36,22 @@ var zc := BALL_R
 var vx := 0.0
 var vy := 0.0
 var vz := 0.0
+var w := Vector3.ZERO ## rotation (rad/s ; x, y au sol, z vers le haut)
 var pin := false ## le poteau est planté dans le trou
 var pin_hit := false ## la balle a touché le poteau
 var swept := 0.0 ## angle parcouru autour du trou pendant ce passage
 var _last_ang := 0.0
 
 
-func enter(p_x: float, p_y: float, p_vx: float, p_vy: float, p_zc := BALL_R, p_vz := 0.0) -> void:
+## qx, qy : vitesse de roulement que donne l'effet de la balle (égale à sa vitesse quand elle roule sans glisser).
+func enter(p_x: float, p_y: float, p_vx: float, p_vy: float, qx: float, qy: float, p_zc := BALL_R, p_vz := 0.0) -> void:
 	x = p_x
 	y = p_y
 	zc = p_zc
 	vx = p_vx
 	vy = p_vy
 	vz = p_vz
+	w = Vector3(-qy, qx, 0.0) / BALL_R
 	swept = 0.0
 	_last_ang = atan2(y, x)
 
@@ -55,6 +64,27 @@ static func lip_gradient(dx: float, dy: float) -> Vector2:
 		return Vector2.ZERO
 	var d := sqrt(d2)
 	return Vector2(dx, dy) * (LIP_SLOPE * (1.0 - (d - HOLE_R) / LIP_W) / d)
+
+
+## Vitesse de roulement que donne la rotation actuelle, sur le gazon.
+func roll_velocity() -> Vector2:
+	return Vector2(w.y, -w.x) * BALL_R
+
+
+## Frottement au point de contact (n : de l'appui vers le centre de la balle ; jn : choc le long de n, en m/s).
+## Il freine le glissement et change la rotation, au plus jusqu'au roulement sans glisser (sphère pleine).
+func _rub(n: Vector3, jn: float, mu: float) -> void:
+	var arm := n * -BALL_R
+	var u := Vector3(vx, vy, vz) + w.cross(arm)
+	u -= n * u.dot(n)
+	var ul := u.length()
+	if ul < 1e-6:
+		return
+	var j := u * (-minf(mu * jn, ul * 2.0 / 7.0) / ul)
+	vx += j.x
+	vy += j.y
+	vz += j.z
+	w += arm.cross(j) * (2.5 / (BALL_R * BALL_R))
 
 
 ## La balle a-t-elle fait plus de 100° autour du trou ?
@@ -88,6 +118,7 @@ func step(dt: float) -> State:
 		if vr > 0.0:
 			vx -= (1.0 + WALL_E) * vr * rx
 			vy -= (1.0 + WALL_E) * vr * ry
+			_rub(Vector3(-rx, -ry, 0.0), (1.0 + WALL_E) * vr, WALL_MU)
 		d = HOLE_R - BALL_R
 	# Rebord : le cercle du trou, au niveau du green. La balle s'y appuie ou rebondit dessus.
 	var er := d - HOLE_R # distance horizontale au rebord (négatif = au-dessus du trou)
@@ -105,9 +136,7 @@ func step(dt: float) -> State:
 			vx -= k * nr * rx
 			vy -= k * nr * ry
 			vz -= k * nz
-		# frottement sur le rebord
-		vx *= 0.9995
-		vy *= 0.9995
+			_rub(Vector3(rx * nr, ry * nr, nz), -k, RIM_MU)
 	# Hors du trou : la balle retombe sur le gazon
 	if d >= HOLE_R and zc <= BALL_R:
 		zc = BALL_R
