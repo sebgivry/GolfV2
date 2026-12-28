@@ -224,7 +224,7 @@ func _finish() -> void:
 	_label.position = Vector2(20, 20 if Landscape.on else 260)
 	_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0.03, 0.07, 0.16, 0.92)
+	bg.bg_color = MenuStyle.CARD
 	bg.set_content_margin_all(24)
 	bg.set_corner_radius_all(20)
 	_label.add_theme_stylebox_override("normal", bg)

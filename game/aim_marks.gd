@@ -9,7 +9,7 @@ extends Control
 const POLE := 170.0 ## hauteur du drapeau lointain (unités de l'interface) : dépasse toujours la flèche
 const FLAG := Vector2(66, 44)
 const PIN_M := 2.2 ## hauteur du vrai drapeau (Props.make_pin)
-const INK := Color(0.04, 0.09, 0.16, 0.9)
+const INK := Color(0.035, 0.07, 0.078, 0.88)
 const RED := Color("#e8382f")
 const AIM := Color("#ffd23a") ## le point visé, comme sur la mini-carte
 const WATER := Color("#ff8a3c") ## alerte : la balle peut finir dans l'eau
@@ -66,7 +66,7 @@ func _process(_delta: float) -> void:
 func _label_top() -> float:
 	if ui == null or Landscape.on: # à l'horizontale, ces textes sont dans le coin gauche, loin du drapeau
 		return 0.0
-	var c: Control = ui.fps_label if ui.fps_label.is_visible_in_tree() else ui.b_view
+	var c: Control = ui.fps_label if ui.fps_label.is_visible_in_tree() else (ui.b_view if ui.b_view.is_visible_in_tree() else ui.b_hole)
 	return c.get_global_rect().end.y if c.is_visible_in_tree() else 0.0
 
 

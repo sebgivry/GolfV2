@@ -17,10 +17,9 @@ signal struck(up_us: int, down_us: int)
 
 enum Phase { IDLE, UP, DOWN }
 
-const BG := Color(0.03, 0.07, 0.18, 0.9)
 const INK := Color("#ffffff")
-const RED := Color("#ff5a36")
-const HOT := Color("#ffc935")
+const RED := Color("#ff5136")
+const HOT := MenuStyle.GOLD
 
 var phase := Phase.IDLE
 var start_blocked: Callable = func() -> bool: return false ## vrai : un toucher ne lance pas l'élan
@@ -41,10 +40,9 @@ var _hit_lv := 0.0
 var _t1 := 0
 var _t2 := 0
 var _top := 0.0
-var _box := StyleBoxFlat.new()
 var _last_tap := 0 ## heure du dernier toucher accepté (µs)
 var _auto_at := -1 ## heure où la jauge a tourné toute seule au bout (µs), -1 = non
-var _panel: StyleBox ## fond en relief (habillage Blender)
+var _panel: StyleBox
 var _verdict := "" ## « PARFAIT ! », « BIEN », « TÔT », « TARD » : affiché un moment après la 3e touche
 var _verdict_col := Color.WHITE
 var _verdict_at := 0 ## heure du verdict (µs)
@@ -63,15 +61,8 @@ const AUTO_TOP_GRACE_US := 300_000
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	custom_minimum_size = Vector2(0, 200 if slim else 186)
-	_panel = MenuStyle.panel_box(0, 0.9)
-	_box.bg_color = Color(0.03, 0.07, 0.16, 0.66) if slim else BG
-	_box.border_color = Color(1, 1, 1, 0.22)
-	_box.set_border_width_all(2)
-	_box.set_corner_radius_all(26)
-	_box.shadow_color = Color(0, 0, 0, 0.25)
-	_box.shadow_size = 6
-	_box.shadow_offset = Vector2(0, 3)
+	custom_minimum_size = Vector2(0, 172 if slim else 186)
+	_panel = MenuStyle.skin("bouton", "hud")
 
 
 ## Efface la marque de la dernière frappe.
@@ -179,23 +170,19 @@ var phase_names := ["", "Force", "Précision"]
 func _draw() -> void:
 	var w := size.x
 	var h := size.y
-	if _panel != null:
-		draw_style_box(_panel, Rect2(Vector2.ZERO, size))
-	else:
-		draw_style_box(_box, Rect2(Vector2.ZERO, size))
+	draw_style_box(_panel, Rect2(Vector2.ZERO, size))
 	var font := MenuStyle.font("gras")
 	var big := MenuStyle.font("titre")
 	var now := Time.get_ticks_usec()
-	# La barre : un tube creusé. La ligne d'impact (0 %) à gauche, 100 % à droite.
+	# La barre : une piste foncée. La ligne d'impact (0 %) à gauche, 100 % à droite.
 	var pad := 28.0
 	var zero := pad + 58.0
 	var span := w - pad - zero - 6.0
-	var y0 := 70.0
-	var bh := 46.0
+	var y0 := 74.0
+	var bh := 42.0
 	var y1 := y0 + bh
 	var tube := Rect2(pad, y0, w - 2.0 * pad, bh)
-	_round_rect(tube.grow(4.0), Color(0, 0, 0, 0.45), Color(0, 0, 0, 0.45)) # creux
-	_round_rect(tube, Color(0.02, 0.05, 0.12), Color(0.10, 0.17, 0.32)) # fond, plus clair en bas
+	_round_rect(tube, Color(0, 0, 0, 0.42), Color(0, 0, 0, 0.42))
 	# Zone permise après la ligne (à gauche de la ligne d'impact) : hachurée, plus étroite pour un coup difficile
 	var late_w := minf(span * float(over_us) / down_us * maxf(_top, 0.35), zero - pad)
 	var lx := zero - late_w
@@ -206,7 +193,7 @@ func _draw() -> void:
 	# Bande où la force compte pour 100 % : dorée, marquée MAX
 	if snap < 1.0:
 		var gx := zero + snap * span
-		_round_rect(Rect2(gx, y0 + 4, zero + span - gx + 2.0, bh - 8), Color("#ffd94a", 0.35), Color("#ffb020", 0.35), 10.0)
+		_round_rect(Rect2(gx, y0 + 4, zero + span - gx + 2.0, bh - 8), Color(HOT, 0.32), Color(HOT, 0.32), 10.0)
 	# Repères 25 / 50 / 75 / 100 % et leur distance
 	for q in [0.25, 0.5, 0.75, 1.0]:
 		var tx: float = zero + q * span
@@ -220,7 +207,7 @@ func _draw() -> void:
 		if q == 1.0:
 			ax = HORIZONTAL_ALIGNMENT_RIGHT
 			px = tx - lw + 6.0
-		draw_string(font, Vector2(px, y1 + 34), lab, ax, lw, 22, Color(1, 1, 1, 0.72))
+		draw_string(font, Vector2(px, y1 + 38), lab, ax, lw, 26, Color(1, 1, 1, 0.82))
 	if target_lv > 0.0 and target_lv < 1.0: # force conseillée pour arriver au drapeau
 		var gx2 := zero + target_lv * span
 		draw_rect(Rect2(gx2 - 2, y0 - 4, 4, bh + 8), Color("#7dff9a", 0.9))
@@ -259,23 +246,21 @@ func _draw() -> void:
 		var vc := Color(_verdict_col, a)
 		var tw := big.get_string_size(_verdict, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var pos := Vector2(w * 0.5 - tw * 0.5, 52)
-		draw_string_outline(big, pos, _verdict, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 10, Color(0.02, 0.05, 0.12, a))
+		draw_string_outline(big, pos, _verdict, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 10, Color(0.02, 0.05, 0.055, a))
 		draw_string(big, pos, _verdict, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, vc)
 	elif value == "":
-		draw_string(font, Vector2(pad, 46), text, HORIZONTAL_ALIGNMENT_CENTER, w - 2.0 * pad, 26, Color(INK, 0.88))
+		draw_string(font, Vector2(pad, 46), text, HORIZONTAL_ALIGNMENT_CENTER, w - 2.0 * pad, 28, Color(INK, 0.92))
 	else:
-		draw_string(font, Vector2(pad + 6, 48), text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, w * 0.4, 26, Color("#5dff7a") if hot else HOT)
-		draw_string_outline(big, Vector2(w * 0.3, 54), value, HORIZONTAL_ALIGNMENT_RIGHT, w * 0.7 - pad - 6, 44, 8, Color(0.02, 0.05, 0.12))
-		draw_string(big, Vector2(w * 0.3, 54), value, HORIZONTAL_ALIGNMENT_RIGHT, w * 0.7 - pad - 6, 44, INK)
+		draw_string(font, Vector2(pad + 6, 48), text.to_upper(), HORIZONTAL_ALIGNMENT_LEFT, w * 0.4, 30, Color("#5dff7a") if hot else HOT)
+		draw_string_outline(big, Vector2(w * 0.3, 54), value, HORIZONTAL_ALIGNMENT_RIGHT, w * 0.7 - pad - 6, 54, 6, Color(0.02, 0.05, 0.055))
+		draw_string(big, Vector2(w * 0.3, 54), value, HORIZONTAL_ALIGNMENT_RIGHT, w * 0.7 - pad - 6, 54, INK)
 
 
-## Curseur : une aiguille claire avec deux pointes, sur un halo.
+## Curseur : une aiguille claire qui dépasse de la barre, sur un halo.
 func _needle(x: float, y0: float, y1: float, col: Color) -> void:
-	draw_circle(Vector2(x, (y0 + y1) * 0.5), (y1 - y0) * 0.62, Color(col, 0.16))
-	draw_rect(Rect2(x - 5, y0 - 10, 10, y1 - y0 + 20), Color(0, 0, 0, 0.45))
-	draw_rect(Rect2(x - 3.5, y0 - 9, 7, y1 - y0 + 18), col)
-	draw_colored_polygon(PackedVector2Array([Vector2(x - 11, y0 - 20), Vector2(x + 11, y0 - 20), Vector2(x, y0 - 6)]), col)
-	draw_colored_polygon(PackedVector2Array([Vector2(x - 11, y1 + 20), Vector2(x, y1 + 6), Vector2(x + 11, y1 + 20)]), col)
+	draw_circle(Vector2(x, (y0 + y1) * 0.5), (y1 - y0) * 0.62, Color(col, 0.2), true, -1.0, true)
+	_round_rect(Rect2(x - 6, y0 - 10, 12, y1 - y0 + 20), Color(0, 0, 0, 0.5), Color(0, 0, 0, 0.5))
+	_round_rect(Rect2(x - 4, y0 - 8, 8, y1 - y0 + 16), col, col)
 
 
 ## Rectangle aux bouts arrondis, dégradé de haut (top) en bas (bottom).
@@ -301,7 +286,7 @@ func _round_rect(r: Rect2, top: Color, bottom: Color, radius := -1.0) -> void:
 		draw_polygon(pts, cols)
 
 
-## Remplissage en dégradé, bouts arrondis : jaune au début, orange puis rouge vers 100 %, avec un reflet.
+## Remplissage en dégradé, bouts arrondis : jaune au début, orange puis rouge vers 100 %.
 func _fill(r: Rect2, span: float, alpha: float) -> void:
 	if r.size.x <= 1.0:
 		return
@@ -318,7 +303,7 @@ func _fill(r: Rect2, span: float, alpha: float) -> void:
 				continue
 			pts.append(p)
 			var t := clampf((p.x - r.position.x) / span, 0.0, 1.0)
-			var col := HOT.lerp(RED, t).lerp(Color("#b8321c"), clampf((p.y - r.position.y) / r.size.y - 0.5, 0.0, 0.5))
+			var col := HOT.lerp(RED, t)
 			col.a = alpha
 			cols.append(col)
 	if pts.size() > 2 and (pts[0] - pts[pts.size() - 1]).length_squared() <= 0.01:
@@ -326,6 +311,3 @@ func _fill(r: Rect2, span: float, alpha: float) -> void:
 		cols.remove_at(cols.size() - 1)
 	if pts.size() >= 3:
 		draw_polygon(pts, cols)
-	# Reflet en haut du remplissage (aspect de tube brillant)
-	_round_rect(Rect2(r.position.x + 4, r.position.y + 3, r.size.x - 8, r.size.y * 0.36), Color(1, 1, 1, 0.55 * alpha),
-		Color(1, 1, 1, 0.08 * alpha))

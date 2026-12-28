@@ -68,18 +68,18 @@ func _tiles(rounds: Array, top: Array) -> void:
 	grid.add_theme_constant_override("h_separation", 16)
 	_content.add_child(grid)
 	if top.is_empty():
-		_big_stat(grid, "—", "MEILLEURE\nRONDE", MenuStyle.GOLD)
+		_big_stat(grid, "—", "Meilleure\nronde", MenuStyle.GOLD)
 	else:
-		_big_stat(grid, str(int(top[0].total)), "MEILLEURE\nRONDE (%s)" % MenuStyle.diff_text(int(top[0].diff)), MenuStyle.GOLD)
+		_big_stat(grid, str(int(top[0].total)), "Meilleure\nronde (%s)" % MenuStyle.diff_text(int(top[0].diff)), MenuStyle.GOLD)
 	var sum := 0
 	for e in rounds:
 		sum += int(e.total)
-	_big_stat(grid, "—" if rounds.is_empty() else Fmt.comma("%.1f" % (float(sum) / rounds.size())), "MOYENNE\nPAR RONDE", MenuStyle.INK)
-	_big_stat(grid, str(rounds.size()), "RONDE%s\nJOUÉE%s" % (["S", "S"] if rounds.size() > 1 else ["", ""]), MenuStyle.INK)
+	_big_stat(grid, "—" if rounds.is_empty() else Fmt.comma("%.1f" % (float(sum) / rounds.size())), "Moyenne\npar ronde", MenuStyle.INK)
+	_big_stat(grid, str(rounds.size()), "Ronde%s\njouée%s" % (["s", "s"] if rounds.size() > 1 else ["", ""]), MenuStyle.INK)
 
 
 func _leaderboard(top: Array) -> void:
-	var card := _card("MEILLEURES RONDES")
+	var card := _card("Meilleures rondes")
 	if top.is_empty():
 		_note(card, "Termine une ronde sans recommencer de trou : elle entrera ici.")
 	for i in mini(top.size(), 5):
@@ -87,7 +87,7 @@ func _leaderboard(top: Array) -> void:
 
 
 func _history(rounds: Array) -> void:
-	var card := _card("DERNIÈRES RONDES")
+	var card := _card("Dernières rondes")
 	if rounds.is_empty():
 		_note(card, "Aucune ronde terminée dans ce format et à ce niveau.")
 	for i in mini(rounds.size(), 8):
@@ -150,7 +150,7 @@ func _round_row(parent: Control, e: Dictionary, rank: String) -> void:
 func _trend(rounds: Array) -> void:
 	if rounds.size() < 2:
 		return
-	var card := _card("PROGRESSION")
+	var card := _card("Progression")
 	var t := Trend.new()
 	var last := rounds.slice(0, TREND_MAX)
 	last.reverse()
@@ -162,7 +162,7 @@ func _trend(rounds: Array) -> void:
 
 ## Le jeu moyen, sur tous les trous joués à ce niveau (tous formats, rondes abandonnées comprises).
 func _game(t: Dictionary) -> void:
-	var card := _card("TON JEU")
+	var card := _card("Ton jeu")
 	if int(t.holes) == 0:
 		_note(card, "Joue un premier trou : tes allées, tes greens et tes putts seront comptés ici.")
 		return
@@ -176,12 +176,12 @@ func _game(t: Dictionary) -> void:
 	grid.add_theme_constant_override("h_separation", 14)
 	grid.add_theme_constant_override("v_separation", 14)
 	card.add_child(grid)
-	_small_stat(grid, Fmt.comma("%.2f" % (t.putts / n)), "PUTTS PAR TROU")
-	_small_stat(grid, Fmt.comma("%.1f" % (t.penalties * 18.0 / n)), "PÉNALITÉS / 18 TROUS")
+	_small_stat(grid, Fmt.comma("%.2f" % (t.putts / n)), "Putts par trou")
+	_small_stat(grid, Fmt.comma("%.1f" % (t.penalties * 18.0 / n)), "Pénalités / 18 trous")
 	var drive := RoundStats.longest(_records, "drive", _level)
 	var putt := RoundStats.longest(_records, "putt", _level)
-	_small_stat(grid, Fmt.yards(drive) if drive > 0.0 else "—", "PLUS LONG DÉPART")
-	_small_stat(grid, Fmt.feet(putt) if putt > 0.0 else "—", "PLUS LONG PUTT")
+	_small_stat(grid, Fmt.yards(drive) if drive > 0.0 else "—", "Plus long départ")
+	_small_stat(grid, Fmt.feet(putt) if putt > 0.0 else "—", "Plus long putt")
 	# Répartition des scores
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 3)
@@ -214,7 +214,7 @@ func _game(t: Dictionary) -> void:
 
 
 func _holes() -> void:
-	var card := _card("TES MEILLEURS TROUS")
+	var card := _card("Tes meilleurs trous")
 	var grid := GridContainer.new()
 	grid.columns = 9
 	grid.add_theme_constant_override("h_separation", 8)
@@ -273,7 +273,7 @@ static func fill_round(parent: Control, e: Dictionary) -> void:
 			putts += int(h[3])
 		var hh := HBoxContainer.new()
 		card.add_child(hh)
-		var side := MenuStyle.label(hh, "ALLER" if int(part[0][0]) <= 9 else "RETOUR", 26, MenuStyle.GOLD, "gras")
+		var side := MenuStyle.label(hh, "Aller" if int(part[0][0]) <= 9 else "Retour", 28, MenuStyle.INK, "gras")
 		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		MenuStyle.label(hh, "%d coups · normale %d · %d putts" % [total, par, putts], 25, MenuStyle.DIM, "demi")
 		var grid := GridContainer.new()
@@ -295,7 +295,7 @@ static func fill_round(parent: Control, e: Dictionary) -> void:
 
 func _card(text: String) -> VBoxContainer:
 	var c := MenuStyle.card(_content)
-	MenuStyle.label(c, text, 26, MenuStyle.GOLD, "gras")
+	MenuStyle.label(c, text, 32, MenuStyle.INK, "gras")
 	return c
 
 
