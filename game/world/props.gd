@@ -87,9 +87,9 @@ const CUP_LIP := 0.0025 ## brins de gazon qui dépassent au bord du trou (m)
 static func make_cup_3d() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	# À peine plus large que la découpe du gazon ; les brins qui dépassent (CUP_LIP) cachent le joint
-	cm.top_radius = PuttSim.HOLE_R + 0.0003
-	cm.bottom_radius = PuttSim.HOLE_R + 0.0003
+	# À peine plus étroit que la découpe du gazon : les brins qui dépassent (CUP_LIP) cachent le joint
+	cm.top_radius = PuttSim.HOLE_R - 0.0003
+	cm.bottom_radius = PuttSim.HOLE_R - 0.0003
 	cm.height = PuttSim.CUP_DEPTH + CUP_LIP
 	cm.cap_top = false
 	cm.radial_segments = 48
