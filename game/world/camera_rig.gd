@@ -60,6 +60,11 @@ func stop() -> void:
 	state = Shot.NONE
 
 
+## La balle vient d'être posée ailleurs (drop) : la caméra y glisse doucement.
+func glide() -> void:
+	_return = RETURN_S
+
+
 ## Temps de lissage (s) de la caméra pour cette image : plus il est long, plus elle glisse doucement.
 func smooth_time(delta: float) -> float:
 	_shake = maxf(_shake - delta * 0.28, 0.0)

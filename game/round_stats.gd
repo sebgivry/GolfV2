@@ -195,6 +195,8 @@ static func stats_line(t: Dictionary) -> String:
 func note_live(play: HolePlay, pending: Shot = null) -> void:
 	_live = {"x": play.x, "y": play.y, "last_x": play.last_x, "last_y": play.last_y, "strokes": play.strokes,
 		"shots": _dicts(play.shots), "pending": pending.to_dict() if pending != null else {}}
+	if play.relief_pending: # balle à l'eau, choix pas encore confirmé
+		_live.water = [play.splash_x, play.splash_y, play.entry_x, play.entry_y]
 
 
 ## Un trou à moitié joué attend-il d'être repris ?
@@ -217,6 +219,13 @@ func restore_live(play: HolePlay) -> Shot:
 	play.shots.clear()
 	for d in _live.shots:
 		play.shots.append(Shot.from_dict(d))
+	var w = _live.get("water", [])
+	if typeof(w) == TYPE_ARRAY and w.size() == 4 and play.course != null and not play.shots.is_empty():
+		play.splash_x = float(w[0])
+		play.splash_y = float(w[1])
+		play.entry_x = float(w[2])
+		play.entry_y = float(w[3])
+		play.relief_pending = true
 	var p: Dictionary = _live.pending
 	return Shot.from_dict(p) if not p.is_empty() else null
 

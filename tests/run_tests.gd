@@ -35,6 +35,7 @@ func _initialize() -> void:
 	test_shot_report()
 	test_difficulty()
 	test_water()
+	test_relief()
 	test_trees()
 	test_meter_edges()
 	test_miss_face()
@@ -1043,6 +1044,87 @@ func test_water() -> void:
 			break
 	check(h.strokes == 2 and h.penalty.begins_with("Dans l'eau") and h.course.water_q(h.x, h.y) > 1.0,
 		"balle dans l'eau : 1 coup de pénalité, déposée hors de l'eau")
+
+
+## Balle à l'eau : rejouer, drop latéral, ligne du drapeau, le long de tous les plans d'eau de Longchamp.
+func test_relief() -> void:
+	var edges := 0
+	var lat := 0
+	var line := 0
+	var lat_ok := true
+	var line_ok := true
+	for n in range(1, 19):
+		var c := HolePlay.map_hole("longchamp", n).course
+		var hole := Vector2(c.hole_x, c.hole_y)
+		var gx := -80.0
+		while gx <= 80.0: # les bords de l'eau, en lignes droites vers le drapeau
+			var was := false
+			var y := 0.0
+			while y < c.green_cy + 30.0:
+				var wet := c.water_q(gx, y) < 1.0
+				if wet and not was and y > 0.0 and not c.out_of_bounds(gx, y - 0.5):
+					var e := Vector2(gx, y - 0.5)
+					edges += 1
+					var p := Relief.spot(c, Relief.LATERAL, Vector2.ZERO, e)
+					if p != Relief.NONE:
+						lat += 1 if p.distance_to(e) <= Relief.TWO_CLUBS + 0.001 else 0
+						lat_ok = lat_ok and p.distance_to(hole) >= e.distance_to(hole) and Relief.playable(c, p, 0.4) and p.distance_to(e) <= Relief.LATERAL_MAX + 0.5
+					var q := Relief.spot(c, Relief.LINE, Vector2.ZERO, e)
+					if q != Relief.NONE:
+						line += 1
+						var d := (e - hole).normalized()
+						line_ok = line_ok and absf((q - hole).cross(d)) < 0.01 and q.distance_to(hole) > e.distance_to(hole) and Relief.playable(c, q, 1.4)
+				was = wet
+				y += 0.5
+			gx += 8.0
+	check(edges > 20 and lat_ok and lat > edges * 0.8, "drop latéral : à deux bâtons, jamais plus près du trou, hors de l'eau (%d bords sur %d)" % [lat, edges])
+	check(line_ok and line > edges * 0.8, "ligne du drapeau : derrière l'eau, exactement sur la ligne (%d bords sur %d)" % [line, edges])
+	# Un vrai coup à l'eau, puis chaque choix : mêmes coups comptés, et le rejeu retrouve la balle
+	var wet_play: HolePlay = null
+	var wet_n := 0
+	for n in range(1, 19):
+		for club in [5, 8, 11, 13]:
+			for k in [900_000, 1_250_000, 1_690_000]:
+				if wet_play == null:
+					var h := HolePlay.map_hole("longchamp", n)
+					var shot := Shot.make_full(atan2(h.course.hole_y - h.y, h.course.hole_x - h.x), club, k, 0)
+					shot.down_us = shot.down_time_us()
+					h.play(shot)
+					if h.relief_pending:
+						wet_play = h
+						wet_n = n
+	check(wet_play != null, "un coup de départ finit dans l'eau (trou %d)" % wet_n)
+	if wet_play == null:
+		return
+	var h := wet_play
+	var before := Vector2(h.x, h.y)
+	check(h.strokes == 2, "balle à l'eau : pénalité comptée avant le choix")
+	var entry := Vector2(h.entry_x, h.entry_y)
+	check(h.course.water_q(entry.x, entry.y) >= 1.0 and h.course.water_q(h.splash_x, h.splash_y) < 1.0, "point d'entrée hors de l'eau, plouf dans l'eau")
+	var none := HolePlay.map_hole("longchamp", wet_n)
+	none.play(Shot.from_dict(h.shots[0].to_dict()))
+	check(Vector2(none.x, none.y) == before, "sans choix (coups gardés avant) : dépôt comme avant")
+	var same := true
+	for kind: int in Relief.KINDS:
+		if not h.choose_relief(kind):
+			continue
+		# Application fermée avant de confirmer : le choix est encore offert à la reprise
+		var r := RoundStats.new()
+		r.note_live(h)
+		var back := HolePlay.map_hole("longchamp", wet_n)
+		r.restore_live(back)
+		same = same and back.relief_pending and Vector2(back.x, back.y) == Vector2(h.x, h.y) and back.relief_spot(Relief.LATERAL) == h.relief_spot(Relief.LATERAL)
+		var again := HolePlay.map_hole("longchamp", wet_n)
+		same = same and again.play(Shot.from_dict(h.shots[0].to_dict())) == "" and Vector2(again.x, again.y) == Vector2(h.x, h.y) \
+			and again.strokes == 2 and not again.relief_pending
+	check(same, "chaque choix : 2 coups, même balle au rejeu et à la reprise")
+	h.choose_relief(Relief.REPLAY)
+	check(h.x == h.course.tee_x and h.y == h.course.tee_y and h.course.surface_at(h.x, h.y) == Course.Surface.TEE, "rejouer : retour au départ, bois 1 permis")
+	h.confirm_relief()
+	check(not h.choose_relief(Relief.LATERAL), "choix confirmé : on ne peut plus changer")
+	var bad := Shot.from_dict(h.shots[0].to_dict())
+	bad.relief = 7
+	check(not bad.is_valid(), "choix inconnu refusé")
 
 
 func test_longchamp() -> void:

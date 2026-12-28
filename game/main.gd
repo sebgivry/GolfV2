@@ -140,6 +140,10 @@ func _ready() -> void:
 		return ui.sheet_open()
 	ui.view_container.gui_input.connect(_on_view_input)
 	ui.continue_btn.pressed.connect(_continue)
+	ui.relief_panel.picked.connect(func(kind: int):
+		sound.play("click")
+		_pick_relief(kind))
+	ui.relief_panel.confirmed.connect(_confirm_relief)
 	for r: int in ui.reach_buttons:
 		ui.reach_buttons[r].pressed.connect(func():
 			sound.play("click")
@@ -294,6 +298,8 @@ func _load_hole(s: int) -> void:
 	_awaiting = false
 	_next_left = -1.0
 	_celebrate = -1.0
+	_splash_t = -1.0
+	ui.relief_panel.close()
 	_inset_pending = Callable()
 	ui.hide_banner()
 	ui.continue_btn.visible = false
@@ -352,6 +358,12 @@ func _load_hole(s: int) -> void:
 		_awaiting = true
 		ui.tap_pad.disabled = true
 		_finish_holed()
+	elif play.relief_pending: # reprise : la balle est à l'eau, il reste à choisir d'où jouer
+		_awaiting = true
+		ui.meter.enabled = false
+		ui.tap_pad.disabled = true
+		course_view.skip_flyover()
+		_open_relief()
 
 
 ## Après chaque coup : viser le drapeau, choisir le bon bâton ou le bon mode de jauge.
@@ -595,7 +607,12 @@ func _process(delta: float) -> void:
 	var full_in_play := play != null and play.putt == null and play.flight != null \
 		and ((is_rolling() and _hold <= 0.0) or _awaiting or _drop >= 0.0)
 	# Pendant le survol du trou aussi : un toucher sur FRAPPER y lançait l'élan sans qu'on voie la balle (vidéo du 26 déc.)
-	ui.show_controls(not full_in_play and world.flyover_t < 0.0)
+	var choosing := play != null and play.relief_pending
+	ui.show_controls(not full_in_play and not choosing and world.flyover_t < 0.0)
+	if in_splash():
+		_splash_t -= delta
+		if _splash_t < 0.0:
+			_open_relief()
 	_tick_celebration(delta)
 	_tick_next_hole(delta)
 	if _green_timer >= 0.0:
@@ -860,7 +877,9 @@ func _finish() -> void:
 	ui.tap_pad.disabled = true
 	if not OS.has_feature("mobile"): # sur téléphone, le rejeu complet faisait une saccade à chaque fin de coup
 		_verify_replay()
-	if play.flight != null and play.putt == null:
+	if play.relief_pending:
+		_finish_water()
+	elif play.flight != null and play.putt == null:
 		_finish_full()
 	elif play.holed:
 		_finish_holed()
@@ -882,6 +901,71 @@ func _finish() -> void:
 		var m := ui.msg.text
 		_continue()
 		say(m)
+
+
+## Balle à l'eau : on regarde le plouf un instant, puis le joueur choisit d'où il joue (game/relief_panel.gd).
+const SPLASH_S := 1.5
+var _splash_t := -1.0
+
+
+func in_splash() -> bool:
+	return _splash_t >= 0.0
+
+
+func _finish_water() -> void:
+	ui.continue_btn.visible = false
+	_inset_pending = Callable()
+	say("")
+	sound.play("splash")
+	course_view.splash(Vector3(play.splash_x, course_view.water_level(), play.splash_y))
+	flight_trail.clear()
+	trail.clear()
+	_splash_t = SPLASH_S
+
+
+func _open_relief() -> void:
+	var options := {}
+	for kind: int in Relief.KINDS:
+		var p := play.relief_spot(kind)
+		if p == Relief.NONE:
+			continue
+		var surf := play.course.surface_at(p.x, p.y)
+		var d := Course.dist(p.x, p.y, play.course.hole_x, play.course.hole_y)
+		var lie: String = Course.SURFACE_NAMES[surf]
+		options[kind] = {"dist": Fmt.feet(d) if surf == Course.Surface.GREEN else Fmt.yards(d),
+			"lie": lie.left(1).to_upper() + lie.substr(1)}
+	# Reprise d'une partie : le dernier choix regardé ; sinon le drop latéral, le plus courant
+	var first := Relief.REPLAY
+	for kind: int in [play.shots[-1].relief, Relief.LATERAL, Relief.LINE]:
+		if options.has(kind):
+			first = kind
+			break
+	_pick_relief(first)
+	ui.relief_panel.open(options, play.strokes + 1, first)
+
+
+## Pose la balle selon ce choix, pour voir le coup à jouer. On peut encore changer.
+func _pick_relief(kind: int) -> void:
+	if not play.choose_relief(kind):
+		return
+	play.putt = null # la balle n'est plus sur le green d'où elle a roulé
+	ui.relief_panel.select(kind)
+	rstats.note_live(play)
+	rstats.save_round()
+	world.rig.glide()
+	_prepare_next_shot()
+
+
+func _confirm_relief() -> void:
+	if not play.relief_pending:
+		return
+	sound.play("click")
+	play.confirm_relief()
+	rstats.note_live(play)
+	rstats.save_round()
+	ui.relief_panel.close()
+	_continue()
+	_update_hud()
 
 
 ## Analyse du putt raté (core/putt_report.gd) : calculée sur un autre cœur pendant qu'on prépare le putt suivant.
@@ -991,7 +1075,7 @@ func _tick_next_hole(delta: float) -> void:
 
 ## Passe au coup suivant : on efface toute l'analyse du coup précédent.
 func _continue() -> void:
-	if not _awaiting:
+	if not _awaiting or play.relief_pending:
 		return
 	if play.holed:
 		_next_hole()
@@ -1032,9 +1116,6 @@ func _finish_full() -> void:
 	if play.penalty != "":
 		ui.set_result(play.penalty, "", ui.pow_label.text)
 		say("")
-		if play.penalty.begins_with("Dans l'eau"):
-			sound.play("splash")
-			course_view.splash(Vector3(play.splash_x, course_view.water_level(), play.splash_y))
 		flight_trail.clear()
 		_prepare_next_shot()
 		return
@@ -1464,7 +1545,7 @@ func _nudge(dir: float) -> void:
 
 
 func _on_view_input(e: InputEvent) -> void:
-	if is_rolling() or play.holed or _green_timer >= 0.0:
+	if is_rolling() or play.holed or play.relief_pending or _green_timer >= 0.0:
 		return
 	var mb := e as InputEventMouseButton
 	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
@@ -1516,7 +1597,7 @@ func _update_hud() -> void:
 		var diff := stat_strokes - stat_par
 		var score := "Pair" if diff == 0 else "%+d" % diff
 		ui.set_hole_info("TROU %d · NORMALE %d" % [hole_no, par],
-			"Coup %d · %s" % [play.strokes + (0 if play.holed or is_rolling() or _awaiting else 1), "Score " + score if stat_holes > 0 else _hole_length()])
+			"Coup %d · %s" % [play.strokes + (0 if play.holed or is_rolling() or (_awaiting and not play.relief_pending) else 1), "Score " + score if stat_holes > 0 else _hole_length()])
 		var sub := "au trou" if on_green else "au drapeau"
 		var dz := play.elevation_to_hole() if not on_green else 0.0
 		if not on_green and not play.holed and absf(dz) >= 0.9144:

@@ -127,6 +127,7 @@ var _result_tiles: HBoxContainer ## vol, total, reste
 var _result_chips: HFlowContainer ## force, timing, face, tracé
 var b_details: Button
 var continue_btn: Button
+var relief_panel: ReliefPanel ## balle à l'eau : d'où jouer (game/relief_panel.gd)
 var putt_card: PanelContainer ## analyse du putt raté, en haut du green (n'arrête pas le jeu)
 var _putt_title: Label
 var _putt_rows: GridContainer
@@ -386,6 +387,8 @@ func _build_stage(st: Control) -> void:
 	continue_btn.custom_minimum_size = Vector2(420, 104)
 	rrow.add_child(continue_btn)
 	_build_putt_card(st)
+	relief_panel = ReliefPanel.new()
+	st.add_child(relief_panel)
 	# Bannière du score (balle dans le trou)
 	banner = PanelContainer.new()
 	banner.visible = false

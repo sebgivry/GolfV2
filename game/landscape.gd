@@ -177,6 +177,14 @@ func _layout_ui() -> void:
 	ui.stage.offset_top = 0.0
 	ui.stage.offset_bottom = 0.0
 	_ui_moves.move(ui.impact_inset, _side)
+	# Balle à l'eau : les trois choix à droite, pour voir au centre la balle posée et le golfeur
+	var relief: Control = ui.relief_panel
+	_ui_moves.move(relief, _side)
+	relief.anchor_left = 1.0
+	relief.anchor_right = 1.0
+	relief.offset_left = -STAGE_W
+	relief.offset_right = 0.0
+	relief.offset_bottom = 0.0
 
 	# Panneaux : au centre, pas sur toute la largeur
 	for id in ui.sheets():

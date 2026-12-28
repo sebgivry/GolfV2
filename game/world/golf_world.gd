@@ -730,7 +730,9 @@ func _process(delta: float) -> void:
 	ball.scale = Vector3.ONE * bs
 	ball.position = bp
 	ball_shadow.basis = shadow_basis.scaled(Vector3.ONE * shadow_s) if shadow_s > 0.0 else Basis().scaled(Vector3.ONE * minf(bs, 1.5))
-	ball.visible = not holed or g.view3d
+	ball.visible = (not holed or g.view3d) and not g.in_splash()
+	if g.in_splash(): # la balle est au fond de l'eau
+		ball_shadow.visible = false
 	if _vif and not moving:
 		Flore.degager(bp) # l'herbe s'écarte de la balle
 	cup.visible = not g.view3d
@@ -785,9 +787,10 @@ func _process(delta: float) -> void:
 	_putt_fade = maxf(_putt_fade - delta / 0.4, 0.0) if holed or dropping or (moving and play.putt != null and g.ball_z < -BALL_R) else 1.0
 	_update_putt_trail(g.trail, play.putt != null and moving, Vector2(g.ball_x, g.ball_y), _putt_fade)
 	_aim_dir_set = false
-	_update_camera(g, delta, putting)
-	if Landscape.on:
-		_landscape_lens(g, delta)
+	if not g.in_splash(): # le plouf : la caméra reste sur les ronds dans l'eau
+		_update_camera(g, delta, putting)
+		if Landscape.on:
+			_landscape_lens(g, delta)
 	if not _aim_dir_set:
 		_aim_dir = Vector3(cos(g.aim), 0, sin(g.aim))
 		_aim_dir_vel = Vector3.ZERO
@@ -814,7 +817,7 @@ func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed:
 	if not show:
 		golfer.visible = false
 		return
-	if not moving and not golfer.is_swinging():
+	if not moving and not golfer.is_swinging() and not g.in_splash():
 		golfer.set_club(g.club)
 		golfer.place(Vector3(play.x, vis_height(play.x, play.y), play.y), g.aim)
 		golfer.address()

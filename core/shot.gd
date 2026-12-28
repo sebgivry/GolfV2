@@ -72,6 +72,8 @@ var aim_urad := 0
 var mode_ft := 50
 var up_us := 0
 var down_us := 0
+## Choix du joueur si ce coup finit dans l'eau (Relief.AUTO, REPLAY, LATERAL, LINE), noté après le coup.
+var relief := 0
 
 
 static func make_full(p_aim_rad: float, p_club: int, p_up_us: int, p_down_us: int, p_boost := false,
@@ -102,6 +104,8 @@ static func make(p_aim_rad: float, p_mode_ft: int, p_up_us: int, p_down_us: int)
 ## Le coup respecte-t-il les règles de la jauge ?
 func is_valid() -> bool:
 	if difficulty < 0 or difficulty >= LEVELS.size():
+		return false
+	if relief < Relief.AUTO or relief > Relief.LINE:
 		return false
 	if up_us <= 0 or up_us >= UP_US or down_us < 0 or down_us - down_time_us() > over_us():
 		return false
@@ -256,7 +260,7 @@ func face_error() -> float:
 func to_dict() -> Dictionary:
 	return {"kind": kind, "club": club, "boost": boost, "difficulty": difficulty, "style": style, "reach": reach, "spin_ctl": spin_ctl, "side_ctl": side_ctl,
 		"aim_urad": aim_urad, "mode_ft": mode_ft, "trace": Array(trace), "line": Array(line), "touch": touch,
-		"up_us": up_us, "down_us": down_us}
+		"up_us": up_us, "down_us": down_us, "relief": relief}
 
 
 static func from_dict(d: Dictionary) -> Shot:
@@ -276,4 +280,5 @@ static func from_dict(d: Dictionary) -> Shot:
 	s.mode_ft = int(d.get("mode_ft", 0))
 	s.up_us = int(d.get("up_us", 0))
 	s.down_us = int(d.get("down_us", 0))
+	s.relief = int(d.get("relief", 0))
 	return s
