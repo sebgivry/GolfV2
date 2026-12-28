@@ -84,6 +84,55 @@ func _tree_of(n: Node) -> Array:
 	return out
 
 
+## Balle à l'eau au trou 13, application fermée pendant le choix, puis reprise et choix confirmé.
+func _water_choice() -> void:
+	main.rstats.hole_no = 13
+	main.new_hole(12)
+	await _until(func() -> bool: return main.hole_no == 13 and _loaded())
+	_hit()
+	var p: HolePlay = main.play
+	var c := p.course
+	var y := 0.0 # le ruisseau, sur la ligne qui le coupe à droite de l'allée
+	var x := 0.0
+	while x < 60.0 and c.water_q(x, y) >= 1.0:
+		y += 0.5
+		if y > 350.0:
+			y = 30.0
+			x += 4.0
+	p.flight.x = x
+	p.flight.y = y
+	p.flight.in_water = true
+	p.flight.phase = FlightSim.Phase.DONE
+	p.entry_x = x
+	p.entry_y = y - 0.5
+	p.x = x
+	p.y = y
+	p._settle(false)
+	main._hold = 0.0
+	main._finish()
+	check(main.in_splash() and not main.ui.continue_btn.visible, "balle à l'eau : on voit d'abord le plouf")
+	check(await _until(func() -> bool: return main.ui.relief_panel.visible), "puis le choix s'ouvre")
+	main._continue()
+	check(p.relief_pending and main._awaiting, "impossible de continuer sans choisir")
+	main.ui.relief_panel.picked.emit(Relief.LINE)
+	var at := Vector2(p.x, p.y)
+	check(at == p.relief_spot(Relief.LINE), "carte touchée : la balle y est posée")
+	main.free()
+	await _boot()
+	main.menu.resume.emit()
+	check(await _until(_loaded), "relance pendant le choix")
+	check(main.ui.relief_panel.visible and Vector2(main.play.x, main.play.y) == at and main.play.strokes == 2, "le choix est encore offert, même balle, 2 coups")
+	main.ui.relief_panel.picked.emit(Relief.REPLAY)
+	main.ui.relief_panel.confirmed.emit()
+	await process_frame
+	await process_frame
+	check(not main.ui.relief_panel.visible and main.ui.meter.enabled and not main.ui.tap_pad.disabled and main.ui.controls_shown(), "choix confirmé : prêt à frapper")
+	check(main.play.course.surface_at(main.play.x, main.play.y) == Course.Surface.TEE and main.play.strokes == 2, "rejouer : du départ, 3e coup à jouer")
+	_hit()
+	check(main.is_rolling() and main.play.strokes == 3, "le 3e coup part")
+	await _until(_stopped)
+
+
 func _run() -> void:
 	if FileAccess.file_exists(RoundStats.ROUND_PATH) or FileAccess.file_exists(RoundStats.RECORDS_PATH):
 		print("Dossier de données déjà utilisé : lance avec XDG_DATA_HOME sur un dossier vide.")
@@ -121,6 +170,7 @@ func _run() -> void:
 	main.menu.restart.emit()
 	check(await _until(func() -> bool: return _loaded() and not main.holed), "trou recommencé")
 	check(main.scores.is_empty() and main.rstats.restarted == [10], "trou recommencé : score effacé, ronde hors records")
+	await _water_choice()
 	# Dernier trou d'une ronde sans trou recommencé
 	main.rstats.restarted = []
 	for n in range(10, 18):

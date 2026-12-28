@@ -40,6 +40,10 @@ uniform vec2 axis_dir = vec2(0.0, 1.0); // direction du jeu (bandes de tonte)
 uniform int green_mode = 0;
 uniform sampler2D slope_h : filter_linear, repeat_disable;
 uniform sampler2D slope_shade : filter_linear, repeat_disable;
+// Relief ressenti au putting : la surface du green est montrée plus marquée (hauteurs seulement à l'écran, jamais dans
+// la physique), autour de la hauteur relief_ref. Même calcul dans golf_world.gd (_felt).
+uniform float relief_k = 0.0;
+uniform float relief_ref = 0.0;
 uniform float n0 = 0.0;
 uniform float nb = 1.0;
 // Finition Blender du trou (tools/blender/cuire_trou.py), si le trou en a une :
@@ -75,6 +79,22 @@ varying float ombre_w;
 void vertex() {
 	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	if (relief_k > 0.0) {
+		vec2 q = wpos.xz - green_origin;
+		vec2 qc = clamp(q, vec2(0.3), green_size - 0.3);
+		float gd = (textureLod(green_tex, qc / green_size, 0.0).r * 255.0 - 128.0) / green_scale + distance(q, qc);
+		float m = 1.0 - smoothstep(0.0, 6.0, gd);
+		if (m > 0.0) {
+			vec2 e = vec2(0.25, 0.0);
+			float h = textureLod(slope_h, qc / green_size, 0.0).r;
+			vec2 gr = vec2(textureLod(slope_h, (qc + e.xy) / green_size, 0.0).r - textureLod(slope_h, (qc - e.xy) / green_size, 0.0).r,
+				textureLod(slope_h, (qc + e.yx) / green_size, 0.0).r - textureLod(slope_h, (qc - e.yx) / green_size, 0.0).r) / 0.5;
+			float d = relief_k * (h - relief_ref) * m;
+			VERTEX.y += d; // les tuiles ne sont ni tournées ni agrandies
+			wpos.y += d;
+			wnrm = normalize(wnrm - vec3(gr.x, 0.0, gr.y) * relief_k * m);
+		}
+	}
 }
 
 

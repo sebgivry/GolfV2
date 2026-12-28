@@ -2,10 +2,10 @@ extends Node
 ## Le chef d'orchestre : choix du mode, boutons, jauge, caméras.
 ## Les règles et la physique sont dans core/ (HolePlay) : ce fichier ne décide jamais où va la balle.
 
-## Lecture du green, au choix du joueur (bouton « Lecture » au putting) : à comparer, demande du 26 déc.
-const READS := ["niveaux", "perles", "caddie", "shade", "colors"]
 const SETTINGS_PATH := "user://reglages.cfg"
-const SLOWMO_RADIUS := 0.35 ## ralenti quand la balle roule à moins de 35 cm du trou
+const SLOWMO_RADIUS := 0.35 ## ralenti à moins de 35 cm du trou...
+const SLOWMO_NEAR := 0.14 ## ... et seulement si la balle va passer à moins de 14 cm du centre (elle le frôle ou y tombe)
+const SPEEDS := [1, 2, 3] ## vitesses pour regarder la balle voler et rouler (bouton « ×1 »)
 const SLOWMO := 0.55
 const SHORT_M := 40.0 ## en deçà, un chip, un pitch ou un lob a une jauge à trois portées
 const HIGH_VIEW_M := 45.0 ## la vue haute est offerte au putting, et pour les approches plus courtes que ça (m)
@@ -28,7 +28,7 @@ var style_full := Shot.Style.FULL
 var spin_ctl := 0
 var side_ctl := 0
 var mode_ft := 50
-var style := "niveaux"
+var style := "shade" ## lecture de la vue 3D : l'ombrage naturel (en vue du dessus : couleurs)
 var _quality := 0 ## netteté de la 3D (réglage lu avant que l'interface existe)
 var grass_3d := true ## herbe 3D dans le rough (réglage, purement visuel)
 var show_fps := false ## compteur FPS (réglage)
@@ -109,7 +109,8 @@ func _ready() -> void:
 		ui.mode_buttons[m].pressed.connect(set_mode.bind(m))
 	ui.b_left.pressed.connect(func(): _nudge(-1.0))
 	ui.b_right.pressed.connect(func(): _nudge(1.0))
-	ui.b_style.pressed.connect(_toggle_style)
+	ui.b_style.pressed.connect(_watch_partner)
+	ui.b_fast.pressed.connect(_toggle_speed)
 	ui.b_view.pressed.connect(func(): _set_view(not view3d))
 	ui.b_high.pressed.connect(func():
 		world.putt_high = not world.putt_high
@@ -137,6 +138,9 @@ func _ready() -> void:
 		if world.flyover_t >= 0.0:
 			world.skip_flyover()
 			return true
+		if mate != null:
+			_end_partner()
+			return true
 		return ui.sheet_open()
 	ui.view_container.gui_input.connect(_on_view_input)
 	ui.continue_btn.pressed.connect(_continue)
@@ -162,7 +166,8 @@ func _ready() -> void:
 		_update_controls()
 		_update_hud())
 	ui.trace_overlay.finished.connect(_on_trace_done)
-	ui.set_legend(style)
+	ui.set_speed(play_speed)
+	ui.set_note("")
 	_set_view(true)
 
 	# Le numéro du jour : tout le monde a les mêmes greens et les mêmes trous le même jour
@@ -368,6 +373,8 @@ func _load_hole(s: int) -> void:
 
 ## Après chaque coup : viser le drapeau, choisir le bon bâton ou le bon mode de jauge.
 func _prepare_next_shot() -> void:
+	mate = null
+	ui.set_note("")
 	_sync_from_play()
 	chip = false
 	var h := play.hole_world()
@@ -483,9 +490,9 @@ func _update_controls() -> void:
 		reach = 100
 	ui.set_reach_row(full and _short_shot(), reach, func(r: int) -> String: return "0–%s" % Fmt.yards(_preview_carry() * r / 100.0))
 	ui.meter.snap = Shot.FULL_SNAP if full and reach == 100 else 1.0
-	ui.b_style.visible = putting_view() and view3d # vue du dessus : toujours en couleurs
-	ui.legend.visible = putting_view()
-	ui.b_high.visible = view3d and (putting_view() or play.distance_to_hole() < HIGH_VIEW_M)
+	ui.b_style.visible = view3d and _partner_ready()
+	ui.legend.visible = putting_view() and not view3d
+	ui.b_high.visible = view3d and mate == null and (putting_view() or play.distance_to_hole() < HIGH_VIEW_M)
 	if full:
 		ui.meter.text_for_level = func(lv: float) -> String:
 			if lv >= Shot.FULL_SNAP and reach == 100:
@@ -594,6 +601,132 @@ func _launch(up_us: int, down_us: int, line: PackedInt32Array, trace: PackedInt3
 	_update_hud()
 
 
+## La balle roule : à quelle distance du centre du trou passera-t-elle, si elle continue ainsi (m) ? INF si elle s'éloigne
+## ou si elle va s'arrêter avant. Sert à la caméra et au ralenti seulement.
+func hole_pass() -> float:
+	var v: Vector2
+	if play.putt != null:
+		v = Vector2(play.putt.vx, play.putt.vy)
+	elif play.flight != null and play.flight.phase == FlightSim.Phase.ROLL:
+		v = Vector2(play.flight.vx, play.flight.vy)
+	else:
+		return INF
+	var g := play.green
+	var x := play.green_x()
+	var y := play.green_y()
+	var to := Vector2(g.hole_x - x, g.hole_y - y)
+	if v.length() < 0.02 or to.length() < 0.001:
+		return 0.0 if to.length() < SLOWMO_NEAR else INF
+	var u := v.normalized()
+	var along := to.dot(u)
+	if along < -SLOWMO_NEAR:
+		return INF
+	var gr := g.gradient(x, y)
+	var brake := g.green_decel() + PuttSim.ROLL * PuttSim.G * (gr[0] * u.x + gr[1] * u.y)
+	if brake > 0.0 and v.length_squared() / (2.0 * brake) < along - PuttSim.HOLE_R:
+		return INF
+	return absf(to.cross(u))
+
+
+## Vitesse à laquelle on regarde le coup : le choix du joueur, ou le ralenti si la balle frôle le trou.
+func shot_speed() -> float:
+	if not is_rolling() or _hold > 0.0:
+		return 1.0
+	var d := play.distance_to_hole()
+	if d < SLOWMO_RADIUS and hole_pass() < SLOWMO_NEAR:
+		return SLOWMO
+	# Vitesse normale en arrivant près du trou : on ne manque pas la fin d'un putt accéléré
+	return lerpf(1.0, float(play_speed), smoothstep(0.6, 1.8, d)) if hole_pass() < 0.6 else float(play_speed)
+
+
+func _toggle_speed() -> void:
+	play_speed = SPEEDS[(SPEEDS.find(play_speed) + 1) % SPEEDS.size()]
+	ui.set_speed(play_speed)
+	_save_settings()
+
+
+# ---------------------------------------------------------------- le putt du partenaire (core/partner_putt.gd)
+
+var play_speed := 1
+var mate: PuttSim ## la balle du partenaire, pendant qu'on la regarde
+var mate_from := Vector2.ZERO
+var _mate_used := "" ## endroit où on l'a déjà regardé : une seule fois par putt
+var _mate_task := -1
+var _mate_acc := 0.0
+var _mate_wait := 0.0
+const MATE_BEFORE_S := 0.7 ## le temps de voir d'où il putte
+const MATE_AFTER_S := 1.1
+
+
+func _mate_key() -> String:
+	return "%s/%d/%d/%.2f/%.2f" % [seed_value, pin_seed, play.strokes, play.x, play.y]
+
+
+func _partner_ready() -> bool:
+	return mode == "parcours" and play != null and putting_view() and not play.holed and not play.relief_pending and mate == null \
+		and play.distance_to_hole() > PartnerPutt.MIN_M and _mate_used != _mate_key()
+
+
+func _watch_partner() -> void:
+	if not _partner_ready() or is_rolling() or _mate_task >= 0 or ui.meter.phase != PowerMeter.Phase.IDLE:
+		return
+	var key := _mate_key()
+	_mate_used = key
+	var g := play.green
+	var c := play.course
+	var from := PartnerPutt.spot(g, ball_x, ball_y, difficulty, hole_no + play.strokes)
+	ui.b_style.visible = false
+	_clear_putt_report()
+	if from == Vector2.INF:
+		say("Pas de partenaire bien placé pour ce putt.")
+		return
+	_mate_task = WorkerThreadPool.add_task(func() -> void:
+		_partner_go.call_deferred(key, from, PartnerPutt.shot(g, c, from)))
+
+
+func _partner_go(key: String, from: Vector2, shot: Shot) -> void:
+	if _mate_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_mate_task)
+		_mate_task = -1
+	if key != _mate_key() or is_rolling() or ui.meter.phase != PowerMeter.Phase.IDLE:
+		return
+	mate_from = from
+	mate = PartnerPutt.roll(play.green, play.course, from, shot)
+	ui.b_high.visible = false
+	_mate_acc = 0.0
+	_mate_wait = -MATE_BEFORE_S
+	ui.set_note("Ton partenaire putte droit au trou, d'un autre angle")
+
+
+func _tick_partner(delta: float) -> void:
+	if mate == null:
+		return
+	if menu != null and menu.visible:
+		return
+	if _mate_wait < 0.0:
+		_mate_wait += delta
+		if _mate_wait >= 0.0:
+			_mate_wait = 0.0
+			sound.play("putt", -6.0)
+		return
+	if mate.rolling:
+		_mate_acc += minf(delta, 0.05) * play_speed
+		while _mate_acc >= PuttSim.DT and mate.rolling:
+			mate.step()
+			_mate_acc -= PuttSim.DT
+		return
+	_mate_wait += delta
+	if _mate_wait >= MATE_AFTER_S:
+		_end_partner()
+
+
+func _end_partner() -> void:
+	mate = null
+	ui.set_note("")
+	_update_controls()
+	_update_hud()
+
+
 func _play_strike() -> void:
 	sound.strike(play.shots[-1], play.flight.lie if play.flight != null else Course.Surface.GREEN)
 
@@ -603,12 +736,14 @@ func _process(delta: float) -> void:
 	sound.wind_ms = Vector2(play.course.wind_x, play.course.wind_y).length() if play != null and play.course != null else 0.0
 	_update_render_freeze()
 	_tick_landing()
+	_tick_partner(delta)
+	ui.b_fast.visible = is_rolling() and _hold <= 0.0 or mate != null
 	# Coup complet : les commandes se rangent dès que la balle part, et reviennent au coup suivant
 	var full_in_play := play != null and play.putt == null and play.flight != null \
 		and ((is_rolling() and _hold <= 0.0) or _awaiting or _drop >= 0.0)
 	# Pendant le survol du trou aussi : un toucher sur FRAPPER y lançait l'élan sans qu'on voie la balle (vidéo du 26 déc.)
 	var choosing := play != null and play.relief_pending
-	ui.show_controls(not full_in_play and not choosing and world.flyover_t < 0.0)
+	ui.show_controls(not full_in_play and not choosing and world.flyover_t < 0.0 and mate == null)
 	if in_splash():
 		_splash_t -= delta
 		if _splash_t < 0.0:
@@ -637,10 +772,7 @@ func _process(delta: float) -> void:
 	# La simulation avance au rythme du temps réel, mais toujours par pas FIXES :
 	# le résultat ne dépend pas du nombre d'images par seconde.
 	# Ralenti quand la balle arrive au bord du trou : on la voit tomber
-	var dt := minf(delta, 0.05)
-	if play.distance_to_hole() < SLOWMO_RADIUS and (play.putt != null or play.flight.phase == FlightSim.Phase.ROLL):
-		dt *= SLOWMO
-	_acc += dt
+	_acc += minf(delta, 0.05) * shot_speed()
 	var pin_before := play.flight != null and play.flight.pin_hit
 	while _acc >= PuttSim.DT and play.is_moving():
 		_ball_sounds.before(play)
@@ -965,6 +1097,7 @@ func _confirm_relief() -> void:
 	rstats.save_round()
 	ui.relief_panel.close()
 	_continue()
+	_update_controls()
 	_update_hud()
 
 
@@ -1316,12 +1449,6 @@ func _set_reach(r: int) -> void:
 	_update_hud()
 
 
-## Phrase du caddie au putting (lecture « caddie »).
-func _refresh_caddie() -> void:
-	var on: bool = style == "caddie" and view3d and play != null and putting_view() and not play.holed
-	ui.set_caddie(GreenCaddie.hint(play.green, ball_x, ball_y) if on and not is_rolling() else "")
-
-
 ## Le plus long bâton permis ici (le bois 1 seulement au départ).
 func _min_club() -> int:
 	if play == null or play.course == null:
@@ -1434,6 +1561,9 @@ func _exit_tree() -> void:
 	if _landing_task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_landing_task)
 		_landing_task = -1
+	if _mate_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_mate_task)
+		_mate_task = -1
 	for t: int in _putt_tasks + _report_tasks + _lie_tasks.values():
 		WorkerThreadPool.wait_for_task_completion(t)
 	_putt_tasks.clear()
@@ -1610,7 +1740,6 @@ func _update_hud() -> void:
 			ui.set_wind(play.course.wind_x, play.course.wind_y, aim)
 	_refresh_minimap()
 	_refresh_lie()
-	_refresh_caddie()
 	if play.holed:
 		ui.aim_label.text = ""
 		return
@@ -1814,21 +1943,16 @@ func _toggle_mode() -> void:
 	new_hole(seed_value)
 
 
-func _toggle_style() -> void:
-	style = READS[(READS.find(style) + 1) % READS.size()]
-	_apply_style()
-	_save_settings()
-
-
 ## Vue du dessus du green : toujours la carte des pentes en couleurs. En 3D : au choix.
 func _apply_style() -> void:
 	var st := style if view3d else "colors"
 	green_view.set_style(st)
 	ui.set_legend(st)
-	_refresh_caddie()
 
 
 func _set_view(v3: bool) -> void:
+	if mate != null:
+		_end_partner()
 	view3d = v3
 	ui.b_view.text = "Vue du dessus" if view3d else "Vue 3D"
 	_apply_style()
@@ -1839,9 +1963,9 @@ func _set_view(v3: bool) -> void:
 func _load_settings() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(SETTINGS_PATH) == OK:
-		style = cfg.get_value("affichage", "lecture", "niveaux") # nouvelle clé le 26 déc. : tout le monde voit les nouveaux repères
-		if not style in READS:
-			style = "niveaux"
+		play_speed = cfg.get_value("affichage", "vitesse", 1)
+		if not play_speed in SPEEDS:
+			play_speed = 1
 		sound.music_on = cfg.get_value("son", "musique", true)
 		sound.sfx_on = cfg.get_value("son", "bruitages", true)
 		grass_3d = cfg.get_value("affichage", "herbe_3d", true)
@@ -1856,7 +1980,7 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	var cfg := ConfigFile.new()
-	cfg.set_value("affichage", "lecture", style)
+	cfg.set_value("affichage", "vitesse", play_speed)
 	cfg.set_value("son", "musique", sound.music_on)
 	cfg.set_value("son", "bruitages", sound.sfx_on)
 	cfg.set_value("affichage", "herbe_3d", grass_3d)

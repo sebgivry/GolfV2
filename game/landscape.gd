@@ -13,6 +13,7 @@ const BASE := Vector2i(1080, 2160) ## taille de l'interface à la verticale (pro
 const LEFT_W := 800.0 ## largeur des réglages du coup, en bas à gauche
 const INFO_W := 660.0 ## largeur de la carte du trou, en haut à gauche
 const STAGE_W := 1000.0 ## tracé, cartes de résultat : même taille réelle qu'à la verticale
+const RELIEF_W := 860.0 ## choix après une balle à l'eau, à droite
 const MARGIN := 28
 
 static var on := false ## l'écran est affiché à l'horizontale (lu par les vues 3D)
@@ -182,7 +183,7 @@ func _layout_ui() -> void:
 	_ui_moves.move(relief, _side)
 	relief.anchor_left = 1.0
 	relief.anchor_right = 1.0
-	relief.offset_left = -STAGE_W
+	relief.offset_left = -RELIEF_W
 	relief.offset_right = 0.0
 	relief.offset_bottom = 0.0
 
