@@ -567,7 +567,9 @@ func _hit_pin(px: float, py: float) -> void:
 func _enter_cup(lift: float, p_vz: float) -> void:
 	in_cup = true
 	_cup.pin = true
-	_cup.enter(x - course.hole_x, y - course.hole_y, vx, vy, lift + Cup.BALL_R, p_vz)
+	_cup.enter(x - course.hole_x, y - course.hole_y, vx, vy, qx, qy, lift + Cup.BALL_R, p_vz)
+	if phase == Phase.AIR:
+		_cup.w = Vector3(ax_x, ax_y, ax_z) * spin
 
 
 ## Un pas au-dessus (ou dans) le trou : exactement le même trou que pour un putt, avec le poteau.
@@ -590,8 +592,9 @@ func _cup_step() -> void:
 		in_cup = false
 		lip = true
 		phase = Phase.ROLL
-		qx = vx
-		qy = vy
+		var q := _cup.roll_velocity()
+		qx = q.x
+		qy = q.y
 		_back_spin = false
 
 

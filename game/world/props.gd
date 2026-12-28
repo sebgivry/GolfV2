@@ -33,6 +33,13 @@ static func flat_decal(size: float, tex: Texture2D) -> MeshInstance3D:
 	return mi
 
 
+const BALL_WHITE := Color(0.97, 0.97, 0.95)
+const BALL_GLOW := Color(0.2, 0.2, 0.195)
+const BALL_MARK := preload("res://assets/balle/ball_mark.png")
+const BALL_BLUR := preload("res://assets/balle/ball_mark_blur.png")
+const BLUR_TURN := 0.8 ## au-delà de ce tour par image (rad), l'œil ne suit plus le marquage : on le montre en traînée
+
+
 static func make_ball(radius: float) -> MeshInstance3D:
 	var ball := MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -42,10 +49,14 @@ static func make_ball(radius: float) -> MeshInstance3D:
 	sm.rings = 24
 	ball.mesh = sm
 	var bm := StandardMaterial3D.new()
-	bm.albedo_color = Color(0.97, 0.97, 0.95)
+	bm.albedo_color = BALL_WHITE
+	# Trait d'alignement, nom et numéro (tools/make_ball_mark.py) : sans eux, une balle blanche ne se voit pas rouler
+	bm.albedo_texture = BALL_MARK
 	bm.roughness = 0.32
 	bm.emission_enabled = true # une balle de golf reste bien blanche, même à l'ombre
-	bm.emission = Color(0.3, 0.3, 0.29)
+	bm.emission = BALL_GLOW
+	bm.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+	bm.emission_texture = BALL_MARK
 	# Alvéoles (tools/make_ball_normal.py) : la balle a l'air d'une vraie balle de près
 	# (pas de vernis : il reflétait le ciel et bleuissait la balle)
 	bm.normal_enabled = true
@@ -69,14 +80,17 @@ static func make_cup() -> MeshInstance3D:
 		[0.89, Color("#cfd0c4")], [0.93, Color("#b9bbae")], [0.95, Color("#2b3a24")], [1.0, Color(0.23, 0.35, 0.2, 0.0)]]))
 
 
+const CUP_LIP := 0.0025 ## brins de gazon qui dépassent au bord du trou (m)
+
+
 ## Le trou en 3D (le gazon est découpé au-dessus par le shader) : paroi et fond, pour voir la balle tomber.
 static func make_cup_3d() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
-	# 1 mm de plus que la découpe du gazon : pas de jour entre les deux
-	cm.top_radius = PuttSim.HOLE_R + 0.001
-	cm.bottom_radius = PuttSim.HOLE_R + 0.001
-	cm.height = PuttSim.CUP_DEPTH
+	# À peine plus étroit que la découpe du gazon : les brins qui dépassent (CUP_LIP) cachent le joint
+	cm.top_radius = PuttSim.HOLE_R - 0.0003
+	cm.bottom_radius = PuttSim.HOLE_R - 0.0003
+	cm.height = PuttSim.CUP_DEPTH + CUP_LIP
 	cm.cap_top = false
 	cm.radial_segments = 48
 	mi.mesh = cm
@@ -84,6 +98,7 @@ static func make_cup_3d() -> MeshInstance3D:
 	m.shader = preload("res://game/world/cup.gdshader")
 	m.set_shader_parameter("depth", PuttSim.CUP_DEPTH)
 	m.set_shader_parameter("radius", PuttSim.HOLE_R)
+	m.set_shader_parameter("lip", CUP_LIP)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
@@ -144,13 +159,49 @@ static func make_pin() -> Node3D:
 
 ## La balle roule : elle tourne sur elle-même d'autant qu'elle a avancé au sol (purement visuel).
 ## prev, now : centre de la balle à l'image précédente et à celle-ci ; radius : rayon affiché.
-static func roll_ball(ball: Node3D, prev: Vector3, now: Vector3, radius: float) -> void:
+static func roll_ball(ball: MeshInstance3D, prev: Vector3, now: Vector3, radius: float) -> void:
 	var d := Vector3(now.x - prev.x, 0.0, now.z - prev.z)
 	var dist := d.length()
 	if dist < 1e-5 or dist > 5.0 or radius <= 0.0:
 		return
 	var axis := Vector3.UP.cross(d / dist)
-	ball.quaternion = (Quaternion(axis, dist / radius) * ball.quaternion).normalized()
+	spin_ball(ball, axis * (dist / radius))
+
+
+## Balle posée : le trait d'alignement vers la cible, le nom penché vers le joueur.
+static func aim_ball(ball: MeshInstance3D, dir: Vector3) -> void:
+	var fwd := Vector3(dir.x, 0.0, dir.z).normalized()
+	if fwd == Vector3.ZERO:
+		return
+	var left := Vector3.UP.cross(fwd)
+	ball.quaternion = (Quaternion(left, -0.75) * Basis(Vector3.UP, left, -fwd).get_rotation_quaternion()).normalized()
+	blur_ball(ball, 0.0)
+
+
+## Fait tourner la balle de turn (axe x angle, rad) et choisit le marquage net ou en traînée.
+static func spin_ball(ball: MeshInstance3D, turn: Vector3) -> void:
+	var a := turn.length()
+	if a > 1e-5:
+		ball.quaternion = (Quaternion(turn / a, a) * ball.quaternion).normalized()
+	blur_ball(ball, a)
+
+
+static func blur_ball(ball: MeshInstance3D, turn: float) -> void:
+	var m: StandardMaterial3D = ball.material_override
+	var tex := BALL_BLUR if turn > BLUR_TURN else BALL_MARK
+	if m.albedo_texture != tex:
+		m.albedo_texture = tex
+		m.emission_texture = tex
+		m.normal_scale = 0.35 if tex == BALL_BLUR else 1.0
+
+
+## La balle s'assombrit en descendant dans la coupe (depth : mètres sous le gazon).
+static func shade_ball(ball: MeshInstance3D, depth: float, glow := 1.0) -> void:
+	var m: StandardMaterial3D = ball.material_override
+	var k := lerpf(1.0, 0.42, smoothstep(0.0, 0.075, depth))
+	m.albedo_color = Color(BALL_WHITE.r * k, BALL_WHITE.g * k, BALL_WHITE.b * k)
+	k *= glow
+	m.emission = Color(BALL_GLOW.r * k, BALL_GLOW.g * k, BALL_GLOW.b * k)
 
 
 ## Ligne qui suit la balle (trace du coup).

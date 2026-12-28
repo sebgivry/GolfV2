@@ -214,7 +214,6 @@ func _make_environment() -> void:
 
 func _make_props() -> void:
 	ball = Props.make_ball(BALL_R)
-	(ball.material_override as StandardMaterial3D).emission = Color(0.55, 0.55, 0.53)
 	add_child(ball)
 	ball_shadow = Props.make_ball_shadow()
 	add_child(ball_shadow)
@@ -714,6 +713,12 @@ func _process(delta: float) -> void:
 		Props.roll_ball(mate_ball, mate_ball.position, mp, BALL_R)
 		mate_ball.position = mp
 		mate_shadow.position = gp3(mate.x + 0.008, mate.y + 0.006, 0.004)
+	# (28 déc.) Plan proche selon l'éloignement de la balle : 3 cm de près (putting, adresse), jusqu'à
+	# 40 cm quand la caméra suit le vol de loin. Sur le téléphone, la profondeur sur 24 bits avec un plan
+	# proche à 3 cm ne distingue plus que 3 cm à 120 m : les jupes des tuiles, 3 cm sous le sol, perçaient
+	# en pointillés (le double trait en travers de l'allée, vidéos du 24 au 27 déc.).
+	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		camera.near = clampf(dist_cam * 0.012, 0.03, 0.4)
 	var bs := 1.0
 	var bp: Vector3
 	var shadow_s := 0.0 ## 0 : ombre de la vue du green
@@ -730,9 +735,17 @@ func _process(delta: float) -> void:
 			bp.y += 0.8 # vue du dessus : jamais cachée par le trou, dessiné plus grand que nature
 		ball_shadow.visible = not holed and bz > -0.001
 		ball_shadow.position = gp3(g.ball_x + 0.008, g.ball_y + 0.006, 0.004)
-		if moving and bz > -0.001:
-			Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
+		if play.putt != null and (moving or g._drop >= 0.0):
+			# La vraie rotation de la physique : la balle glisse d'abord, puis roule, et tourne sur le bord du trou
+			var ps: PuttSim = play.putt
+			var v3 := Vector3(ps.vx, ps.vy, ps.vz).length()
+			var gone := ball.position.distance_to(bp) / bs
+			if v3 > 0.01 and gone < 1.0:
+				var w := ps.spin() * (gone / v3)
+				Props.spin_ball(ball, Vector3(w.x, w.z, w.y) * -1.0)
+		Props.shade_ball(ball, -bz)
 	else:
+		Props.shade_ball(ball, 0.0, 2.75) # de loin, elle ressort bien blanche
 		var ground := course.height(play.x, play.y)
 		# Pendant l'élan (_hold), le vol a commencé dans la physique mais la balle n'est pas encore
 		# frappée : ball_z n'est pas encore à jour (0, hauteur absolue). Sans ce test, là où le sol est
@@ -770,8 +783,19 @@ func _process(delta: float) -> void:
 				Props.roll_ball(ball, ball.position, ball.position + q, BALL_R * bs)
 			else:
 				Props.roll_ball(ball, ball.position, bp, BALL_R * bs)
+	if not moving and not holed and g._drop < 0.0 and g._green_timer < 0.0:
+		Props.aim_ball(ball, Vector3(cos(g.aim), 0.0, sin(g.aim)))
 	ball.scale = Vector3.ONE * bs
 	ball.position = bp
+	if cup3d.visible and on_green_ball:
+		# La coupe suit la pente du green (sinon un liseré clair apparaît au bord) et reçoit l'ombre de la balle
+		var hx := course.hole_x - course.green_origin_x()
+		var hy := course.hole_y - course.green_origin_y()
+		var ex := gp3(hx + 0.05, hy) - gp3(hx - 0.05, hy)
+		var ey := gp3(hx, hy + 0.05) - gp3(hx, hy - 0.05)
+		var cup_up := ey.cross(ex).normalized()
+		cup3d.basis = Basis(ex.normalized(), cup_up, ex.normalized().cross(cup_up))
+		(cup3d.material_override as ShaderMaterial).set_shader_parameter("ball", cup3d.to_local(bp))
 	ball_shadow.basis = shadow_basis.scaled(Vector3.ONE * shadow_s) if shadow_s > 0.0 else Basis().scaled(Vector3.ONE * minf(bs, 1.5))
 	ball.visible = not holed or g.view3d
 	if _vif and not moving:

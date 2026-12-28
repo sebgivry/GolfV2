@@ -14,6 +14,9 @@ const DT := 1.0 / 600.0 ## pas de temps fixe (s)
 const MAX_STEPS := 600 * 60 ## sécurité : 60 secondes de roulement au maximum
 const STOP_SPEED := 0.015
 const EDGE := 0.1
+## Le putter donne presque pas de rotation : la balle part en glissant, puis le gazon la met à rouler
+## (environ 10 % de la distance, comme on le mesure sur de vrais putts).
+const START_ROLL := 0.15 ## part du roulement déjà là au départ
 const BALL_R := Cup.BALL_R
 const CUP_DEPTH := Cup.DEPTH
 
@@ -33,6 +36,10 @@ var steps := 0
 var zc := BALL_R
 var vz := 0.0
 var in_cup := false ## la balle est au-dessus du trou (ou dedans) : mouvement en 3D
+## Au départ, la balle glisse avant de rouler : qx, qy est la vitesse de roulement que donne sa rotation.
+var sliding := false
+var qx := 0.0
+var qy := 0.0
 var in_water := false ## la balle a roulé dans l'eau (mode parcours)
 var _cup := Cup.new() ## sans poteau : on le retire pour putter
 
@@ -48,10 +55,19 @@ func _init(p_green: Green, p_x: float, p_y: float) -> void:
 func start(shot: Shot) -> void:
 	# Frappe au mauvais moment : la balle sort un peu moins vite (50 ms = environ 3 % de distance en moins)
 	var miss := maxf(0.5, 1.0 - 0.3 * absf(shot.late_s()))
-	var v0 := sqrt(2.0 * green.green_decel() * shot.power_m()) * miss
-	var a := shot.aim() + shot.face_error()
+	launch(shot.aim() + shot.face_error(), shot.power_m(), miss)
+
+
+## Lance la balle dans la direction a (rad), assez fort pour rouler power_m sur un green plat (glisse comprise).
+func launch(a: float, power_m: float, miss := 1.0) -> void:
+	var c := (5.0 + 2.0 * START_ROLL) / 7.0 # part de la vitesse qui reste quand la balle se met à rouler
+	var mu_g: float = Course.GRIP[Course.Surface.GREEN] * G
+	var v0 := sqrt(2.0 * power_m / ((1.0 - c * c) / mu_g + c * c / green.green_decel())) * miss
 	vx = cos(a) * v0
 	vy = sin(a) * v0
+	qx = vx * START_ROLL
+	qy = vy * START_ROLL
+	sliding = true
 	rolling = v0 > 0.0
 	holed = false
 	lip = false
@@ -80,6 +96,9 @@ func step() -> void:
 	var gx := g[0] + lip_g.x
 	var gy := g[1] + lip_g.y
 	var sp := sqrt(vx * vx + vy * vy)
+	if sliding and _slide_step(gx, gy, wx, wy):
+		_move()
+		return
 	var f := green.decel(x, y) if course == null else course.decel(wx, wy) + course.roll_drag(wx, wy) * sp
 	var slope_acc := ROLL * G * sqrt(gx * gx + gy * gy)
 	if (sp < STOP_SPEED and slope_acc < f) or steps >= MAX_STEPS:
@@ -92,6 +111,29 @@ func step() -> void:
 		ay -= f * vy / sp
 	vx += ax * DT
 	vy += ay * DT
+	_move()
+
+
+## La balle glisse encore : le frottement la freine et la met en rotation. Faux dès qu'elle roule sans glisser.
+func _slide_step(gx: float, gy: float, wx: float, wy: float) -> bool:
+	var ux := vx - qx
+	var uy := vy - qy
+	var ul := sqrt(ux * ux + uy * uy)
+	var surf: int = Course.Surface.GREEN if course == null else course.surface_at(wx, wy)
+	var mu: float = Course.GRIP[surf] * G
+	if ul <= 3.5 * mu * DT:
+		sliding = false # le dernier pas de glisse : vitesse commune
+		vx = (5.0 * vx + 2.0 * qx) / 7.0
+		vy = (5.0 * vy + 2.0 * qy) / 7.0
+		return false
+	vx += (-mu * ux / ul - G * gx) * DT
+	vy += (-mu * uy / ul - G * gy) * DT
+	qx += 2.5 * mu * ux / ul * DT
+	qy += 2.5 * mu * uy / ul * DT
+	return true
+
+
+func _move() -> void:
 	x += vx * DT
 	y += vy * DT
 	if course != null:
@@ -109,7 +151,17 @@ func step() -> void:
 	var dy := y - green.hole_y
 	if dx * dx + dy * dy < HOLE_R * HOLE_R:
 		in_cup = true
-		_cup.enter(dx, dy, vx, vy)
+		if not sliding:
+			qx = vx
+			qy = vy
+		_cup.enter(dx, dy, vx, vy, qx, qy)
+
+
+## Rotation de la balle (rad/s ; x, y au sol, z vers le haut), pour l'affichage.
+func spin() -> Vector3:
+	if in_cup or holed:
+		return _cup.w
+	return Vector3(-qy, qx, 0.0) / BALL_R if sliding else Vector3(-vy, vx, 0.0) / BALL_R
 
 
 ## Un pas au-dessus (ou dans) le trou (voir Cup).
@@ -128,6 +180,10 @@ func _cup_step() -> void:
 		in_cup = false
 		lip = true
 		horseshoe = _cup.horseshoe()
+		var q := _cup.roll_velocity() # ressortie avec un reste d'effet : elle glisse un peu avant de rouler
+		qx = q.x
+		qy = q.y
+		sliding = true
 	elif st == Cup.State.HOLED:
 		holed = true
 		rolling = false

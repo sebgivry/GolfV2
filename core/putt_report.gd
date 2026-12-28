@@ -85,10 +85,7 @@ static func _solve(green: Green, course: Course, x: float, y: float, direct: flo
 static func _sim(green: Green, course: Course, x: float, y: float, a: float, power: float) -> PuttSim:
 	var p := PuttSim.new(green, x, y)
 	p.course = course
-	var v0 := sqrt(2.0 * green.green_decel() * power)
-	p.vx = cos(a) * v0
-	p.vy = sin(a) * v0
-	p.rolling = v0 > 0.0
+	p.launch(a, power)
 	return p
 
 
