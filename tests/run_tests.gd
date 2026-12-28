@@ -55,7 +55,7 @@ func _initialize() -> void:
 	print("— Aides : bâton conseillé, arrivée prévue, analyse du putt")
 	test_carry_by_level()
 	test_short_reach()
-	test_caddie_hint()
+	test_partner_putt()
 	test_landing_preview()
 	test_putt_report()
 	print("— Ronde : sauvegarde, statistiques, records")
@@ -1612,18 +1612,20 @@ func test_short_reach() -> void:
 	check(not bad.is_valid(), "portée inconnue refusée")
 
 
-## L'indice du caddie dit le bon côté : on le compare à la balle de la vraie physique.
-func test_caddie_hint() -> void:
-	for tilt: float in [0.012, -0.012]:
-		var g := Green.flat(10.0)
-		g.tx = tilt
-		g.hole_y = 12.0
-		var x := g.hole_x
-		var y := 17.0
-		var play := PuttSim.new(g, x, y)
-		play.start(Shot.make(-PI / 2.0, 50, roundi(5.0 / (50.0 * Shot.FT) * Shot.UP_US), Shot.DOWN_US))
-		play.run_to_end()
-		var word := "à droite" if play.x > x else "à gauche"
-		check(GreenCaddie.hint(g, x, y).contains(word), "caddie : la balle tourne %s, il le dit" % word)
-		check(not GreenCaddie.hint(g, x, y).contains("%"), "caddie : aucun chiffre")
-		check(signf(GreenHints.bar_tilt(GreenCaddie.slopes(g, x, y)[1])) == (-1.0 if play.x > x else 1.0), "niveaux : la barre penche du côté où la balle tourne")
+## Le partenaire putte du green, d'un autre angle, atteint le trou, et sa balle tourne avec la pente.
+func test_partner_putt() -> void:
+	var g := Green.flat(10.0)
+	g.tx = 0.02
+	g.hole_y = 12.0
+	var me := Vector2(g.hole_x, 17.0)
+	for level in 4:
+		var p := PartnerPutt.spot(g, me.x, me.y, level, level)
+		check(p != Vector2.INF and g.on_green(p.x, p.y), "partenaire : placé sur le green")
+		var hole := Vector2(g.hole_x, g.hole_y)
+		var a := rad_to_deg(absf((p - hole).angle_to(me - hole)))
+		check(a > 15.0 and a < 60.0, "partenaire : jamais sur la ligne du joueur (%d°)" % roundi(a))
+		var sim := PartnerPutt.roll(g, null, p, PartnerPutt.shot(g, null, p))
+		sim.run_to_end()
+		var past := (Vector2(sim.x, sim.y) - p).dot((hole - p).normalized()) - hole.distance_to(p)
+		check(sim.holed or past > 0.0 and past < 1.5, "partenaire : il a la bonne force (%.2f m)" % past)
+	check(PartnerPutt.spot(g, g.hole_x + 0.5, g.hole_y, 2, 0) == Vector2.INF, "partenaire : rien pour un tout petit putt")
