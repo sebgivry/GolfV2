@@ -513,7 +513,7 @@ func _set_style(vif: bool) -> void:
 	_env.tonemap_exposure = 1.04 if vif else 1.0
 	_env.adjustment_contrast = 1.06 if vif else 1.14
 	_env.adjustment_saturation = 1.06 if vif else 0.88
-	_env.fog_light_color = Color("#d9e6f2") if vif else Color("#cfdbe6")
+	_env.fog_light_color = Color("#c4dcf2") if vif else Color("#cfdbe6") # (28 déc.) brume du bleu de l'horizon : le loin recule
 	_env.fog_depth_begin = 70.0 if vif else 45.0
 	_env.fog_density = 0.6 if vif else 0.75
 	# (28 déc.) Étalonnage du style dessin : une table de couleurs lue une fois par pixel dans la passe finale (déjà

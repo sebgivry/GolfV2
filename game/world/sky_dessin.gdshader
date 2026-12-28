@@ -6,14 +6,15 @@ uniform sampler2D nuages : filter_linear, repeat_enable;
 uniform vec3 sun_dir = vec3(-0.7018, 0.4067, -0.5848);
 uniform vec3 zenith : source_color = vec3(0.08, 0.34, 0.80);
 uniform vec3 milieu : source_color = vec3(0.24, 0.57, 0.93);
-uniform vec3 horizon : source_color = vec3(0.80, 0.91, 0.97);
+uniform vec3 horizon : source_color = vec3(0.74, 0.87, 0.97);
 uniform vec3 ombre : source_color = vec3(0.53, 0.67, 0.87);
 uniform vec3 clair : source_color = vec3(0.98, 0.965, 0.92);
 
 void sky() {
 	vec3 d = EYEDIR;
 	float y = max(d.y, 0.0);
-	vec3 c = mix(horizon, milieu, smoothstep(-0.02, 0.26, y));
+	// (28 déc.) Le bleu monte plus vite au-dessus de l'horizon : en portrait, on ne voit guère que le bas du ciel
+	vec3 c = mix(horizon, milieu, smoothstep(-0.02, 0.17, y));
 	c = mix(c, zenith, smoothstep(0.22, 0.90, y));
 	// Halo chaud autour du soleil
 	float s = max(dot(d, normalize(sun_dir)), 0.0);
