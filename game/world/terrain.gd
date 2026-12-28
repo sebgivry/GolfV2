@@ -7,9 +7,10 @@ extends RefCounted
 ## Le maillage ne porte que la forme : couleurs, bords des surfaces et lumière sont dans le shader.
 
 const TILE := 80.0
-const SKIRT := 0.35
+const SKIRT := 0.7
 const SKIRT_OUT := 0.3
-const SKIRT_TOP := 0.03 ## la jupe part 3 cm sous le bord : jamais à égalité avec le sol voisin
+const SKIRT_TOP := 0.2 ## la jupe part 20 cm sous le bord : jamais à égalité avec le sol voisin, même de loin sur le
+## téléphone (profondeur 24 bits : à 3 cm sous le sol, elle perçait en pointillés au-delà de 100 m)
 const GREEN_STEP := 0.25
 const LOD_DIST := 130.0 ## au-delà (centre de la tuile), maille 4 fois plus large
 const LOD_GREEN := 110.0 ## green (0,25 m) : maille de 1 m au-delà

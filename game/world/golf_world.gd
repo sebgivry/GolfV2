@@ -671,6 +671,12 @@ func _process(delta: float) -> void:
 		hints.refresh(putting and g.view3d and not moving and not holed and g._drop < 0.0, style, green, g.ball_x, g.ball_y, gp3)
 	# ---- la balle
 	var dist_cam := camera.global_position.distance_to(ball.position)
+	# (28 déc.) Plan proche selon l'éloignement de la balle : 3 cm de près (putting, adresse), jusqu'à
+	# 40 cm quand la caméra suit le vol de loin. Sur le téléphone, la profondeur sur 24 bits avec un plan
+	# proche à 3 cm ne distingue plus que 3 cm à 120 m : les jupes des tuiles, 3 cm sous le sol, perçaient
+	# en pointillés (le double trait en travers de l'allée, vidéos du 24 au 27 déc.).
+	if camera.projection == Camera3D.PROJECTION_PERSPECTIVE:
+		camera.near = clampf(dist_cam * 0.012, 0.03, 0.4)
 	var bs := 1.0
 	var bp: Vector3
 	var shadow_s := 0.0 ## 0 : ombre de la vue du green
