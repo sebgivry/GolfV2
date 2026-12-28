@@ -7,7 +7,7 @@ extends PanelContainer
 signal picked(kind: int)
 signal confirmed
 
-const NAMES := {Relief.REPLAY: "REJOUER", Relief.LATERAL: "DROP LATÉRAL", Relief.LINE: "LIGNE DU DRAPEAU"}
+const NAMES := {Relief.REPLAY: "Rejouer", Relief.LATERAL: "Drop latéral", Relief.LINE: "Ligne du drapeau"}
 const DETAILS := {Relief.REPLAY: "du même endroit", Relief.LATERAL: "au bord de l'eau", Relief.LINE: "derrière l'eau"}
 
 var _cards := {} ## choix -> {b, name, dist, lie, art}
@@ -31,7 +31,7 @@ func _ready() -> void:
 	add_child(v)
 	var head := HBoxContainer.new()
 	v.add_child(head)
-	var t := MenuStyle.title(head, "DANS L'EAU", 54)
+	var t := MenuStyle.title(head, "Dans l'eau", 54)
 	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_count = MenuStyle.chip(head, "", MenuStyle.GLASS, MenuStyle.INK)
 	_count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -41,12 +41,13 @@ func _ready() -> void:
 	for kind: int in Relief.KINDS:
 		_make_card(row, kind)
 	_go = Button.new()
-	_go.text = "JOUER D'ICI"
+	_go.text = "Jouer d'ici"
 	_go.focus_mode = Control.FOCUS_NONE
 	_go.theme_type_variation = "NextButton"
-	_go.custom_minimum_size = Vector2(0, 108)
+	_go.custom_minimum_size = Vector2(0, 116)
 	_go.add_theme_font_override("font", MenuStyle.font("titre"))
-	_go.add_theme_font_size_override("font_size", 46)
+	_go.add_theme_font_size_override("font_size", 48)
+	MenuStyle.press_scale(_go)
 	_go.pressed.connect(func(): confirmed.emit())
 	v.add_child(_go)
 
@@ -54,7 +55,7 @@ func _ready() -> void:
 func _make_card(row: Control, kind: int) -> void:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE
-	b.custom_minimum_size = Vector2(0, 372)
+	b.custom_minimum_size = Vector2(0, 404)
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	row.add_child(b)
@@ -74,12 +75,13 @@ func _make_card(row: Control, kind: int) -> void:
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(art)
 	var c := {"b": b, "art": art}
-	c.name = MenuStyle.label(v, NAMES[kind], 36, MenuStyle.INK, "titre2")
+	c.name = MenuStyle.label(v, NAMES[kind], 36, MenuStyle.INK, "titre")
 	c.detail = MenuStyle.label(v, DETAILS[kind], 23, MenuStyle.DIM, "demi")
 	c.dist = MenuStyle.title(v, "", 60, MenuStyle.INK)
 	c.lie = MenuStyle.label(v, "", 24, MenuStyle.INK, "demi")
 	for k in ["name", "detail", "dist", "lie"]:
 		c[k].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	MenuStyle.press_scale(b)
 	b.pressed.connect(func(): picked.emit(kind))
 	_cards[kind] = c
 
