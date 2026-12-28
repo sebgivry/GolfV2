@@ -88,8 +88,8 @@ func _ready() -> void:
 	# Le parcours derrière, assombri en dégradé : l'image reste nette en haut, le texte se lit en bas
 	_shade = TextureRect.new()
 	var g := Gradient.new()
-	g.offsets = PackedFloat32Array([0.0, 0.14, 0.42, 0.68, 1.0])
-	g.colors = PackedColorArray([Color(MenuStyle.NIGHT, 0.55), Color(MenuStyle.NIGHT, 0.0), Color(MenuStyle.NIGHT, 0.0),
+	g.offsets = PackedFloat32Array([0.0, 0.17, 0.36, 0.68, 1.0])
+	g.colors = PackedColorArray([Color(MenuStyle.NIGHT, 0.66), Color(MenuStyle.NIGHT, 0.40), Color(MenuStyle.NIGHT, 0.0),
 		Color(MenuStyle.NIGHT, 0.62), Color(MenuStyle.NIGHT, 0.95)])
 	var gt := GradientTexture2D.new()
 	gt.gradient = g
