@@ -171,7 +171,9 @@ void fragment() {
 	// travers de l'allée en vol était encore là, au bord de la zone 62-66 m ; tout ce qui touche au raccord est
 	// maintenant calculé sans branche, et la zone sautée donne elle-même le sol précalculé)
 	vec3 loin = vec3(0.0);
-	if (use_loin) {
+	// (28 déc.) Lu seulement là où il pèse (au-delà de 50 m) : lectures à dérivées données (textureGrad), sans
+	// souci dans une branche. Le double trait de l'allée venait des jupes des tuiles (terrain.gd), pas d'ici.
+	if (use_loin && wl > 0.0) {
 		loin = textureGrad(sol_loin, clamp(luv, vec2(0.0), vec2(1.0)), luv_dx, luv_dy).rgb * 2.0;
 		// Ce qui dépend du regard ou du temps est remis ici : le velours de l'herbe en rasant, les ombres de nuages
 		float herbe = smoothstep(0.0, 0.04, loin.g - loin.r) * vif;
@@ -217,8 +219,15 @@ void fragment() {
 		// Vidéo du 26 déc. : en vue de putting, le green plein écran coûtait 17 à 19 ms par image.
 		lp = gd < -2.0 ? 1.0 : lp;
 		vec4 raw = vec4(0.0);
-		if (lp < 1.0) {
+		// (28 déc., banc d'essai 8 : le sol coûte la moitié de l'image au départ) B-spline (4 lectures) seulement
+		// jusqu'à 22 m ; plus loin, une lecture bilinéaire de la même carte précise : au-delà, la différence de
+		// courbure des contours tient sous le pixel
+		float lb = smoothstep(16.0, 22.0, dist);
+		if (lp < 1.0 && lb < 1.0) {
 			raw = bspline(map_tex, cuv, msz);
+		}
+		if (lp < 1.0 && lb > 0.0) {
+			raw = mix(raw, texture(map_tex, cuv), lb);
 		}
 		if (lp > 0.0) {
 			raw = mix(raw, textureGrad(map_loin, cuv, luv_dx, luv_dy), lp);
