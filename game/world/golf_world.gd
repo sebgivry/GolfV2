@@ -516,6 +516,39 @@ func _set_style(vif: bool) -> void:
 	_env.fog_light_color = Color("#d9e6f2") if vif else Color("#cfdbe6")
 	_env.fog_depth_begin = 70.0 if vif else 45.0
 	_env.fog_density = 0.6 if vif else 0.75
+	# (28 déc.) Étalonnage du style dessin : une table de couleurs lue une fois par pixel dans la passe finale (déjà
+	# faite pour le contraste) : ombres un peu bleutées, lumières chaudes, verts fluo ramenés vers le vert-jaune du gazon
+	_env.adjustment_color_correction = _etalonnage() if vif else null
+
+
+static var _lut: ImageTexture3D
+
+## Table de couleurs 3D (17 niveaux par canal, valeurs de l'écran 0..1) de l'étalonnage du style dessin.
+static func _etalonnage() -> ImageTexture3D:
+	if _lut != null:
+		return _lut
+	const N := 17
+	var images: Array[Image] = []
+	for bi in N:
+		var img := Image.create(N, N, false, Image.FORMAT_RGB8)
+		for gi in N:
+			for ri in N:
+				var c := Vector3(ri, gi, bi) / float(N - 1)
+				var l := c.dot(Vector3(0.2126, 0.7152, 0.0722))
+				# Ombres vers le bleu du ciel, lumières vers le soleil de fin d'après-midi
+				var ombre := 1.0 - smoothstep(0.0, 0.55, l)
+				var lumiere := smoothstep(0.45, 1.0, l)
+				c *= Vector3(1.0, 1.0, 1.0).lerp(Vector3(0.90, 0.97, 1.12), ombre * 0.8)
+				c *= Vector3(1.0, 1.0, 1.0).lerp(Vector3(1.06, 1.02, 0.90), lumiere * 0.8)
+				# Vert fluo (vert franc, peu de rouge) : un peu de rouge, vers le vert-jaune d'un gazon au soleil
+				var fluo := clampf((c.y - maxf(c.x, c.z)) * 2.2, 0.0, 1.0)
+				c.x += 0.08 * fluo * l
+				c.z -= 0.02 * fluo * l
+				img.set_pixel(ri, gi, Color(clampf(c.x, 0.0, 1.0), clampf(c.y, 0.0, 1.0), clampf(c.z, 0.0, 1.0)))
+		images.append(img)
+	_lut = ImageTexture3D.new()
+	_lut.create(Image.FORMAT_RGB8, N, N, N, false, images)
+	return _lut
 
 
 ## Cartes de distance en demi-flottants : le filtre bilinéaire d'une image 8 bits rend souvent un
