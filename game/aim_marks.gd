@@ -148,7 +148,10 @@ func _draw_pill(p: Vector2, text: String, px: int, box: StyleBox, col: Color) ->
 ## Texte centré, base posée sur p.
 func _draw_text(p: Vector2, text: String, px: int, outline := 10) -> void:
 	var f := MenuStyle.font("gras")
-	var o := p - Vector2(f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x * 0.5, 0)
+	var tw := f.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var o := Vector2(p.x - tw * 0.5, p.y)
+	if p.x > 0.0 and p.x < size.x: # drapeau tout au bord : sa distance reste lisible
+		o.x = clampf(o.x, 14.0, maxf(size.x - tw - 14.0, 14.0))
 	if outline > 0:
 		draw_string_outline(f, o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, outline, INK)
 	draw_string(f, o, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color.WHITE)
