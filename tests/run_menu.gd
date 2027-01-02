@@ -218,6 +218,67 @@ func _course_and_tee() -> void:
 	check(RoundStats.hole_best(r, "longchamp@bleus", 1, RoundStats.NO_LEVEL) == 4 and RoundStats.hole_best(r, "longchamp", 1, RoundStats.NO_LEVEL) == -1, "records séparés par tertre")
 
 
+## Glisser le doigt du centre d'un bloc fait défiler la page ; un simple toucher agit toujours.
+func _scrolls(page: String, from: Control, what: String) -> void:
+	var m: MainMenu = main.menu
+	var scroll := m.page(page).find_children("*", "ScrollContainer", true, false)[0] as ScrollContainer
+	# Assez de contenu pour défiler, quelle que soit la page
+	var extra := Control.new()
+	extra.custom_minimum_size.y = 3000
+	scroll.get_child(0).add_child(extra)
+	await process_frame
+	await process_frame
+	scroll.scroll_vertical = 0
+	var xf := root.get_final_transform()
+	var at := from.get_global_rect().get_center()
+	for k in 12:
+		var e: InputEvent
+		if k == 0 or k == 11:
+			e = InputEventScreenTouch.new()
+			e.pressed = k == 0
+		else:
+			e = InputEventScreenDrag.new()
+			e.relative = xf.basis_xform(Vector2(0, -30))
+		e.position = xf * (at - Vector2(0, 30.0 * mini(k, 10)))
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		await process_frame
+	check(scroll.scroll_vertical > 150, "défiler au doigt : %s (%d)" % [what, scroll.scroll_vertical])
+	extra.free()
+	await process_frame
+	scroll.scroll_vertical = 0
+
+
+func _scroll_checks() -> void:
+	var m: MainMenu = main.menu
+	Input.emulate_touch_from_mouse = true # sans écran tactile, le moteur ne fait pas défiler au doigt
+	m.show_page("reglages")
+	for e in [[0, m.b_vibe, "interrupteur"], [0, m.b_music, "bruitages"], [1, m._quality_buttons[1], "choix de qualité"], [1, m.b_grass, "herbe"], [2, m.b_fps, "essais"]]:
+		m.show_options(e[0])
+		var heard := [0]
+		var hear := func(): heard[0] += 1
+		e[1].pressed.connect(hear)
+		await _scrolls("reglages", e[1], "réglages, " + e[2])
+		check(heard[0] == 0, "défiler ne change pas le réglage : " + e[2])
+		e[1].pressed.disconnect(hear)
+	m.show_options(0)
+	await process_frame
+	await process_frame
+	var heard := [0]
+	m._option_tabs[1].pressed.connect(func(): heard[0] += 1)
+	await _tap(m._option_tabs[1])
+	check(heard[0] == 1 and m.b_grass.is_visible_in_tree() and not m.b_vibe.is_visible_in_tree(), "réglages : sous-menu Graphismes")
+	m.show_options(0)
+	m.show_page("aide")
+	await _scrolls("aide", m.page("aide").find_children("*", "PanelContainer", true, false)[1], "aide")
+	m.show_page("carriere")
+	await process_frame
+	await process_frame
+	await _scrolls("carriere", m._career._content.get_child(1), "statistiques")
+	Input.emulate_touch_from_mouse = false
+	m.show_page("accueil")
+
+
 ## Hauteur de la 3D à l'écran (unités de l'interface).
 func _view_h() -> float:
 	return main.ui.view_container.size.y * main.ui.view_container.scale.y
@@ -317,6 +378,7 @@ func _run() -> void:
 	await _boot()
 	check(main.menu.visible and not main._loaded and main.play == null, "au démarrage : le menu, aucun trou chargé")
 	await _landscape_round_trip()
+	await _scroll_checks()
 	check(not main.menu.b_resume.visible, "première fois : pas de ronde à continuer")
 	main.menu.level_chosen.emit(2)
 	main.menu.course_chosen.emit(0, "retour")
