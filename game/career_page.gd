@@ -69,6 +69,7 @@ func _refresh() -> void:
 	_game(RoundStats.career_totals(_records, _level))
 	_holes(rid)
 	_history(rounds)
+	MainMenu.let_scroll(_content)
 
 
 func _tiles(rounds: Array, top: Array) -> void:
