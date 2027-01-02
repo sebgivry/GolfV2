@@ -61,6 +61,7 @@ var ball: MeshInstance3D
 var ball_shadow: MeshInstance3D
 var cup: MeshInstance3D
 var cup3d: MeshInstance3D
+var _cup_key := [] ## ce pour quoi le haut de la coupe a été ajusté (_fit_cup)
 var pin: Node3D
 var target_ring: MeshInstance3D
 # Repères de visée, dessinés par-dessus la vue par AimMarks (game/aim_marks.gd)
@@ -81,8 +82,8 @@ var pin_text := ""
 ## et l'écran les aplatissent). Rien n'est dessiné par-dessus et la physique ne change pas (demande du 27 déc.).
 ## (2 janv.) Moins fort et selon la pente du putt : x3 partout donnait des bosses irréelles sur les verts en pente. Une
 ## petite pente (1 %) paraît 2,5 fois plus forte, une grosse (4 %) 1,7 fois ; plus de pente se voit toujours plus.
-static var RELIEF_MAX := 0.030 ## pente ajoutée au plus
-static var RELIEF_SOFT := 0.014 ## pente où l'on en a déjà ajouté les deux tiers
+const RELIEF_MAX := 0.030 ## pente ajoutée au plus
+const RELIEF_SOFT := 0.014 ## pente où l'on en a déjà ajouté les deux tiers
 var relief_k := 0.0
 var _relief_ref := 0.0
 var _relief_key := Vector4.ZERO ## putt pour lequel la force a été calculée
@@ -285,6 +286,48 @@ func _relief_gain(from: Vector2, to: Vector2) -> float:
 	return RELIEF_MAX * (1.0 - exp(-s / RELIEF_SOFT)) / s
 
 
+## Point 3D posé sur le green TEL QU'IL EST DESSINÉ : sur les triangles de la maille, pas sur la courbe exacte.
+## L'écart (quelques mm, triplé par le relief ressenti) se voyait au ras du trou et sous la balle.
+func seen3(x: float, y: float, lift := 0.0) -> Vector3:
+	var wx := x + course.green_origin_x()
+	var wy := y + course.green_origin_y()
+	const S := Terrain.GREEN_STEP
+	var i := floorf(wx / S)
+	var j := floorf(wy / S)
+	var u := wx / S - i
+	var v := wy / S - j
+	var h10 := _vertex_h((i + 1.0) * S, j * S)
+	var h01 := _vertex_h(i * S, (j + 1.0) * S)
+	var h: float
+	if u + v <= 1.0: # les deux triangles d'une case (Terrain._build_job)
+		var h00 := _vertex_h(i * S, j * S)
+		h = h00 + (h10 - h00) * u + (h01 - h00) * v
+	else:
+		var h11 := _vertex_h((i + 1.0) * S, (j + 1.0) * S)
+		h = h11 + (h01 - h11) * (1.0 - u) + (h10 - h11) * (1.0 - v)
+	return Vector3(wx, h + lift, wy)
+
+
+func _vertex_h(wx: float, wy: float) -> float:
+	return vis_height(wx, wy) + _felt(wx - course.green_origin_x(), wy - course.green_origin_y())
+
+
+## Le haut de la coupe suit le gazon dessiné, tout autour : sinon le ciel se voyait par la fente, en croissant
+## blanc au bord du trou (vidéo du 2 janv.).
+func _fit_cup() -> void:
+	var key := [course, ground, green, relief_k, _relief_ref]
+	if key == _cup_key:
+		return
+	_cup_key = key
+	var hx := course.hole_x - course.green_origin_x()
+	var hy := course.hole_y - course.green_origin_y()
+	var rim := PackedFloat32Array()
+	for k in Props.CUP_SIDES:
+		var a := TAU * k / Props.CUP_SIDES
+		rim.append(seen3(hx + cos(a) * PuttSim.HOLE_R, hy + sin(a) * PuttSim.HOLE_R).y - _hole_p.y)
+	(cup3d.material_override as ShaderMaterial).set_shader_parameter("rim", rim)
+
+
 ## Relief ressenti : en vue 3D de putting seulement. La hauteur de référence est à mi-chemin entre la balle et le trou.
 func _update_relief(g: Node, putting: bool, moving: bool) -> void:
 	if not (putting and g.view3d and green.real):
@@ -297,9 +340,9 @@ func _update_relief(g: Node, putting: bool, moving: bool) -> void:
 			relief_k = _relief_gain(Vector2(g.ball_x, g.ball_y), Vector2(green.hole_x, green.hole_y))
 	_terrain_mat.set_shader_parameter("relief_k", relief_k)
 	_terrain_mat.set_shader_parameter("relief_ref", _relief_ref)
-	var up := Vector3(0, _felt(green.hole_x, green.hole_y), 0)
-	_hole_p = p3(course.hole_x, course.hole_y) + up
+	_hole_p = seen3(course.hole_x - course.green_origin_x(), course.hole_y - course.green_origin_y())
 	cup3d.position = _hole_p - Vector3(0, PuttSim.CUP_DEPTH * 0.5, 0)
+	_fit_cup()
 
 
 func vis_height(x: float, y: float) -> float:
@@ -791,11 +834,11 @@ func _process(delta: float) -> void:
 			var px_per_m := get_viewport().get_visible_rect().size.y / maxf(camera.size, 0.01)
 			bs = maxf(1.0, 6.5 / (BALL_R * px_per_m)) # même rapport balle / trou qu'en vrai (0,4)
 		var bz: float = minf(g.ball_z, 0.0)
-		bp = gp3(g.ball_x, g.ball_y, BALL_R * bs + bz)
+		bp = seen3(g.ball_x, g.ball_y, BALL_R * bs + bz)
 		if not g.view3d:
 			bp.y += 0.8 # vue du dessus : jamais cachée par le trou, dessiné plus grand que nature
 		ball_shadow.visible = not holed and bz > -0.001
-		ball_shadow.position = gp3(g.ball_x + 0.008, g.ball_y + 0.006, 0.004)
+		ball_shadow.position = seen3(g.ball_x + 0.008, g.ball_y + 0.006, 0.004)
 		if play.putt != null and (moving or g._drop >= 0.0):
 			# La vraie rotation de la physique : la balle glisse d'abord, puis roule, et tourne sur le bord du trou
 			var ps: PuttSim = play.putt
@@ -816,7 +859,7 @@ func _process(delta: float) -> void:
 		# rebondir et rouler même de loin
 		if g.view3d:
 			# De près, elle a sa vraie taille (le trou et le poteau aussi) ; près du trou, on y revient plus tôt
-			bs = clampf(dist_cam / 16.0, lerpf(1.0, 1.5, smoothstep(6.0, 16.0, dist_cam)), 14.0)
+			bs = clampf(dist_cam / 10.0, 1.0, 14.0) # (vidéo du 2 janv. : au ÷ 16, un chip n'était qu'un point de 9 pixels)
 			var near_hole := 1.0 - smoothstep(1.5, 5.0, play.distance_to_hole())
 			bs = lerpf(bs, 1.0, near_hole * (1.0 - smoothstep(12.0, 25.0, dist_cam)))
 		else:
@@ -849,13 +892,7 @@ func _process(delta: float) -> void:
 	ball.scale = Vector3.ONE * bs
 	ball.position = bp
 	if cup3d.visible and on_green_ball:
-		# La coupe suit la pente du green (sinon un liseré clair apparaît au bord) et reçoit l'ombre de la balle
-		var hx := course.hole_x - course.green_origin_x()
-		var hy := course.hole_y - course.green_origin_y()
-		var ex := gp3(hx + 0.05, hy) - gp3(hx - 0.05, hy)
-		var ey := gp3(hx, hy + 0.05) - gp3(hx, hy - 0.05)
-		var cup_up := ey.cross(ex).normalized()
-		cup3d.basis = Basis(ex.normalized(), cup_up, ex.normalized().cross(cup_up))
+		# La coupe reçoit l'ombre de la balle
 		(cup3d.material_override as ShaderMaterial).set_shader_parameter("ball", cup3d.to_local(bp))
 	ball_shadow.basis = shadow_basis.scaled(Vector3.ONE * shadow_s) if shadow_s > 0.0 else Basis().scaled(Vector3.ONE * minf(bs, 1.5))
 	ball.visible = (not holed or g.view3d) and not g.in_splash()
@@ -918,7 +955,9 @@ func _process(delta: float) -> void:
 	if not g.in_splash(): # le plouf : la caméra reste sur les ronds dans l'eau
 		_update_camera(g, delta * g.shot_speed(), putting)
 		if Landscape.on:
-			_landscape_lens(g, delta)
+			_lens(g, delta, LAND_ZOOM, LAND_BALL)
+		elif GameUI.split_on:
+			_lens(g, delta, SPLIT_ZOOM, SPLIT_BALL)
 	if not _aim_dir_set:
 		_aim_dir = Vector3(cos(g.aim), 0, sin(g.aim))
 		_aim_dir_vel = Vector3.ZERO
@@ -1196,14 +1235,19 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 ## l'élan, on relève aussi le regard pour poser la balle à la même place, au-dessus de la jauge.
 const LAND_ZOOM := 0.68 ## 52 degrés en hauteur deviennent 37
 const LAND_BALL := 0.40 ## place de la balle sous le centre (1 = bas de l'écran)
+## Écran partagé (verticale) : même correction. La zone 3D fait 58 % de la hauteur : 52 degrés en deviennent 36
+## (le golfeur reste grand, et l'image plus large ne fait pas entrer trop d'arbres de plus), et la
+## balle se pose dans le bas de l'image, puisque rien ne la cache plus.
+const SPLIT_ZOOM := 0.66
+const SPLIT_BALL := 0.66
 var _rest_k := 0.0 ## 1 = balle au repos (regard relevé), 0 = caméra de vol, du roulement ou du survol
 
 
-func _landscape_lens(g: Node, delta: float) -> void:
+func _lens(g: Node, delta: float, zoom: float, place: float) -> void:
 	if camera.projection != Camera3D.PROJECTION_PERSPECTIVE:
 		_rest_k = 1.0
 		return
-	var half := tan(deg_to_rad(camera.fov) * 0.5) * LAND_ZOOM
+	var half := tan(deg_to_rad(camera.fov) * 0.5) * zoom
 	camera.fov = rad_to_deg(atan(half)) * 2.0
 	var rest: bool = flyover_t < 0.0 and rig.state == CameraRig.Shot.NONE and not g.is_rolling() and not g.holed and not _cup_cam
 	_rest_k = move_toward(_rest_k, 1.0 if rest else 0.0, delta / 0.6)
@@ -1214,7 +1258,7 @@ func _landscape_lens(g: Node, delta: float) -> void:
 	var fwd := -camera.basis.z
 	var pitch := asin(clampf(-fwd.y, -1.0, 1.0))
 	var e := _rest_k * _rest_k * (3.0 - 2.0 * _rest_k)
-	camera.rotate_object_local(Vector3.RIGHT, (pitch - (dep - atan(LAND_BALL * half))) * e)
+	camera.rotate_object_local(Vector3.RIGHT, (pitch - (dep - atan(place * half))) * e)
 
 
 ## Direction du regard (à plat) : celle de la visée ; à mi-chemin entre la balle et la visée si la caméra a dû se décaler.
@@ -1317,9 +1361,9 @@ func _mate_camera(g: Node) -> void:
 	var hole2 := Vector2(green.hole_x, green.hole_y)
 	var u := (hole2 - from).normalized()
 	var L := hole2.distance_to(from)
-	var c := from - u * (1.5 + L * 0.12)
-	var t := from.lerp(hole2, 0.45)
-	_cam_pos = gp3(c.x, c.y, 0.75 + L * 0.08)
+	var c := from - u * (2.4 + L * 0.2)
+	var t := from.lerp(hole2, 0.35)
+	_cam_pos = gp3(c.x, c.y, 1.0 + L * 0.08)
 	_look = gp3(t.x, t.y)
 	_has_cam = true
 	camera.position = _cam_pos

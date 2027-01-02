@@ -10,6 +10,7 @@ var main: Node
 var out := "/tmp/cap/sens"
 var horizontal := false
 var a_retour := false
+var ecran := "" ## vertical, horizontal, retour, plein (sans le panneau), court (16:9)
 var hole := 1
 var scenes: Array = ALL
 
@@ -19,6 +20,7 @@ func _initialize() -> void:
 	out = a[0]
 	horizontal = a.size() > 1 and a[1] == "horizontal"
 	a_retour = a.size() > 1 and a[1] == "retour"
+	ecran = a[1] if a.size() > 1 else ""
 	hole = int(a[2]) if a.size() > 2 else 1
 	if a.size() > 3:
 		scenes = Array(a[3].split(","))
@@ -66,6 +68,12 @@ func _run() -> void:
 		main.landscape.choose(false)
 		root.size = Vector2i(540, 1170)
 		await _frames(3)
+	elif ecran in ["plein", "court"]: # commandes sur le terrain ; écran 16:9
+		main.ui.split_wanted = ecran != "plein"
+		if ecran == "court":
+			root.size = Vector2i(540, 960)
+		await _frames(2)
+		main.ui.refresh_split()
 	main.ui.coach_enabled = true
 	main.round_course = main.longchamp()
 	main.mode = "parcours"
@@ -127,6 +135,36 @@ func _scene(s: String) -> void:
 		"pause":
 			main.open_menu()
 			await _frames(5)
+		"survol":
+			main.world.flyover_t = 0.0
+			await _frames(5)
+			main.world.flyover_t = 2.0
+			await _frames(2)
+		"choix":
+			main._load_hole(int(main.round_course.first_seed) + hole - 1)
+			main.world.skip_flyover()
+			await _frames(3)
+			var ws: Shot = main._template_shot()
+			main._launch(900_000, ws.down_time_us(), PackedInt32Array(), PackedInt32Array())
+			main._hold = 0.0
+			var p: HolePlay = main.play
+			p.flight.in_water = true
+			p.flight.phase = FlightSim.Phase.DONE
+			p.entry_x = p.x
+			p.entry_y = p.y
+			p._settle(false)
+			main._finish()
+			while not main.ui.relief_panel.visible:
+				await process_frame
+			await _frames(9)
+		"fini":
+			_place(0.5)
+			main.play.holed = true
+			main.ui.set_result("", "", "")
+			main.ui.show_banner("Oiselet", "Trou 2 · 3 coups")
+			main.ui.continue_btn.text = "Trou suivant · 3"
+			main.ui.continue_btn.visible = true
+			await _frames(12)
 		"chargement":
 			main.ui.show_loading("Golf de Longchamp", "", main._hole_facts(5))
 			await _frames(3)

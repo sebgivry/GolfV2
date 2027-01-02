@@ -61,6 +61,7 @@ func _sync() -> void:
 	win.content_scale_size = Vector2i(BASE.y, BASE.x) if land else BASE
 	_ui.close_sheets()
 	if land:
+		_ui.refresh_split() # tout revient sur le terrain avant de changer de place
 		_layout_ui()
 		_layout_menu()
 	else:
@@ -73,6 +74,7 @@ func _sync() -> void:
 		_menu_moves.undo()
 		_hud.queue_free()
 		_hud = null
+		_ui.refresh_split()
 	_margins()
 	_menu.refresh_page()
 	_ui.apply_render_scale()

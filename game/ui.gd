@@ -145,6 +145,20 @@ var _controls_shown := true
 var _controls_tw: Tween
 var _card_was_visible := false
 
+# --- Écran partagé (verticale) : la 3D en haut, les commandes sur un panneau opaque en bas. La 3D n'est vraiment
+# calculée que dans sa moitié : c'est ce qui allège la carte graphique (un panneau posé par-dessus ne changerait rien).
+static var split_on := false ## l'écran est partagé en ce moment (lu par les caméras)
+var split_wanted := true ## réglage « Écran de jeu »
+var panel_bg: Panel
+var deck: MarginContainer ## contenu du bas : commandes, tracé, vol en direct ou résultat
+var shot_panel: ShotPanel
+var after_col: VBoxContainer ## vol en direct, puis la carte de résultat en dessous
+var result_rows := [] ## vol, total, reste : pour shot_panel
+var _tile_h := TILE_H
+const PANEL_SHARE := 0.42 ## part de la hauteur pour le panneau
+const PANEL_MIN := 880.0 ## place qu'il faut aux commandes (écrans courts)
+const PANEL_COL := Color("#17302d")
+
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -174,6 +188,16 @@ func _ready() -> void:
 	shade_bottom = _gradient_strip(false)
 	add_child(shade_bottom)
 
+	panel_bg = Panel.new()
+	panel_bg.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	panel_bg.mouse_filter = Control.MOUSE_FILTER_STOP # un doigt à côté d'un bouton ne tourne pas la visée
+	var pb := StyleBoxFlat.new()
+	pb.bg_color = PANEL_COL
+	pb.border_width_top = 3
+	pb.border_color = Color(1, 1, 1, 0.16)
+	panel_bg.add_theme_stylebox_override("panel", pb)
+	add_child(panel_bg)
+
 	var safe := MarginContainer.new()
 	safe.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	safe.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -194,8 +218,21 @@ func _ready() -> void:
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	col.add_child(stage)
 	_build_stage(stage)
-	_build_bottom(col)
+	deck = MarginContainer.new()
+	deck.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for m in ["left", "right", "top", "bottom"]:
+		deck.add_theme_constant_override("margin_" + m, 0)
+	col.add_child(deck)
+	_build_bottom(deck)
+	shot_panel = ShotPanel.new()
+	after_col = VBoxContainer.new()
+	after_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	after_col.add_theme_constant_override("separation", 18)
+	deck.add_child(after_col)
+	after_col.add_child(shot_panel)
 	_build_sheets()
+	resized.connect(refresh_split)
+	refresh_split()
 
 
 # ---------------------------------------------------------------- en haut
@@ -490,7 +527,7 @@ func hide_putt_card() -> void:
 
 # ---------------------------------------------------------------- en bas : réglage du coup et frappe
 
-func _build_bottom(col: VBoxContainer) -> void:
+func _build_bottom(col: Container) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1333,6 +1370,10 @@ func _process(_delta: float) -> void:
 			_fps_time = 0.0
 			_fps_worst = 0.0
 	_update_coach()
+	if split_on and impact_inset.visible and impact_inset.size.y > 0.0: # l'analyse tient dans la vue 3D
+		var ik := minf(1.0, (stage.size.y - 12.0) / impact_inset.size.y)
+		impact_inset.scale = Vector2.ONE * ik
+		impact_inset.position = Vector2(stage.size.x - impact_inset.size.x * ik, 0.0)
 	# La carte de résultat suit le bouton « Coup suivant » (que le jeu montre et cache)
 	var show_card := continue_btn.visible
 	if show_card != _card_was_visible:
@@ -1349,8 +1390,8 @@ func _process(_delta: float) -> void:
 			msg.visible = true
 			set_result("", "", "")
 	if show_card:
-		result_title.visible = result_title.text != "" and not _result_tiles.visible
-		result_sub.visible = result_sub.text != ""
+		result_title.visible = result_title.text != "" and result_rows.is_empty()
+		result_sub.visible = result_sub.text != "" and not (split_on and not result_rows.is_empty())
 		result_swing.visible = result_swing.text != "" and not _result_chips.visible
 		b_details.visible = impact_inset.has_content
 		_update_details_label()
@@ -1510,6 +1551,7 @@ func set_result(title: String, sub: String, swing: String) -> void:
 	result_title.text = title
 	result_sub.text = sub
 	result_swing.text = swing
+	result_rows = []
 	# Coup normal (« 152 v de vol · 168 v au total ») : en tuiles, comme les jeux de golf récents
 	for ch in _result_tiles.get_children():
 		ch.queue_free()
@@ -1517,17 +1559,19 @@ func set_result(title: String, sub: String, swing: String) -> void:
 		ch.queue_free()
 	var parts := title.split(" · ")
 	var parsed := parts.size() == 2 and parts[0].ends_with(" de vol") and parts[1].ends_with(" au total")
-	_result_tiles.visible = parsed
+	_result_tiles.visible = parsed and not split_on
 	_result_chips.visible = parsed
 	result_title.visible = not parsed
 	result_swing.visible = not parsed
 	if not parsed:
 		return
 	_result_tile("Vol", parts[0].trim_suffix(" de vol"), INK)
+	result_rows = [["Vol", parts[0].trim_suffix(" de vol")], ["Total", parts[1].trim_suffix(" au total")]]
 	_result_tile("Total", parts[1].trim_suffix(" au total"), ACCENT)
 	var sp := sub.split(" · reste ")
 	if sp.size() == 2:
 		_result_tile("Reste", sp[1], INK)
+		result_rows.append(["Reste", sp[1]])
 		result_sub.text = sp[0]
 	for bit in swing.split(" · "):
 		var t := bit.strip_edges()
@@ -1683,9 +1727,69 @@ func apply_render_scale() -> void:
 	view_container.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	view_container.position = Vector2.ZERO
 	view_container.scale = Vector2.ONE / k
-	view_container.size = size * k
+	view_container.size = Vector2(size.x, size.y - panel_height()) * k
 	# Anticrénelage : 4x en Haute seulement (il coûte cher avec les feuillages découpés)
 	viewport.msaa_3d = [Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_DISABLED][render_quality]
+
+
+## Hauteur du panneau du bas (0 : la 3D prend tout l'écran).
+func panel_height() -> float:
+	if not split_on:
+		return 0.0
+	return minf(maxf(roundf(size.y * PANEL_SHARE), PANEL_MIN + safe_insets().y), size.y * 0.55)
+
+
+## Passe de l'écran partagé au plein écran (réglage, ou téléphone à l'horizontale).
+func refresh_split() -> void:
+	split_on = split_wanted and not Landscape.on
+	var ph := panel_height()
+	panel_bg.visible = split_on
+	panel_bg.offset_top = -ph
+	shade_bottom.visible = not split_on
+	deck.custom_minimum_size.y = ph - 36.0 - safe_insets().y if split_on else 0.0
+	# Le tracé et les cartes d'après-coup : dans le panneau, ou par-dessus le terrain
+	for c: Control in [trace_overlay, result_card, relief_panel]:
+		var to: Control = stage if not split_on else (after_col if c == result_card else deck)
+		if c.get_parent() != to:
+			c.get_parent().remove_child(c)
+			to.add_child(c)
+		c.size_flags_vertical = Control.SIZE_FILL
+		if not split_on:
+			c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT if c == trace_overlay else Control.PRESET_BOTTOM_WIDE)
+			if c != trace_overlay:
+				c.offset_bottom = -24
+				c.offset_top = -24
+				c.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	stage.move_child(banner, -1)
+	relief_panel.fill(split_on)
+	trace_overlay.panel = PANEL_COL if split_on else Color(0, 0, 0, 0)
+	result_card.theme_type_variation = "PlainPanel" if split_on else "ResultCard"
+	for b: Button in [b_details, continue_btn]:
+		b.custom_minimum_size.y = 150.0 if split_on else 116.0
+	(continue_btn.get_parent().get_parent() as VBoxContainer).add_theme_constant_override("separation", 14 if split_on else 8)
+	# Plus de place : des commandes plus grandes
+	coach_slot.size_flags_vertical = Control.SIZE_EXPAND_FILL if split_on else Control.SIZE_FILL
+	meter.custom_minimum_size.y = 226.0 if split_on else 172.0
+	var h := 154.0 if split_on else TILE_H
+	for n: Control in setup_bar.find_children("*", "Button", true, false):
+		if n.custom_minimum_size.y == _tile_h:
+			n.custom_minimum_size.y = h
+	_tile_h = h
+	tap_pad.custom_minimum_size = Vector2.ONE * (h * 2.0 + 12.0 if split_on else 276.0)
+	apply_render_scale()
+
+
+## Le panneau du bas quand il n'y a ni commande, ni carte : le vol en direct, le survol (main.gd le remplit).
+func show_shot_panel(on: bool) -> void:
+	on = on and split_on and not relief_panel.visible
+	if on == shot_panel.visible:
+		return
+	shot_panel.visible = on
+	if not on:
+		b_view.visible = not minimap.visible
+	if on:
+		shot_panel.modulate.a = 0.0
+		create_tween().tween_property(shot_panel, "modulate:a", 1.0, 0.25)
 
 
 func show_banner(title: String, sub: String) -> void:
@@ -1846,6 +1950,7 @@ func _make_theme() -> Theme:
 	coach_box.content_margin_right = 28
 	_panel(t, "Coach", coach_box)
 	_panel(t, "ResultCard", MenuStyle.panel_box(26, 0.98))
+	_panel(t, "PlainPanel", StyleBoxEmpty.new())
 	var bn := MenuStyle.panel_box(22)
 	bn.content_margin_left = 64
 	bn.content_margin_right = 64

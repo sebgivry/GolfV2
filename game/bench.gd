@@ -18,6 +18,7 @@ const CONFIGS := [
 	["sans troncs ni cœurs", 2, "arbres", 0, 0.8],
 	["sans herbe ni fleurs", 2, "flore", 0, 0.8],
 	["sans sol", 2, "sol", 0, 0.8],
+	["en plein écran", 2, "", 0, 0.8], # comme « tout », sans l'écran partagé (banc 9, 2 janv.)
 ]
 const PASSES := [["trou 1", 0], ["trou 3", 2]]
 
@@ -124,7 +125,7 @@ func _apply() -> void:
 	var k: float = main.ui.native_scale() * cfg[4]
 	(main.world._terrain_mat as ShaderMaterial).set_shader_parameter("banc", cfg[3])
 	main.ui.view_container.scale = Vector2.ONE / k
-	main.ui.view_container.size = main.ui.size * k
+	main.ui.view_container.size = Vector2(main.ui.size.x, main.ui.size.y - (0.0 if _plein(cfg) else main.ui.panel_height())) * k # la même zone que le jeu
 	_show(w._hole, cfg)
 	match _vi:
 		0:
@@ -161,8 +162,16 @@ func _apply() -> void:
 			var d := Vector3(h.x - t.x, 0.0, h.z - t.z).normalized()
 			w.camera.position = h - d * 10.0 + Vector3(0, 1.4, 0)
 			w.camera.look_at(h)
+	if GameUI.split_on and not _plein(CONFIGS[_ci]):
+		w.camera.fov = rad_to_deg(atan(tan(deg_to_rad(26.0)) * GolfWorld.SPLIT_ZOOM)) * 2.0
+	else:
+		w.camera.fov = 52.0
 	if Landscape.on: # le même angle de vue qu'en jeu à l'horizontale
 		w.camera.fov = rad_to_deg(atan(tan(deg_to_rad(26.0)) * GolfWorld.LAND_ZOOM)) * 2.0
+
+
+func _plein(cfg: Array) -> bool:
+	return cfg[0] == "en plein écran"
 
 
 func _show(n: Node, cfg: Array) -> void:
@@ -211,7 +220,7 @@ func _finish() -> void:
 	main._pace_calm = 0.0
 	main.ui.apply_render_scale()
 	main.world.set_process(true)
-	var txt := "BANC D'ESSAI 8 · %s · Équilibrée, sans limite (max 120)%s\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % [OS.get_model_name(), " · à l'horizontale" if Landscape.on else ""]
+	var txt := "BANC D'ESSAI 9 · %s · Équilibrée, sans limite (max 120)%s\nGPU = carte graphique (ms par image) ; ce qu'une ligne gagne\nsur « tout » est le coût de la partie retirée\n\n" % [OS.get_model_name(), " · à l'horizontale" if Landscape.on else (" · écran partagé" if GameUI.split_on else "")]
 	var last := ""
 	for r: Array in _rows:
 		if r[0] != last:

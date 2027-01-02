@@ -34,6 +34,7 @@ var grass_3d := true ## herbe 3D dans le rough (réglage, purement visuel)
 var show_fps := false ## compteur FPS (réglage)
 var _coach := true ## aide pas à pas (réglage lu avant que l'interface existe)
 var landscape: Landscape ## jeu à l'horizontale (game/landscape.gd)
+var _split := true ## réglage « Écran de jeu » : partagé ou plein écran
 var _horizontal := false ## réglage « Sens du téléphone »
 var view3d := true
 var sound: Sound
@@ -86,6 +87,7 @@ func _ready() -> void:
 	ui = GameUI.new()
 	ui.render_quality = _quality
 	ui.coach_enabled = _coach
+	ui.split_wanted = _split
 	add_child(ui)
 	world = GolfWorld.new()
 	world.game = self
@@ -111,6 +113,12 @@ func _ready() -> void:
 	ui.b_right.pressed.connect(func(): _nudge(1.0))
 	ui.b_style.pressed.connect(_watch_partner)
 	ui.b_fast.pressed.connect(_toggle_speed)
+	ui.shot_panel.speed_pressed.connect(_toggle_speed)
+	ui.shot_panel.skip_pressed.connect(func():
+		if mate != null:
+			_end_partner()
+		else:
+			world.skip_flyover())
 	ui.b_view.pressed.connect(func(): _set_view(not view3d))
 	ui.b_high.pressed.connect(func():
 		world.putt_high = not world.putt_high
@@ -334,6 +342,7 @@ func _load_hole(s: int) -> void:
 	if mode == "parcours":
 		course_view.set_course(play.course)
 		ui.minimap.set_course(play.course)
+		ui.shot_panel.map.share(ui.minimap)
 		# Le sol du trou suivant se calcule en arrière-plan pendant qu'on joue celui-ci
 		if hole_no < rstats.last_hole():
 			var nxt := CourseCatalog.make_hole(round_course, hole_no + 1, pin_seed)
@@ -743,7 +752,9 @@ func _process(delta: float) -> void:
 		and ((is_rolling() and _hold <= 0.0) or _awaiting or _drop >= 0.0)
 	# Pendant le survol du trou aussi : un toucher sur FRAPPER y lançait l'élan sans qu'on voie la balle (vidéo du 26 déc.)
 	var choosing := play != null and play.relief_pending
-	ui.show_controls(not full_in_play and not choosing and world.flyover_t < 0.0 and mate == null)
+	ui.show_controls(not full_in_play and not choosing and world.flyover_t < 0.0 and mate == null \
+		and not (GameUI.split_on and ui.continue_btn.visible))
+	_refresh_shot_panel(delta)
 	if in_splash():
 		_splash_t -= delta
 		if _splash_t < 0.0:
@@ -1504,13 +1515,39 @@ func _preview_carry(c := -1) -> float:
 ## Pastille du lie (game/ui.gd) : sol, pénalité moyenne avec le bâton choisi, pente et dénivelé.
 ## Mini-carte : en parcours, en vue 3D, hors du green ; la balle, la visée et la portée du bâton.
 func _refresh_minimap() -> void:
-	var show := mode == "parcours" and view3d and not putting_view() and not play.holed
+	var show := mode == "parcours" and view3d and not putting_view() and not play.holed and not ui.shot_panel.visible
 	ui.minimap.visible = show
 	if show:
 		# Pendant le vol, seule la balle bouge : la visée s'efface
 		ui.minimap.set_state(Vector2(play.x, play.y), aim, 0.0 if play.is_moving() else aim_carry(),
 			Vector2(play.course.hole_x, play.course.hole_y),
 			landing_water != LandingPreview.Water.NONE)
+
+
+## Écran partagé : le panneau du bas pendant le vol, le survol et le putt du partenaire.
+func _refresh_shot_panel(delta: float) -> void:
+	var p := ui.shot_panel
+	ui.show_shot_panel(play != null and not ui.controls_shown() and not play.relief_pending)
+	if not p.visible:
+		return
+	ui.b_fast.visible = false # le même bouton, en plus grand, est dans le panneau
+	ui.minimap.visible = false
+	ui.b_view.visible = false
+	p.map.set_state(Vector2(play.x, play.y), aim, 0.0, Vector2(play.course.hole_x, play.course.hole_y))
+	if mate != null:
+		p.show_partner(ui.b_fast.text)
+	elif world.flyover_t >= 0.0:
+		p.show_hole(ui.hole_title.text if mode != "parcours" else "Trou %s" % ui.hole_badge.text, str(play.course.par), play.distance_to_hole())
+	elif not ui.result_rows.is_empty():
+		p.show_result(ui.result_sub.text, ui.result_rows)
+	elif play.holed:
+		p.show_result("", [["Coups", str(play.strokes)], ["Normale", str(play.course.par)]])
+	elif play.flight != null:
+		var f := play.flight
+		var air := f.phase == FlightSim.Phase.AIR and is_rolling()
+		p.show_flight(delta, "En vol" if air else ("Elle roule" if is_rolling() else "Arrêtée"),
+			Course.dist(play.last_x, play.last_y, play.x, play.y), f.z - play.course.height(play.x, play.y) if air else 0.0,
+			Vector3(f.vx, f.vy, f.vz).length() if is_rolling() else 0.0, ui.b_fast.text)
 
 
 ## Eau à l'arrivée du coup préparé (core/landing_preview.gd), sur un autre cœur : un calcul à
@@ -1637,6 +1674,8 @@ func _start_trace() -> void:
 	_line = line
 	ui.impact_inset.clear()
 	ui.trace_overlay.tol_scale = SwingTrace.level_tolerance(_template_shot())
+	ui.trace_overlay.note = ui.meter._verdict
+	ui.trace_overlay.note_col = ui.meter._verdict_col
 	ui.trace_overlay.start(line, SwingTrace.time_limit_ms(_template_shot()))
 	say("")
 
@@ -1810,6 +1849,14 @@ func _make_menu() -> void:
 		menu.set_sens_label(horizontal)
 		_save_settings()
 		landscape.choose(horizontal))
+	menu.set_split_label(ui.split_wanted)
+	menu.split_chosen.connect(func(on: bool):
+		sound.play("click")
+		ui.split_wanted = on
+		menu.set_split_label(on)
+		_save_settings()
+		ui.refresh_split()
+		_force_render = 6)
 	menu.set_quality_label(ui.render_quality)
 	menu.quality_chosen.connect(func(q: int):
 		sound.play("click")
@@ -1972,6 +2019,7 @@ func _load_settings() -> void:
 		TreeModels.set_legers(cfg.get_value("affichage", "arbres_legers", false))
 		show_fps = cfg.get_value("affichage", "fps", false)
 		_horizontal = cfg.get_value("affichage", "horizontal", false)
+		_split = cfg.get_value("affichage", "partage", true)
 		_coach = cfg.get_value("jeu", "aide_pas_a_pas", true)
 		vibrate_on = cfg.get_value("jeu", "vibrations", true)
 		_quality = clampi(cfg.get_value("affichage", "nettete", 0), 0, GameUI.QUALITY_NAMES.size() - 1)
@@ -1987,6 +2035,7 @@ func _save_settings() -> void:
 	cfg.set_value("affichage", "arbres_legers", TreeModels.legers)
 	cfg.set_value("affichage", "fps", show_fps)
 	cfg.set_value("affichage", "horizontal", _horizontal)
+	cfg.set_value("affichage", "partage", ui.split_wanted)
 	cfg.set_value("jeu", "aide_pas_a_pas", ui.coach_enabled)
 	cfg.set_value("jeu", "vibrations", vibrate_on)
 	cfg.set_value("affichage", "nettete", ui.render_quality)

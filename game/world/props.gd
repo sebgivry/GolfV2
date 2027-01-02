@@ -80,25 +80,43 @@ static func make_cup() -> MeshInstance3D:
 		[0.89, Color("#cfd0c4")], [0.93, Color("#b9bbae")], [0.95, Color("#2b3a24")], [1.0, Color(0.23, 0.35, 0.2, 0.0)]]))
 
 
+const CUP_SIDES := 48
 const CUP_LIP := 0.0025 ## brins de gazon qui dépassent au bord du trou (m)
 
 
 ## Le trou en 3D (le gazon est découpé au-dessus par le shader) : paroi et fond, pour voir la balle tomber.
 static func make_cup_3d() -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	# À peine plus étroit que la découpe du gazon : les brins qui dépassent (CUP_LIP) cachent le joint
-	cm.top_radius = PuttSim.HOLE_R - 0.0003
-	cm.bottom_radius = PuttSim.HOLE_R - 0.0003
-	cm.height = PuttSim.CUP_DEPTH + CUP_LIP
-	cm.cap_top = false
-	cm.radial_segments = 48
-	mi.mesh = cm
+	# Anneaux de haut en bas : pointe des brins, ras du gazon, bas de la paroi, centre du fond ; et une collerette
+	# cachée sous le gazon, qui bouche le joint de 0,3 mm (sinon le ciel s'y voyait). UV : profondeur, et 1 si
+	# le sommet suit la hauteur du gazon (cup.gdshader).
+	var r := PuttSim.HOLE_R - 0.0003
+	var d := PuttSim.CUP_DEPTH
+	var rings := [[r + 0.006, 0.002, 1.0], [r, 0.0, 1.0], [r, -CUP_LIP, 1.0], [r, 0.0, 1.0], [r, d, 0.0], [0.0, d, 0.0]]
+	var verts := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var idx := PackedInt32Array()
+	for ring: Array in rings:
+		for k in CUP_SIDES + 1:
+			var a := TAU * k / CUP_SIDES
+			verts.append(Vector3(cos(a) * ring[0], d * 0.5 - ring[1], sin(a) * ring[0]))
+			uvs.append(Vector2(ring[1], ring[2]))
+	for band in [0, 2, 3, 4]:
+		for k in CUP_SIDES:
+			var v: int = band * (CUP_SIDES + 1) + k
+			idx.append_array([v, v + 1, v + CUP_SIDES + 1, v + 1, v + CUP_SIDES + 2, v + CUP_SIDES + 1])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = idx
+	var am := ArrayMesh.new()
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mi.mesh = am
 	var m := ShaderMaterial.new()
 	m.shader = preload("res://game/world/cup.gdshader")
 	m.set_shader_parameter("depth", PuttSim.CUP_DEPTH)
 	m.set_shader_parameter("radius", PuttSim.HOLE_R)
-	m.set_shader_parameter("lip", CUP_LIP)
 	mi.material_override = m
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return mi
