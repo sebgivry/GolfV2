@@ -22,6 +22,9 @@ signal resume
 signal restart
 signal scorecard
 signal bench
+signal diag_sol_chosen(mode: int)
+
+var _diag_buttons: Array[Button] = []
 
 const TABS := [["accueil", "Jouer", "drapeau"], ["carriere", "Stats", "carriere"], ["aide", "Aide", "aide"],
 	["reglages", "Réglages", "reglages"]]
@@ -664,6 +667,18 @@ func _build_options(holder: Control) -> void:
 	_row_line(gfx)
 	var bb := MenuStyle.big_button(gfx, "Banc d'essai FPS", "Environ 1 minute 45, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)
 	bb.pressed.connect(func(): bench.emit())
+	# (2 janv.) Diagnostic du sol : une couche à la fois, pour voir laquelle fait les traits de l'allée
+	_row_line(gfx)
+	var dq := VBoxContainer.new()
+	dq.add_theme_constant_override("separation", 12)
+	gfx.add_child(dq)
+	MenuStyle.label(dq, "Diagnostic du sol (essai)", 32, MenuStyle.INK, "demi")
+	_diag_buttons = segmented(dq, ["0", "1", "2", "3", "4"], func(i: int):
+		set_segment(_diag_buttons, i)
+		diag_sol_chosen.emit(i))
+	set_segment(_diag_buttons, 0)
+	var dd := MenuStyle.label(dq, "0 normal · 1 sans l'image du sol lointain · 2 l'image lointaine partout · 3 sans les tuiles allégées · 4 tuiles allégées en rouge, fines en bleu. Dis-moi avec lequel les traits de l'allée disparaissent.", 24, MenuStyle.DIM)
+	dd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var version := str(ProjectSettings.get_setting("application/config/version", ""))
 	var ver := MenuStyle.label(list, "GolfPro" + (" · version " + version if version != "" else ""), 24, MenuStyle.FAINT)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

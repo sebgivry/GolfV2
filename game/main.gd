@@ -1836,6 +1836,9 @@ func _make_menu() -> void:
 		ui.fps_label.visible = show_fps
 		menu.set_fps_label(show_fps)
 		_save_settings())
+	menu.diag_sol_chosen.connect(func(m: int):
+		sound.play("click")
+		world.set_diag_sol(m))
 	menu.bench.connect(func():
 		sound.play("click")
 		_close_menu()

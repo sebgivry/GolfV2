@@ -62,6 +62,10 @@ uniform int banc = 0;
 // image remplace tout le calcul. Le green et ses abords gardent le calcul complet (contour net, couleurs de lecture).
 uniform bool cuisson = false;
 uniform bool use_loin = false;
+// (2 janv.) Diagnostic du sol, choisi au menu (les traits de l'allée, visibles seulement sur le téléphone) :
+// 2 = image du sol lointain partout, même de près ; 4 = tuiles allégées teintées en rouge, tuiles fines en bleu
+uniform int diag = 0;
+instance uniform float tuile_allegee = 0.0;
 uniform sampler2D sol_loin : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D baked_tint : filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D baked_light : filter_linear_mipmap, repeat_disable;
@@ -161,6 +165,9 @@ void fragment() {
 	if (use_loin && !cuisson && banc != 4 && luv.x > 0.0 && luv.y > 0.0 && luv.x < 1.0 && luv.y < 1.0
 			&& (lg.x < -0.05 || lg.y < -0.05 || lg.x > 1.05 || lg.y > 1.05)) {
 		wl = smoothstep(50.0, 62.0, dist);
+		if (diag == 2) {
+			wl = 1.0;
+		}
 	}
 	// Fond d'étang : sous l'eau profonde (plus de 2,5 m du bord), l'eau est opaque (water.gdshader) ; le calcul
 	// complet du sol y est sauté. Vidéo du 25 déc. : l'étang du trou 2 en plein écran coûtait 31 ms par image
@@ -519,6 +526,11 @@ void fragment() {
 	sun_part = wk >= 1.0 ? vec3(0.0) : sun_part * vk;
 	EMISSION = wk >= 1.0 ? loin : EMISSION * vk + loin * wk;
 	ombre_w = 1.0 - smoothstep(14.0, 18.0, dist);
+	if (diag == 4 && !cuisson) {
+		vec3 t = tuile_allegee > 0.5 ? vec3(1.0, 0.15, 0.1) : vec3(0.1, 0.3, 1.0);
+		EMISSION = mix(EMISSION, t * 0.6, 0.45);
+		ALBEDO *= 0.55;
+	}
 	ROUGHNESS = 1.0;
 }
 

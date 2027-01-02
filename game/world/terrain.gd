@@ -126,6 +126,7 @@ static func attach(t: Terrain, c: Course, parent: Node3D, mat: Material) -> Terr
 		if job[9] == 2:
 			mi.visibility_range_begin = job[10]
 			mi.visibility_range_begin_margin = 0.0
+			mi.set_instance_shader_parameter("tuile_allegee", 1.0)
 		elif job[9] == 1:
 			mi.visibility_range_end = job[10]
 			mi.visibility_range_end_margin = 0.0

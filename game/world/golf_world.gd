@@ -355,6 +355,43 @@ func set_green(g: Green, st: String) -> void:
 	set_style(st)
 
 
+## (2 janv.) Diagnostic du sol, pour trouver sur le téléphone d'où viennent les traits de l'allée :
+## 0 normal ; 1 sans l'image du sol lointain (calcul complet partout) ; 2 image du sol lointain partout ;
+## 3 sans les tuiles allégées (tuiles fines partout) ; 4 tuiles allégées en rouge, fines en bleu.
+var diag_sol := 0
+const DIAG_SOL := ["Normal", "Sans image lointaine", "Image lointaine partout", "Sans tuiles allégées", "Couleurs des tuiles"]
+
+
+func set_diag_sol(m: int) -> void:
+	diag_sol = m
+	_appliquer_diag_sol()
+
+
+func _appliquer_diag_sol() -> void:
+	if _terrain_mat == null:
+		return
+	_terrain_mat.set_shader_parameter("diag", diag_sol)
+	if _cuisson_faite:
+		_terrain_mat.set_shader_parameter("use_loin", diag_sol != 1)
+	if _hole == null:
+		return
+	for ch in _hole.get_children():
+		var mi := ch as MeshInstance3D
+		if mi == null or mi.material_override != _terrain_mat:
+			continue
+		if not mi.has_meta("vr"):
+			mi.set_meta("vr", Vector2(mi.visibility_range_begin, mi.visibility_range_end))
+		var vr: Vector2 = mi.get_meta("vr")
+		if diag_sol == 3:
+			# Tuile allégée cachée, tuile fine à toutes les distances
+			mi.visible = vr.x <= 0.0
+			mi.visibility_range_end = 0.0
+		else:
+			mi.visible = true
+			mi.visibility_range_begin = vr.x
+			mi.visibility_range_end = vr.y
+
+
 func set_style(st: String) -> void:
 	style = st
 
@@ -430,12 +467,14 @@ const SOL_LAYER := 1 << 19
 const LOIN_RES := 0.25
 const LOIN_MAX := 2048
 var _cuisson_n := 0
+var _cuisson_faite := false
 
 
 ## Sol précalculé (24 déc., banc d'essai 5 : le sol coûtait 8 à 11 ms par image au téléphone) : le sol peint est
 ## rendu une fois vu de dessus dans une image ; au loin, le shader n'en fait qu'une lecture (terrain.gdshader).
 func _cuire_sol(c: Course) -> void:
 	_terrain_mat.set_shader_parameter("use_loin", false)
+	_cuisson_faite = false
 	if c.map == null:
 		return
 	_cuisson_n += 1
@@ -487,7 +526,9 @@ func _cuire_sol(c: Course) -> void:
 	img.fix_alpha_edges()
 	img.generate_mipmaps()
 	_terrain_mat.set_shader_parameter("sol_loin", ImageTexture.create_from_image(img))
-	_terrain_mat.set_shader_parameter("use_loin", true)
+	_cuisson_faite = true
+	_terrain_mat.set_shader_parameter("use_loin", diag_sol != 1)
+	_appliquer_diag_sol()
 
 
 ## Le sol du trou suivant, calculé en arrière-plan pendant qu'on joue (le chargement d'un trou à
