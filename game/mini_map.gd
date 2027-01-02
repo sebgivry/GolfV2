@@ -19,8 +19,10 @@ const COLS := {
 }
 const PX := 2.0 ## mètres par pixel de l'image (2 m : quelques centièmes de seconde au chargement du trou)
 const RADIUS := 30.0
+const RATIO := 190.0 / 330.0 ## largeur / hauteur, la même pour la petite et la grande carte
 const PAD := 0.0 ## bord intérieur (px)
 
+var big := false ## grande carte du panneau (game/shot_panel.gd) : pas de bouton « agrandir », repères plus gros
 var _tex: ImageTexture
 var _origin := Vector2.ZERO ## coin de l'image, en mètres (repère tourné)
 var _ax := Vector2.UP ## axe départ -> green (repère du trou)
@@ -83,6 +85,17 @@ func set_course(c: Course) -> void:
 	queue_redraw()
 
 
+## Grande carte : le même plan que la petite, sans le recalculer.
+func share(m: MiniMap) -> void:
+	_tex = m._tex
+	_origin = m._origin
+	_ax = m._ax
+	_side = m._side
+	_span = m._span
+	_hole = m._hole
+	queue_redraw()
+
+
 ## Balle, visée (rad, repère du trou) et distance visée (m) ; wet : de l'eau à l'arrivée (LandingPreview).
 func set_state(ball: Vector2, aim: float, reach: float, hole: Vector2, wet := false) -> void:
 	if ball == _ball and aim == _aim and reach == _reach and hole == _hole and wet == _wet:
@@ -123,6 +136,7 @@ func _draw() -> void:
 			pts.append(p)
 			uvs.append(p / size)
 	draw_colored_polygon(pts, Color.WHITE, uvs, _tex)
+	var k := 1.8 if big else 1.0
 	var b := _to_px(_ball)
 	var h := _to_px(_hole)
 	# Visée : trait jaune jusqu'à la portée du bâton, rond d'arrivée
@@ -132,12 +146,14 @@ func _draw() -> void:
 		draw_line(b, e, Color("#ffd23a"), 3.5, true)
 		draw_arc(e, 7.0, 0.0, TAU, 20, AimMarks.WATER if _wet else Color("#ffd23a"), 3.0, true)
 	# Drapeau
-	draw_line(h, h + Vector2(0, -26), Color.WHITE, 3.0, true)
-	draw_colored_polygon(PackedVector2Array([h + Vector2(1, -26), h + Vector2(17, -21), h + Vector2(1, -16)]), Color("#e8382f"))
+	draw_line(h, h + Vector2(0, -26) * k, Color.WHITE, 3.0 * k, true)
+	draw_colored_polygon(PackedVector2Array([h + Vector2(1, -26) * k, h + Vector2(17, -21) * k, h + Vector2(1, -16) * k]), Color("#e8382f"))
 	draw_circle(h, 3.5, Color(0.05, 0.05, 0.05))
 	# Balle
-	draw_circle(b, 8.0, Color(0, 0, 0, 0.4))
-	draw_circle(b, 6.5, Color.WHITE)
+	draw_circle(b, 8.0 * k, Color(0, 0, 0, 0.4))
+	draw_circle(b, 6.5 * k, Color.WHITE)
+	if big:
+		return
 	# Coin : « agrandir »
 	var c := Vector2(size.x - 28.0, size.y - 28.0)
 	draw_circle(c, 20.0, Color(MenuStyle.NIGHT, 0.62), true, -1.0, true)

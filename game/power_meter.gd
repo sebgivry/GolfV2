@@ -178,8 +178,9 @@ func _draw() -> void:
 	var pad := 28.0
 	var zero := pad + 58.0
 	var span := w - pad - zero - 6.0
-	var y0 := 74.0
-	var bh := 42.0
+	var extra := maxf(h - 172.0, 0.0) if slim else 0.0 # écran partagé : la barre prend la place gagnée
+	var y0 := 74.0 + extra * 0.2
+	var bh := 42.0 + extra * 0.55
 	var y1 := y0 + bh
 	var tube := Rect2(pad, y0, w - 2.0 * pad, bh)
 	_round_rect(tube, Color(0, 0, 0, 0.42), Color(0, 0, 0, 0.42))

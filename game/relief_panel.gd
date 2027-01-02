@@ -52,6 +52,13 @@ func _ready() -> void:
 	v.add_child(_go)
 
 
+## Écran partagé : les cartes remplissent le panneau du bas, sans cadre autour.
+func fill(on: bool) -> void:
+	theme_type_variation = "PlainPanel" if on else "ResultCard"
+	(_go.get_parent().get_child(1) as Control).size_flags_vertical = Control.SIZE_EXPAND_FILL if on else Control.SIZE_FILL
+	_go.custom_minimum_size.y = 150.0 if on else 116.0
+
+
 func _make_card(row: Control, kind: int) -> void:
 	var b := Button.new()
 	b.focus_mode = Control.FOCUS_NONE

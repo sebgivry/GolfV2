@@ -933,7 +933,9 @@ func _process(delta: float) -> void:
 	if not g.in_splash(): # le plouf : la caméra reste sur les ronds dans l'eau
 		_update_camera(g, delta * g.shot_speed(), putting)
 		if Landscape.on:
-			_landscape_lens(g, delta)
+			_lens(g, delta, LAND_ZOOM, LAND_BALL)
+		elif GameUI.split_on:
+			_lens(g, delta, SPLIT_ZOOM, SPLIT_BALL)
 	if not _aim_dir_set:
 		_aim_dir = Vector3(cos(g.aim), 0, sin(g.aim))
 		_aim_dir_vel = Vector3.ZERO
@@ -1211,14 +1213,19 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 ## l'élan, on relève aussi le regard pour poser la balle à la même place, au-dessus de la jauge.
 const LAND_ZOOM := 0.68 ## 52 degrés en hauteur deviennent 37
 const LAND_BALL := 0.40 ## place de la balle sous le centre (1 = bas de l'écran)
+## Écran partagé (verticale) : même correction. La zone 3D fait 58 % de la hauteur : 52 degrés en deviennent 36
+## (le golfeur reste grand, et l'image plus large ne fait pas entrer trop d'arbres de plus), et la
+## balle se pose dans le bas de l'image, puisque rien ne la cache plus.
+const SPLIT_ZOOM := 0.66
+const SPLIT_BALL := 0.66
 var _rest_k := 0.0 ## 1 = balle au repos (regard relevé), 0 = caméra de vol, du roulement ou du survol
 
 
-func _landscape_lens(g: Node, delta: float) -> void:
+func _lens(g: Node, delta: float, zoom: float, place: float) -> void:
 	if camera.projection != Camera3D.PROJECTION_PERSPECTIVE:
 		_rest_k = 1.0
 		return
-	var half := tan(deg_to_rad(camera.fov) * 0.5) * LAND_ZOOM
+	var half := tan(deg_to_rad(camera.fov) * 0.5) * zoom
 	camera.fov = rad_to_deg(atan(half)) * 2.0
 	var rest: bool = flyover_t < 0.0 and rig.state == CameraRig.Shot.NONE and not g.is_rolling() and not g.holed and not _cup_cam
 	_rest_k = move_toward(_rest_k, 1.0 if rest else 0.0, delta / 0.6)
@@ -1229,7 +1236,7 @@ func _landscape_lens(g: Node, delta: float) -> void:
 	var fwd := -camera.basis.z
 	var pitch := asin(clampf(-fwd.y, -1.0, 1.0))
 	var e := _rest_k * _rest_k * (3.0 - 2.0 * _rest_k)
-	camera.rotate_object_local(Vector3.RIGHT, (pitch - (dep - atan(LAND_BALL * half))) * e)
+	camera.rotate_object_local(Vector3.RIGHT, (pitch - (dep - atan(place * half))) * e)
 
 
 ## Direction du regard (à plat) : celle de la visée ; à mi-chemin entre la balle et la visée si la caméra a dû se décaler.

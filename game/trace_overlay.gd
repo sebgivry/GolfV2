@@ -11,6 +11,11 @@ const RED := Color("#e4483b")
 
 var line := PackedInt32Array()
 var limit_ms := 1400
+var panel := Color(0, 0, 0, 0) ## écran partagé : le tracé a son propre fond, sous la vue 3D (transparent = voile sur le terrain)
+var note := "" ## jugement de la 3e touche, montré ici quand le tracé cache la jauge
+var note_col := INK
+## Le doigt vient de quitter FRAPPER, au même endroit que le tracé : un double toucher ne compte pas comme un début de ligne
+const REST_MS := 120
 var _t0 := 0
 var _trace := PackedInt32Array()
 var _drawing := false
@@ -39,6 +44,11 @@ func start(p_line: PackedInt32Array, p_limit_ms: int) -> void:
 	_t0 = Time.get_ticks_usec() # le temps compte dès que la ligne apparaît
 	visible = true
 	queue_redraw()
+
+
+func cancel() -> void:
+	_active = false
+	visible = false
 
 
 func is_active() -> bool:
@@ -77,6 +87,8 @@ func _gui_input(event: InputEvent) -> void:
 	if mb != null and mb.button_index == MOUSE_BUTTON_LEFT:
 		accept_event()
 		if mb.pressed:
+			if panel.a > 0.0 and _elapsed_ms() < REST_MS:
+				return
 			_drawing = true
 			_add(mb.position)
 		else:
@@ -129,7 +141,9 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if line.size() != 4:
 		return
-	if _active: # le voile s'enlève dès que le coup part : il cachait l'élan et le départ de la balle
+	if panel.a > 0.0:
+		draw_rect(Rect2(Vector2.ZERO, size).grow(20.0), panel)
+	elif _active: # le voile s'enlève dès que le coup part : il cachait l'élan et le départ de la balle
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.07, 0.04, 0.55))
 	var a := _to_screen(line[0], line[1])
 	var b := _to_screen(line[2], line[3])
@@ -175,3 +189,5 @@ func _draw() -> void:
 	var left := clampf(1.0 - float(_elapsed_ms()) / limit_ms, 0.0, 1.0)
 	draw_rect(Rect2(24, 20, (size.x - 48) * left, 14), GOOD.lerp(RED, 1.0 - left))
 	draw_string(font, Vector2(0, 80), "Trace la ligne jusqu'au cercle et restes-y", HORIZONTAL_ALIGNMENT_CENTER, size.x, 32, INK)
+	if note != "" and panel.a > 0.0:
+		draw_string(MenuStyle.font("titre"), Vector2(0, 128), note, HORIZONTAL_ALIGNMENT_CENTER, size.x, 42, note_col)
