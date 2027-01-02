@@ -325,6 +325,7 @@ func new_hole(s: int) -> void:
 
 func _load_hole(s: int) -> void:
 	seed_value = s
+	_adapter_entre_trous()
 	_pace_grace = PACE_GRACE_S
 	_drop = -1.0
 	_awaiting = false
@@ -911,6 +912,39 @@ const PACE_RETRY_S := 4.5
 const PACE_RETRY_MAX := 24.0
 var _pace_retry := PACE_RETRY_S
 var _pace_since60 := 99.0 ## temps passé à 60 depuis le dernier retour (s)
+## (2 janv.) Téléphone qui chauffe (vidéo du 2 janv., trou 7 après 13 min : 40 images/s, carte graphique à
+## 18-22 ms pour des vues qui en prenaient 12-14 au début). Changer la résolution en plein jeu coûte un à-coup
+## (24 déc.) ; entre deux trous, pendant le chargement, il ne se voit pas. Donc : si le trou qui finit a passé
+## plus d'un quart de son temps à 40 images/s, le suivant se charge avec la 3D un cran plus légère (-10 %,
+## jusqu'à 80 %) ; s'il n'y est presque jamais passé, on remonte d'un cran.
+const TROU_PART40_BAISSE := 0.25
+const TROU_PART40_HAUSSE := 0.03
+const TROU_DYN_MIN := 0.8
+const TROU_DYN_PAS := 0.1
+var _trou_t := 0.0 ## temps de jeu mesuré sur le trou (s)
+var _trou_t40 := 0.0 ## dont à 40 images/s (s)
+
+
+func _adapter_entre_trous() -> void:
+	var t := _trou_t
+	var part := _trou_t40 / t if t > 0.0 else 0.0
+	_trou_t = 0.0
+	_trou_t40 = 0.0
+	if bench_on or t < 20.0: # premier trou, ou trou trop court pour juger
+		return
+	var avant := ui.dyn_scale
+	if part > TROU_PART40_BAISSE:
+		ui.dyn_scale = maxf(snappedf(ui.dyn_scale - TROU_DYN_PAS, 0.05), TROU_DYN_MIN)
+	elif part < TROU_PART40_HAUSSE:
+		ui.dyn_scale = minf(snappedf(ui.dyn_scale + TROU_DYN_PAS, 0.05), 1.0)
+	if not is_equal_approx(avant, ui.dyn_scale):
+		ui.apply_render_scale()
+		# On repart à 60 sur le nouveau trou
+		_pace = 60
+		_pace_calm = 0.0
+		_pace_retry = PACE_RETRY_S
+
+
 var bench_on := false ## banc d'essai : sans limite de cadence (jusqu'à 120 sur ton écran), pas d'adaptation
 
 
@@ -929,6 +963,9 @@ func _pace_cap() -> int:
 		return _pace
 	_pace_t += dt
 	_pace_n += 1
+	_trou_t += dt
+	if _pace == 40:
+		_trou_t40 += dt
 	_pace_work += RenderingServer.viewport_get_measured_render_time_gpu(ui.viewport.get_viewport_rid())
 	if dt > (1.0 / 30.0 if _pace == 40 else PACE_LATE_S):
 		_pace_late += 1
