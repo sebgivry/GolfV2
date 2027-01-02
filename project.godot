@@ -30,3 +30,10 @@ buffering/agile_event_flushing=true
 renderer/rendering_method="mobile"
 textures/default_filters/anisotropic_filtering_level=3
 textures/vram_compression/import_etc2_astc=true
+
+[shader_globals]
+
+degage={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}

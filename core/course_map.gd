@@ -47,7 +47,10 @@ var green_h := 26.0
 var green_img: Image
 var green_res := 0.125
 var green_scale := 16.0
+var _paille: Image = null
+var _paille_lue := false
 var pin := Vector2.ZERO
+var pins := PackedVector2Array() ## endroits permis pour le drapeau (vide : partout où c'est assez plat)
 ## Vraie altitude du green (LiDAR), relative à green_ref, grille de gres m sur le rectangle du green.
 ## Vide : le relief du green est généré.
 var gs := PackedFloat64Array()
@@ -59,6 +62,11 @@ var green_ref := 0.0
 
 static func has_course(p_name: String) -> bool:
 	return FileAccess.file_exists(ROOT + p_name + "/course.json")
+
+
+## Dossier du sol cuit d'un trou (sol.png, lumiere.png, cuisson.json). Longchamp, le premier terrain, garde sa place.
+static func baked_dir(p_name: String, n: int) -> String:
+	return "res://assets/parcours/" + ("" if p_name == "longchamp" else p_name + "/") + "trou_%02d/" % n
 
 
 static func course_data(p_name: String) -> Dictionary:
@@ -82,13 +90,125 @@ static func load_hole(p_name: String, n: int) -> CourseMap:
 	var m := CourseMap.new()
 	m.course_name = p_name
 	m._load(holes[posmod(n - 1, holes.size())])
+	m.pins = pin_places(p_name, m.hole)
 	return m
+
+
+## Endroits permis pour le drapeau du trou n (repère du green), ou rien : le jeu les tire alors au hasard sur les zones
+## plates. data/<parcours>/fanions.json (tools/parcours/fanions.gd).
+static var _pins := {}
+
+
+static func pin_places(p_name: String, n: int) -> PackedVector2Array:
+	if not _pins.has(p_name):
+		var path := ROOT + p_name + "/fanions.json"
+		var d = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+		_pins[p_name] = d if d is Dictionary else {}
+	var out := PackedVector2Array()
+	for q in _pins[p_name].get(str(n), []):
+		out.append(Vector2(q[0], q[1]))
+	return out
+
+
+## Où est ce tertre de départ sur le trou n (repère du trou ; les blancs sont en (0, 0)). Les places viennent de
+## data/<parcours>/departs.json (tools/parcours/departs.gd).
+static var _tees := {}
+
+
+static func tee_pos(p_name: String, n: int, tee: String) -> Vector2:
+	if tee == "" or tee == "blancs":
+		return Vector2.ZERO
+	if not _tees.has(p_name):
+		var path := ROOT + p_name + "/departs.json"
+		var d = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+		_tees[p_name] = d if d is Dictionary else {}
+	var at: Array = _tees[p_name].get(tee, [])
+	return Vector2(at[n - 1][0], at[n - 1][1]) if n >= 1 and n <= at.size() else Vector2.ZERO
+
+
+## Longueur (verges) du trou n de ce tertre : celle de la carte du club pour les blancs, corrigée de l'écart mesuré
+## sur le terrain pour les autres.
+static func tee_yards(p_name: String, n: int, tee: String) -> int:
+	var holes: Array = course_data(p_name).get("trous", [])
+	if n < 1 or n > holes.size():
+		return 0
+	var h: Dictionary = holes[n - 1]
+	var p := tee_pos(p_name, n, tee)
+	if p == Vector2.ZERO:
+		return int(h.verges_blanc)
+	# On mesure vers l'allée à 170 m (normales 4 et 5), ou vers le green
+	var ahead := Vector2(h.green.cx, h.green.cy)
+	if int(h.normale) > 3:
+		for q in h.get("axe", []):
+			if Vector2(q[0], q[1]).length() > 170.0:
+				ahead = Vector2(q[0], q[1])
+				break
+	return int(h.verges_blanc) + roundi((p.distance_to(ahead) - ahead.length()) / 0.9144)
+
+
+## Autre tertre que les blancs : le sol y est aplani comme un vrai tertre, et le tertre blanc reste tondu.
+## Tout le reste (physique, dessin, ombres) lit ces mêmes cartes.
+func add_tee(p: Vector2) -> void:
+	var mean := 0.0
+	for k in 9:
+		mean += base_height(p.x + (k % 3 - 1) * 3.0, p.y + (k / 3 - 1) * 5.0) / 9.0
+	const FALL := 7.0
+	for j in range(maxi(int((p.y - 7.0 - FALL - hy0) / hstep), 0), mini(int((p.y + 7.0 + FALL - hy0) / hstep) + 2, hny)):
+		for i in range(maxi(int((p.x - 5.0 - FALL - hx0) / hstep), 0), mini(int((p.x + 5.0 + FALL - hx0) / hstep) + 2, hnx)):
+			var d := Vector2(maxf(absf(hx0 + i * hstep - p.x) - 5.0, 0.0), maxf(absf(hy0 + j * hstep - p.y) - 7.0, 0.0)).length()
+			hs[j * hnx + i] = lerpf(mean, hs[j * hnx + i], smoothstep(0.0, FALL, d))
+	for j in range(maxi(int((-16.0 - my0) / mres), 0), mini(int((16.0 - my0) / mres), mny)):
+		for i in range(maxi(int((-16.0 - mx0) / mres), 0), mini(int((16.0 - mx0) / mres), mnx)):
+			var q := Vector2(absf(mx0 + (i + 0.5) * mres) - 3.4, absf(my0 + (j + 0.5) * mres) - 5.4)
+			var sd := q.max(Vector2.ZERO).length() + minf(maxf(q.x, q.y), 0.0) - 0.6
+			var k := (j * mnx + i) * 4 + Ch.FAIRWAY
+			map_bytes[k] = mini(map_bytes[k], clampi(roundi(sd * mscale + 128.0), 0, 255))
+	map = Image.create_from_data(mnx, mny, false, map.get_format(), map_bytes)
+
+
+## Part du sol couverte d'aiguilles de pin en (x, y), de 0 à 1 (tools/parcours/paille.py ; visuel seulement).
+func paille(x: float, y: float) -> float:
+	if not _paille_lue:
+		_paille_lue = true
+		var path := ROOT + course_name + "/trou_%02d_paille.bin" % hole
+		if FileAccess.file_exists(path):
+			_paille = image(path)
+	if _paille == null:
+		return 0.0
+	var i := floori(x - mx0)
+	var j := floori(y - my0)
+	return _paille.get_pixel(i, j).r if i >= 0 and j >= 0 and i < _paille.get_width() and j < _paille.get_height() else 0.0
 
 
 static func image(path: String) -> Image:
 	var img := Image.new()
 	var err := img.load_png_from_buffer(FileAccess.get_file_as_bytes(path))
 	return img if err == OK else null
+
+
+## Contour du green arrondi (demande du 19 déc. : « lissé en rondeur, jamais en carré ») : les relevés
+## donnent des polygones aux coins pointus. La carte de distance est lissée (réduite puis agrandie en
+## bicubique) : les bords droits ne bougent pas (une distance y varie en ligne droite), les coins
+## s'arrondissent sur environ ROUND_PX pixels (1 m à 12,5 cm le pixel). Le jeu et le dessin lisent la même carte.
+## Depuis le 24 déc. : 16 pixels (2 m) en réductions par moitiés ; à 8 pixels en une seule réduction, le contour
+## gardait ses segments droits (« des angles de 20 degrés », vidéo du 24 déc.).
+const ROUND_PX := 16
+
+
+static func rounded_sdf(img: Image, k: int) -> Image:
+	if img == null or k <= 1:
+		return img
+	var w := img.get_width()
+	var h := img.get_height()
+	# Réduction par moitiés successives (chaque pixel est la moyenne de 4 : un vrai flou, sans repliement),
+	# puis agrandissement bicubique : le contour devient une courbe continue
+	var r := img.duplicate() as Image
+	var s := 1
+	while s < k:
+		r.resize(maxi(r.get_width() / 2, 2), maxi(r.get_height() / 2, 2), Image.INTERPOLATE_BILINEAR)
+		s *= 2
+	r.resize(w, h, Image.INTERPOLATE_CUBIC)
+	return r
 
 
 func _load(h: Dictionary) -> void:
@@ -137,7 +257,7 @@ func _load(h: Dictionary) -> void:
 	green_h = g.h
 	green_res = g.res
 	green_scale = g.echelle
-	green_img = image(dir + g.image)
+	green_img = rounded_sdf(image(dir + g.image), ROUND_PX)
 	pin = Vector2(g.drapeau[0], g.drapeau[1])
 	if g.has("pente"):
 		var p: Dictionary = g.pente

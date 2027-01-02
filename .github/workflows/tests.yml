@@ -20,3 +20,5 @@ jobs:
         run: ./godot --headless --path . --import || true
       - name: Lancer les tests
         run: ./godot --headless --path . --script res://tests/run_tests.gd
+      - name: Lancer le parcours du menu (démarrage, reprise, fin de ronde)
+        run: XDG_DATA_HOME=$(mktemp -d) ./godot --headless --path . --script res://tests/run_menu.gd

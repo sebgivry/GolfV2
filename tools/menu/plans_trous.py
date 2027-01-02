@@ -2,7 +2,7 @@
 
     python3 tools/menu/plans_trous.py            # les 18 trous de Longchamp
 Lit les mêmes cartes que le jeu (data/longchamp/trou_NN_carte.bin, _green.bin et course.json)
-et écrit assets/menu/trou_NN.jpg (numpy, pillow).
+et écrit assets/menu/longchamp/trou_NN.jpg (numpy, pillow).
 """
 import json
 import math
@@ -14,8 +14,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.normpath(os.path.join(ICI, "..", ".."))
-DATA = os.path.join(RACINE, "data", "longchamp")
-SORTIE = os.path.join(RACINE, "assets", "menu")
+PARCOURS = os.environ.get("PARCOURS", "longchamp")
+DATA = os.path.join(RACINE, "data", PARCOURS)
+SORTIE = os.path.join(RACINE, "assets", "menu", PARCOURS)
 
 W, H = 420, 700  # image finale (portrait)
 SS = 2  # suréchantillonnage (bords lisses)
@@ -60,7 +61,8 @@ def plan(h, cible):
     k = max(sw / W, sh / H)  # m par pixel
     wpx, hpx = W * SS, H * SS
     mpp = k / SS
-    xs = cx + (np.arange(wpx) - wpx / 2 + 0.5) * mpp
+    # x du parcours : vers la GAUCHE de qui regarde le green (comme en jeu) -> x décroît vers la droite
+    xs = cx - (np.arange(wpx) - wpx / 2 + 0.5) * mpp
     ys = cy - (np.arange(hpx) - hpx / 2 + 0.5) * mpp  # y vers le haut (green en haut)
     X, Y = np.meshgrid(xs, ys)
     # Lecture des distances (plus proche voisin sur une grille de 0,5 m : assez fin)
@@ -86,7 +88,7 @@ def plan(h, cible):
     lim = [(p[0], p[1]) for p in h["limites"]]
     if len(lim) > 2:
         m = Image.new("L", (wpx, hpx), 0)
-        poly = [((px - cx) / mpp + wpx / 2, -(py - cy) / mpp + hpx / 2) for px, py in lim]
+        poly = [(-(px - cx) / mpp + wpx / 2, -(py - cy) / mpp + hpx / 2) for px, py in lim]
         ImageDraw.Draw(m).polygon(poly, fill=255)
         dedans = np.asarray(m.filter(ImageFilter.GaussianBlur(3 * SS)), dtype=np.float32) / 255.0
         img = mix(img, HORS, 1 - dedans)
@@ -107,7 +109,7 @@ def plan(h, cible):
     im = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8), "RGB")
 
     def P(px, py):
-        return ((px - cx) / mpp + wpx / 2, -(py - cy) / mpp + hpx / 2)
+        return (-(px - cx) / mpp + wpx / 2, -(py - cy) / mpp + hpx / 2)
 
     # Arbres : ombre portée, puis couronne avec un reflet
     arbres = [a for a in h.get("arbres", []) if xmin - 20 < a[0] < xmax + 20 and ymin - 20 < a[1] < ymax + 20]

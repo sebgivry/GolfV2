@@ -20,12 +20,18 @@ static func _carry(shot: Shot, golfer: Golfer, swing: Dictionary, lie: int) -> f
 	return f.carry
 
 
+## Le « bon lie » d'où la jauge annonce la distance : l'allée, sauf pour l'explosion, faite pour le sable. Annoncée
+## depuis l'allée, elle volait 50 % plus loin que prévu et le bilan y voyait un bonus du sable (capture du 2 janv.).
+static func reference_lie(style: int, lie: int) -> int:
+	return Course.Surface.SAND if style == Shot.Style.SPLASH and lie == Course.Surface.SAND else Course.Surface.FAIRWAY
+
+
 ## Résultat : { base, lie, precision, terrain, carry } en mètres. base = vol prévu; les trois autres
 ## sont des écarts (négatif = plus court); carry = le vol réel.
 static func breakdown(shot: Shot, golfer: Golfer, swing: Dictionary, lie: int, carry: float) -> Dictionary:
 	var clean := Shot.from_dict(shot.to_dict())
 	clean.down_us = clean.down_time_us() # 3e touche parfaite
-	var good_lie := Course.Surface.TEE if lie == Course.Surface.TEE else Course.Surface.FAIRWAY
+	var good_lie := Course.Surface.TEE if lie == Course.Surface.TEE else reference_lie(shot.style, lie)
 	var base := _carry(clean, golfer, SwingTrace.neutral(), good_lie)
 	var with_lie := _carry(clean, golfer, SwingTrace.neutral(), lie)
 	var with_prec := _carry(shot, golfer, swing, lie)

@@ -7,9 +7,10 @@ extends RefCounted
 ## Le maillage ne porte que la forme : couleurs, bords des surfaces et lumière sont dans le shader.
 
 const TILE := 80.0
-const SKIRT := 0.35
+const SKIRT := 0.7
 const SKIRT_OUT := 0.3
-const SKIRT_TOP := 0.03 ## la jupe part 3 cm sous le bord : jamais à égalité avec le sol voisin
+const SKIRT_TOP := 0.2 ## la jupe part 20 cm sous le bord : jamais à égalité avec le sol voisin, même de loin sur le
+## téléphone (profondeur 24 bits : à 3 cm sous le sol, elle perçait en pointillés au-delà de 100 m)
 const GREEN_STEP := 0.25
 const LOD_DIST := 130.0 ## au-delà (centre de la tuile), maille 4 fois plus large
 const LOD_GREEN := 110.0 ## green (0,25 m) : maille de 1 m au-delà
@@ -34,6 +35,12 @@ var _out: Array = []
 
 ## Construit le sol sous parent, avec ce matériau. Renvoie le terrain (pour vis_height).
 static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
+	return attach(prepare(c), c, parent, mat)
+
+
+## Le calcul du maillage (sans toucher à la scène) : peut tourner en arrière-plan pendant qu'on joue le
+## trou d'avant (GolfWorld.prefetch). threads : nombre de fils de calcul (-1 = tous).
+static func prepare(c: Course, threads := -1) -> Terrain:
 	var t := Terrain.new()
 	t.course = c
 	var m := c.map
@@ -75,19 +82,34 @@ static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
 	# Jupe seulement là où les mailles diffèrent (ou au bord du relief) : entre deux tuiles de même
 	# maille, les sommets sont exactement les mêmes, sans fente possible (et une jupe se verrait en
 	# fil clair le long de la jointure)
+	var lod_tiles := {} ## tuiles qui ont une version allégée
+	for job in t._jobs:
+		if job[9] == 2:
+			lod_tiles[Vector2i(roundi(job[0] / TILE), roundi(job[1] / TILE))] = true
 	for job in t._jobs:
 		var k := Vector2i(roundi(job[0] / TILE), roundi(job[1] / TILE))
 		var own: float = job[8] if job[8] > 0.0 else maxf(job[4], 1.0) # maille du bord de la tuile
 		var sides := []
 		for o in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]:
-			sides.append(steps.get(k + o, -1.0) != own)
+			# (26 déc.) Jupe aussi entre deux tuiles de même maille quand l'une des deux peut passer en version
+			# allégée : sur le téléphone, la jointure entre une tuile fine et sa voisine allégée laissait voir un
+			# double trait pointillé en travers de l'allée, tous les 80 m (vidéos du 24 au 26 déc.), alors que les
+			# sommets sont les mêmes. La jupe, sous le sol, bouche cette fente.
+			sides.append(steps.get(k + o, -1.0) != own or job[9] != 0 or lod_tiles.has(k + o))
 		job[7] = sides
 	# Le green : 0,25 m de près (le putting y lit les pentes fines), 1 m de loin
 	t._jobs.append([cut.position.x, cut.position.y, int(cut.size.x / GREEN_STEP), int(cut.size.y / GREEN_STEP), GREEN_STEP, Rect2(), true, [true, true, true, true], 0.0, 1, LOD_GREEN])
 	t._jobs.append([cut.position.x, cut.position.y, int(cut.size.x), int(cut.size.y), 1.0, Rect2(), true, [true, true, true, true], 0.0, 2, LOD_GREEN])
 	t._out.resize(t._jobs.size())
-	var task := WorkerThreadPool.add_group_task(t._build_job, t._jobs.size(), -1, true, "terrain")
+	var task := WorkerThreadPool.add_group_task(t._build_job, t._jobs.size(), threads, threads < 0, "terrain")
 	WorkerThreadPool.wait_for_group_task_completion(task)
+	return t
+
+
+## Pose dans la scène le maillage calculé par prepare (pour le trou c, le même que celui préparé).
+static func attach(t: Terrain, c: Course, parent: Node3D, mat: Material) -> Terrain:
+	t.course = c
+	var area := t._area
 	for i in t._jobs.size():
 		var arrays: Array = t._out[i]
 		if arrays.is_empty():
@@ -104,6 +126,7 @@ static func build(c: Course, parent: Node3D, mat: Material) -> Terrain:
 		if job[9] == 2:
 			mi.visibility_range_begin = job[10]
 			mi.visibility_range_begin_margin = 0.0
+			mi.set_instance_shader_parameter("tuile_allegee", 1.0)
 		elif job[9] == 1:
 			mi.visibility_range_end = job[10]
 			mi.visibility_range_end_margin = 0.0
@@ -123,15 +146,9 @@ func area() -> Rect2:
 	return _area
 
 
-## Creux ajouté aux bunkers (affichage seulement) : la face descend nettement sous la berge, comme
-## dans les jeux, au lieu des 40 cm du relevé. La balle posée dans le sable suit ce creux (golf_world).
-const SAND_DIP := 0.4
-
+## Creux ajouté aux bunkers : le même que suit la balle qui roule (Course.sand_dip).
 func sand_dip(x: float, y: float) -> float:
-	var s := course.map.sdf(CourseMap.Ch.SAND, x, y)
-	if s > -0.2:
-		return 0.0
-	return SAND_DIP * smoothstep(-0.2, -2.2, s)
+	return course.sand_dip(x, y)
 
 
 static func _has_sand(c: Course, r: Rect2) -> bool:
@@ -436,7 +453,10 @@ func _build_sand_tile(k: int, hs: PackedFloat32Array, w: int) -> void:
 	for cj in nc:
 		for ci in nc:
 			var sd := course.map.sdf(CourseMap.Ch.SAND, x0 + ci + 0.5, y0 + cj + 0.5)
-			fine[cj * nc + ci] = 1 if (sd > -2.9 and sd < 0.9) else 0
+			# Une case du rectangle du green n'est pas fine : le bord du green suit des droites de 1 m, la tuile aussi
+			# (sinon, une fente laissait voir le ciel dans une fosse à cheval sur ce bord)
+			var au_green := cut.size.x > 0.0 and cut.has_point(Vector2(x0 + ci + 0.5, y0 + cj + 0.5))
+			fine[cj * nc + ci] = 1 if (sd > -2.9 and sd < 0.9 and not au_green) else 0
 	# Milieux d'arêtes qui ne sont pas entre deux cases fines : sur la droite
 	for j in n + 1:
 		for i in n + 1:

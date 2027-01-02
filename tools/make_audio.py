@@ -1,5 +1,5 @@
-"""Génère la musique d'ambiance et les bruitages du jeu (tout est synthétisé ici : aucun
-échantillon extérieur, donc aucun droit d'auteur). Lancer : python3 tools/make_audio.py
+"""Génère la musique d'ambiance (tout est synthétisé ici : aucun échantillon extérieur, donc aucun
+droit d'auteur). Les bruitages viennent de tools/make_sfx.py. Lancer : python3 tools/make_audio.py
 Il faut numpy et ffmpeg (avec libvorbis). Écrit audio/*.ogg."""
 import numpy as np, subprocess, wave, os
 
@@ -117,43 +117,3 @@ fade = int(0.4 * SR)
 mix[:fade] += mix[-fade:] * np.linspace(1, 0, fade)
 mix = mix[:-fade]
 save("music_ambiance", mix)
-
-# ------------------------------------------------------------------ bruitages
-# Frappe : clic sec + petit « toc » grave
-n = int(0.25 * SR)
-t = np.arange(n) / SR
-hit = rng.standard_normal(n) * env(n, 0.0005, 0.006) + np.sin(2 * np.pi * 180 * t) * env(n, 0.001, 0.05) * 0.8
-save("sfx_hit", hit)
-
-# Balle dans la coupe : chute, deux chocs sur le plastique, petit roulement au fond
-n = int(0.7 * SR)
-cup = np.zeros(n)
-for when, amp in ((0.0, 1.0), (0.09, 0.6), (0.16, 0.35), (0.21, 0.2)):
-    st = int(when * SR)
-    m = n - st
-    tt = np.arange(m) / SR
-    k = (np.sin(2 * np.pi * 1450 * tt) + 0.6 * np.sin(2 * np.pi * 2380 * tt) + 0.4 * rng.standard_normal(m)) * env(m, 0.0005, 0.025)
-    cup[st:] += k * amp
-st = int(0.25 * SR)
-roll = rng.standard_normal(n - st) * env(n - st, 0.02, 0.12) * 0.15
-cup[st:] += lowpass(roll, 0.15)
-save("sfx_cup", cup)
-
-# Plouf : bruit qui s'assourdit, avec des bulles
-n = int(1.1 * SR)
-t = np.arange(n) / SR
-noise = rng.standard_normal(n) * env(n, 0.003, 0.18)
-spl = lowpass(noise, 0.25) * 1.2 + lowpass(rng.standard_normal(n) * env(n, 0.05, 0.35), 0.05) * 1.5
-for i in range(10):
-    st = int((0.08 + rng.random() * 0.6) * SR)
-    m = int(0.05 * SR)
-    tt = np.arange(m) / SR
-    f = 500 + rng.random() * 700
-    spl[st:st + m] += np.sin(2 * np.pi * f * tt * (1 + 3 * tt)) * env(m, 0.002, 0.015) * 0.3
-save("sfx_splash", spl)
-
-# Clic de bouton du menu
-n = int(0.08 * SR)
-t = np.arange(n) / SR
-save("sfx_click", np.sin(2 * np.pi * 880 * t) * env(n, 0.001, 0.02))
-print("ok")

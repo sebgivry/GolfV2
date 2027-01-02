@@ -42,7 +42,7 @@ func _apply(name: String, on: bool) -> void:
 func _process(_d: float) -> bool:
 	frames += 1
 	if frames == 5:
-		main.round_course = main.longchamp()
+		main.round_course = main.parcours(OS.get_environment("PARCOURS"))
 		main.mode = "parcours"
 		main.pin_seed = 3
 		var t := Time.get_ticks_msec()

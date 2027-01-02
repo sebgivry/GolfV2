@@ -25,6 +25,9 @@ var trace := PackedInt32Array()
 var tol := 40.0 ## largeur du couloir permis (unités du tracé)
 var fault := ""
 var report := {} ## bilan du coup (vide pendant le vol)
+var spin := {} ## effet du coup (FlightSim.spin_summary), quand la balle s'est arrêtée
+var spin_ctl := 0 ## réglage de l'effet choisi (-2 à +2)
+var shot_style := 0
 var has_content := false ## une analyse de coup est prête (bouton « Détails » de la carte)
 static var details_open := false ## le joueur veut voir l'analyse à chaque coup (garde son choix)
 var report_title := ""
@@ -58,6 +61,7 @@ func show_shot(p_face_deg: float, sw: Dictionary, p_expert: bool, p_line := Pack
 	contact = FlightSim.contact(sw)
 	expert = p_expert
 	report = {}
+	spin = {}
 	has_content = true
 	_resize()
 	visible = details_open
@@ -73,6 +77,15 @@ func clear() -> void:
 	has_content = false
 
 
+## Effet du coup (FlightSim.spin_summary), quand la balle s'est arrêtée.
+func set_spin(d: Dictionary, shot: Shot) -> void:
+	spin = d
+	spin_ctl = shot.spin_ctl
+	shot_style = shot.style
+	_resize()
+	queue_redraw()
+
+
 ## Bilan du coup (ShotReport.breakdown), quand la balle s'est arrêtée.
 func set_report(r: Dictionary, p_title: String) -> void:
 	report = r
@@ -84,12 +97,16 @@ func set_report(r: Dictionary, p_title: String) -> void:
 const PANEL := 270.0
 const TRACE_H := 220.0
 const REPORT_H := 224.0
+const SPIN_H := 250.0
 
 
 func _resize() -> void:
 	size = Vector2(PANEL * (2.0 if expert else 1.0) + 12.0 * (1.0 if expert else 0.0), PANEL + 30.0)
 	if line.size() == 4:
 		size.y += 12.0 + TRACE_H
+	if not spin.is_empty():
+		size.x = PANEL * 2.0 + 12.0
+		size.y += 12.0 + SPIN_H
 	if not report.is_empty():
 		size.x = PANEL * 2.0 + 12.0
 		size.y += 12.0 + REPORT_H
@@ -107,8 +124,108 @@ func _draw() -> void:
 	if line.size() == 4:
 		_draw_trace(Rect2(0, y, panel * 2.0 + 12.0, TRACE_H), font)
 		y += TRACE_H + 12.0
+	if not spin.is_empty():
+		_draw_spin(Rect2(0, y, panel * 2.0 + 12.0, SPIN_H), font)
+		y += SPIN_H + 12.0
 	if not report.is_empty():
 		_draw_report(Rect2(0, y, panel * 2.0 + 12.0, REPORT_H), font)
+
+
+## L'effet, comme sur un radar de frappe : rétro-effet et effet de côté au départ (et d'où ils
+## viennent : bâton, lie, point d'impact, réglages), puis l'atterrissage et ce que la balle a fait au sol.
+func _draw_spin(r: Rect2, font: Font) -> void:
+	draw_style_box(_box, r)
+	var x0 := r.position.x + 14.0
+	var x1 := r.end.x - 14.0
+	var y := r.position.y + 30.0
+	draw_string(font, Vector2(x0, y), "Effet", HORIZONTAL_ALIGNMENT_LEFT, -1, 23, Color(INK, 0.75))
+	draw_string(font, Vector2(x0, y), "Normal au %s : %s tr/min" % [Clubs.LIST[club].short, _rpm(spin.get("club_rpm", 0.0))],
+		HORIZONTAL_ALIGNMENT_RIGHT, x1 - x0, 20, Color(INK, 0.6))
+	# La balle vue de côté (le coup part vers la droite) : la flèche tourne dans le sens de l'effet
+	var back: float = spin.get("back_rpm", 0.0)
+	var side: float = spin.get("side_rpm", 0.0)
+	var bc := Vector2(x0 + 44.0, y + 56.0)
+	draw_circle(bc + Vector2(2, 3), 30.0, Color(0, 0, 0, 0.35))
+	draw_circle(bc, 30.0, BALL)
+	draw_arc(bc, 30.0, 0.0, TAU, 32, Color(0, 0, 0, 0.3), 1.5, true)
+	var k := clampf(absf(back) / 10000.0, 0.15, 1.0)
+	var a0 := -PI * 0.9
+	var a1 := a0 + PI * 1.3 * k
+	var rc := 40.0
+	var col := PATH_C if back >= 0.0 else FACE_C
+	if back >= 0.0: # rétro : le haut de la balle tourne vers l'arrière (sens antihoraire à l'écran)
+		draw_arc(bc, rc, -a0, -a1, 24, col, 4.0, true)
+		var tip := bc + Vector2(cos(-a1), sin(-a1)) * rc
+		_arrow_head(tip, Vector2(sin(-a1), -cos(-a1)), 9.0, col)
+	else:
+		draw_arc(bc, rc, a0, a1, 24, col, 4.0, true)
+		var tip2 := bc + Vector2(cos(a1), sin(a1)) * rc
+		_arrow_head(tip2, Vector2(-sin(a1), cos(a1)), 9.0, col)
+	var tx := x0 + 104.0
+	draw_string(font, Vector2(tx, y + 44.0), "%s tr/min" % _rpm(absf(back)), HORIZONTAL_ALIGNMENT_LEFT, -1, 30, INK)
+	draw_string(font, Vector2(tx, y + 72.0), "rétro-effet" if back >= 0.0 else "coulé", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, col)
+	var side_txt := "aucun" if absf(side) < 50.0 else "%s %s" % [_rpm(absf(side)), "→ droite" if side > 0.0 else "← gauche"]
+	draw_string(font, Vector2(x0, y + 44.0), side_txt, HORIZONTAL_ALIGNMENT_RIGHT, x1 - x0, 26, INK)
+	draw_string(font, Vector2(x0, y + 72.0), "effet de côté" + (" (tr/min)" if absf(side) >= 50.0 else ""), HORIZONTAL_ALIGNMENT_RIGHT, x1 - x0, 20, Color(INK, 0.6))
+	# D'où vient l'effet
+	y += 110.0
+	var parts: Array[String] = []
+	var lie_k: float = spin.get("lie_k", 1.0)
+	if lie_k < 0.99:
+		parts.append("lie %s" % _pct(lie_k))
+	var imp: float = spin.get("impact_k", 1.0)
+	if absf(imp - 1.0) >= 0.01:
+		parts.append("impact %s %s" % [_impact_where(), _pct(imp)])
+	var rest: float = float(spin.get("rpm", 0.0)) / maxf(float(spin.get("club_rpm", 1.0)) * lie_k * imp, 1.0)
+	if absf(rest - 1.0) >= 0.01:
+		var why: String = "réglage" if shot_style == Shot.Style.FULL else Shot.STYLE_NAMES[shot_style].to_lower()
+		if spin_ctl != 0 and shot_style != Shot.Style.FULL:
+			why += " + réglage"
+		parts.append("%s %s" % [why, _pct(rest)])
+	var src := "Effet du bâton, sans changement" if parts.is_empty() else "Changé par : " + ", ".join(parts)
+	draw_string(font, Vector2(x0, y), src, HORIZONTAL_ALIGNMENT_LEFT, x1 - x0, 20, Color(INK, 0.85))
+	y += 32.0
+	draw_string(font, Vector2(x0, y), "Départ %s° · sommet %s" % [Fmt.comma("%.1f" % float(spin.get("launch_deg", 0.0))),
+		Fmt.feet(float(spin.get("apex", 0.0)))], HORIZONTAL_ALIGNMENT_LEFT, x1 - x0, 20, Color(INK, 0.85))
+	# À l'atterrissage, puis au sol
+	y += 32.0
+	var ls: int = spin.get("land_surf", -1)
+	if ls < 0:
+		draw_string(font, Vector2(x0, y), "La balle n'a pas touché le sol", HORIZONTAL_ALIGNMENT_LEFT, x1 - x0, 21, FACE_C)
+		return
+	var land := "Arrivée sur %s : %d° · %s tr/min" % [Course.SURFACE_NAMES[ls], roundi(float(spin.get("land_angle", 0.0))), _rpm(float(spin.get("land_rpm", 0.0)))]
+	draw_string(font, Vector2(x0, y), land, HORIZONTAL_ALIGNMENT_LEFT, x1 - x0, 20, Color(INK, 0.85))
+	y += 32.0
+	draw_string(font, Vector2(x0, y), ground_note(spin), HORIZONTAL_ALIGNMENT_LEFT, x1 - x0, 23, FACE_C)
+
+
+## Ce que la balle a fait au sol, en une phrase (rebonds, roulé, recul).
+static func ground_note(d: Dictionary) -> String:
+	var roll: float = float(d.get("total", 0.0)) - float(d.get("carry", 0.0))
+	var back: float = d.get("back", 0.0)
+	var n: int = d.get("bounces", 0)
+	var hops := "" if n <= 1 else ("%d rebonds, " % n)
+	if back >= 0.5:
+		return "%sla balle mord et recule de %s" % [hops, Fmt.feet(back) if back < 10.0 else Fmt.yards(back)]
+	if absf(roll) < 1.0:
+		return "%sla balle s'arrête net" % hops
+	return "%spuis roule %s" % [hops, Fmt.yards(roll)] if roll >= 9.0 else "%spuis roule %s" % [hops, Fmt.feet(roll)]
+
+
+func _impact_where() -> String:
+	if absf(strike_v) >= absf(strike):
+		return "haut" if strike_v > 0.0 else "bas"
+	return "pointe" if strike > 0.0 else "talon"
+
+
+static func _pct(k: float) -> String:
+	var p := roundi((k - 1.0) * 100.0)
+	return ("+%d %%" % p) if p > 0 else ("−%d %%" % -p)
+
+
+static func _rpm(v: float) -> String:
+	var n := roundi(v / 50.0) * 50
+	return MenuStyle.thousands(n) if n >= 1000 else str(n)
 
 
 ## Bilan : vol prévu, puis ce que le lie, la précision et le terrain ont changé, puis le vol réel.

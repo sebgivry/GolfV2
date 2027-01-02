@@ -8,18 +8,17 @@ extends RefCounted
 ## Un futur serveur pourra appeler run_to_end() pour rejouer un coup instantanément.
 
 const G := 9.81
-const HOLE_R := 0.054 ## rayon du trou (108 mm)
+const HOLE_R := Cup.HOLE_R
 const ROLL := 5.0 / 7.0 ## facteur d'une sphère qui roule sans glisser
 const DT := 1.0 / 600.0 ## pas de temps fixe (s)
 const MAX_STEPS := 600 * 60 ## sécurité : 60 secondes de roulement au maximum
 const STOP_SPEED := 0.015
 const EDGE := 0.1
-## La coupe en 3D : la balle (rayon BALL_R) peut s'appuyer sur le rebord, tomber, taper la paroi,
-## ou faire le tour du trou et ressortir (« horseshoe ») si elle arrive trop vite.
-const BALL_R := 0.02135
-const CUP_DEPTH := 0.10
-const RIM_E := 0.25 ## rebond sur le rebord (fraction de la vitesse vers le rebord gardée)
-const WALL_E := 0.3 ## rebond sur la paroi intérieure
+## Le putter donne presque pas de rotation : la balle part en glissant, puis le gazon la met à rouler
+## (environ 10 % de la distance, comme on le mesure sur de vrais putts).
+const START_ROLL := 0.15 ## part du roulement déjà là au départ
+const BALL_R := Cup.BALL_R
+const CUP_DEPTH := Cup.DEPTH
 
 var green: Green
 ## En mode parcours : le trou complet, pour le freinage autour du green (allée, rough...).
@@ -37,8 +36,12 @@ var steps := 0
 var zc := BALL_R
 var vz := 0.0
 var in_cup := false ## la balle est au-dessus du trou (ou dedans) : mouvement en 3D
-var _swept := 0.0 ## angle parcouru autour du trou pendant ce passage
-var _last_ang := 0.0
+## Au départ, la balle glisse avant de rouler : qx, qy est la vitesse de roulement que donne sa rotation.
+var sliding := false
+var qx := 0.0
+var qy := 0.0
+var in_water := false ## la balle a roulé dans l'eau (mode parcours)
+var _cup := Cup.new() ## sans poteau : on le retire pour putter
 
 
 func _init(p_green: Green, p_x: float, p_y: float) -> void:
@@ -52,10 +55,19 @@ func _init(p_green: Green, p_x: float, p_y: float) -> void:
 func start(shot: Shot) -> void:
 	# Frappe au mauvais moment : la balle sort un peu moins vite (50 ms = environ 3 % de distance en moins)
 	var miss := maxf(0.5, 1.0 - 0.3 * absf(shot.late_s()))
-	var v0 := sqrt(2.0 * green.green_decel() * shot.power_m()) * miss
-	var a := shot.aim() + shot.face_error()
+	launch(shot.aim() + shot.face_error(), shot.power_m(), miss)
+
+
+## Lance la balle dans la direction a (rad), assez fort pour rouler power_m sur un green plat (glisse comprise).
+func launch(a: float, power_m: float, miss := 1.0) -> void:
+	var c := (5.0 + 2.0 * START_ROLL) / 7.0 # part de la vitesse qui reste quand la balle se met à rouler
+	var mu_g: float = Course.GRIP[Course.Surface.GREEN] * G
+	var v0 := sqrt(2.0 * power_m / ((1.0 - c * c) / mu_g + c * c / green.green_decel())) * miss
 	vx = cos(a) * v0
 	vy = sin(a) * v0
+	qx = vx * START_ROLL
+	qy = vy * START_ROLL
+	sliding = true
 	rolling = v0 > 0.0
 	holed = false
 	lip = false
@@ -64,6 +76,7 @@ func start(shot: Shot) -> void:
 	zc = BALL_R
 	vz = 0.0
 	in_cup = false
+	in_water = false
 
 
 ## Avance d'un pas de temps fixe.
@@ -74,11 +87,19 @@ func step() -> void:
 	if in_cup:
 		_cup_step()
 		return
-	var g := green.gradient(x, y)
-	var gx := g[0]
-	var gy := g[1]
+	# En mode parcours, le sol et l'herbe viennent du trou complet, comme pour les autres coups :
+	# un putt qui sort du green suit le collet, le rough ou le sable.
+	var wx := x + (0.0 if course == null else course.green_origin_x())
+	var wy := y + (0.0 if course == null else course.green_origin_y())
+	var g := green.gradient(x, y) if course == null else course.roll_gradient(wx, wy)
+	var lip_g := Cup.lip_gradient(x - green.hole_x, y - green.hole_y)
+	var gx := g[0] + lip_g.x
+	var gy := g[1] + lip_g.y
 	var sp := sqrt(vx * vx + vy * vy)
-	var f := green.decel(x, y) if course == null else course.decel(x + course.green_origin_x(), y + course.green_origin_y())
+	if sliding and _slide_step(gx, gy, wx, wy):
+		_move()
+		return
+	var f := green.decel(x, y) if course == null else course.decel(wx, wy) + course.roll_drag(wx, wy) * sp
 	var slope_acc := ROLL * G * sqrt(gx * gx + gy * gy)
 	if (sp < STOP_SPEED and slope_acc < f) or steps >= MAX_STEPS:
 		rolling = false # la balle s'arrête
@@ -90,9 +111,37 @@ func step() -> void:
 		ay -= f * vy / sp
 	vx += ax * DT
 	vy += ay * DT
+	_move()
+
+
+## La balle glisse encore : le frottement la freine et la met en rotation. Faux dès qu'elle roule sans glisser.
+func _slide_step(gx: float, gy: float, wx: float, wy: float) -> bool:
+	var ux := vx - qx
+	var uy := vy - qy
+	var ul := sqrt(ux * ux + uy * uy)
+	var surf: int = Course.Surface.GREEN if course == null else course.surface_at(wx, wy)
+	var mu: float = Course.GRIP[surf] * G
+	if ul <= 3.5 * mu * DT:
+		sliding = false # le dernier pas de glisse : vitesse commune
+		vx = (5.0 * vx + 2.0 * qx) / 7.0
+		vy = (5.0 * vy + 2.0 * qy) / 7.0
+		return false
+	vx += (-mu * ux / ul - G * gx) * DT
+	vy += (-mu * uy / ul - G * gy) * DT
+	qx += 2.5 * mu * ux / ul * DT
+	qy += 2.5 * mu * uy / ul * DT
+	return true
+
+
+func _move() -> void:
 	x += vx * DT
 	y += vy * DT
-	if x < EDGE or y < EDGE or x > green.w - EDGE or y > green.h - EDGE:
+	if course != null:
+		if course.water_q(x + course.green_origin_x(), y + course.green_origin_y()) < 1.0:
+			in_water = true
+			rolling = false
+			return
+	elif x < EDGE or y < EDGE or x > green.w - EDGE or y > green.h - EDGE:
 		x = clampf(x, EDGE, green.w - EDGE)
 		y = clampf(y, EDGE, green.h - EDGE)
 		rolling = false
@@ -102,71 +151,40 @@ func step() -> void:
 	var dy := y - green.hole_y
 	if dx * dx + dy * dy < HOLE_R * HOLE_R:
 		in_cup = true
-		zc = BALL_R
-		vz = 0.0
-		_swept = 0.0
-		_last_ang = atan2(dy, dx)
+		if not sliding:
+			qx = vx
+			qy = vy
+		_cup.enter(dx, dy, vx, vy, qx, qy)
 
 
-## Un pas au-dessus (ou dans) le trou : chute libre, appui sur le rebord, paroi, fond.
+## Rotation de la balle (rad/s ; x, y au sol, z vers le haut), pour l'affichage.
+func spin() -> Vector3:
+	if in_cup or holed:
+		return _cup.w
+	return Vector3(-qy, qx, 0.0) / BALL_R if sliding else Vector3(-vy, vx, 0.0) / BALL_R
+
+
+## Un pas au-dessus (ou dans) le trou (voir Cup).
 func _cup_step() -> void:
 	if steps >= MAX_STEPS:
 		rolling = false
 		return
-	vz -= G * DT
-	x += vx * DT
-	y += vy * DT
-	zc += vz * DT
-	var dx := x - green.hole_x
-	var dy := y - green.hole_y
-	var d := sqrt(dx * dx + dy * dy)
-	var rx := dx / d if d > 1e-9 else 1.0
-	var ry := dy / d if d > 1e-9 else 0.0
-	# Angle parcouru autour du trou (pour reconnaître le horseshoe)
-	var ang := atan2(dy, dx)
-	if d > HOLE_R * 0.6: # seulement le long du bord (en passant par le centre, l'angle saute)
-		_swept += absf(wrapf(ang - _last_ang, -PI, PI))
-	_last_ang = ang
-	# Paroi : sous le niveau du green, la balle reste dans le cylindre du trou
-	if zc < 0.0 and d > HOLE_R - BALL_R:
-		x = green.hole_x + rx * (HOLE_R - BALL_R)
-		y = green.hole_y + ry * (HOLE_R - BALL_R)
-		var vr := vx * rx + vy * ry
-		if vr > 0.0:
-			vx -= (1.0 + WALL_E) * vr * rx
-			vy -= (1.0 + WALL_E) * vr * ry
-		d = HOLE_R - BALL_R
-	# Rebord : le cercle du trou, au niveau du green. La balle s'y appuie ou rebondit dessus.
-	var er := d - HOLE_R # distance horizontale au rebord (négatif = au-dessus du trou)
-	var dist := sqrt(er * er + zc * zc)
-	if dist < BALL_R and dist > 1e-9:
-		var nr := er / dist
-		var nz := zc / dist
-		var push := BALL_R - dist
-		x += rx * nr * push
-		y += ry * nr * push
-		zc += nz * push
-		var vn := (vx * rx + vy * ry) * nr + vz * nz
-		if vn < 0.0:
-			var k := (1.0 + RIM_E) * vn
-			vx -= k * nr * rx
-			vy -= k * nr * ry
-			vz -= k * nz
-		# frottement sur le rebord
-		vx *= 0.9995
-		vy *= 0.9995
-	# Hors du trou : la balle retombe sur le gazon
-	if d >= HOLE_R and zc <= BALL_R:
-		zc = BALL_R
-		if vz < -0.3:
-			vz = -vz * 0.25 # petit rebond
-		else:
-			vz = 0.0
-			in_cup = false # elle roule de nouveau : ressortie du trou
-			lip = true
-			horseshoe = _swept > deg_to_rad(100.0)
-	# Au fond, ou assez bas pour ne plus pouvoir ressortir : dans le trou
-	if zc < -BALL_R * 0.6 or zc < -CUP_DEPTH + BALL_R:
+	var st := _cup.step(DT)
+	x = green.hole_x + _cup.x
+	y = green.hole_y + _cup.y
+	zc = _cup.zc
+	vx = _cup.vx
+	vy = _cup.vy
+	vz = _cup.vz
+	if st == Cup.State.OUT:
+		in_cup = false
+		lip = true
+		horseshoe = _cup.horseshoe()
+		var q := _cup.roll_velocity() # ressortie avec un reste d'effet : elle glisse un peu avant de rouler
+		qx = q.x
+		qy = q.y
+		sliding = true
+	elif st == Cup.State.HOLED:
 		holed = true
 		rolling = false
 		in_cup = false

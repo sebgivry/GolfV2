@@ -42,10 +42,18 @@ const DEFAULT_LEVEL := 1
 enum Kind { PUTT, FULL }
 ## Type de coup complet
 ## (l'ordre ne change jamais : il est enregistré dans les coups rejoués par le serveur)
-enum Style { FULL, PUNCH, LOB, CHIP, BUMP }
-const STYLE_NAMES := ["Complet", "Punch", "Lob", "Chip", "Roulé"]
-const STYLE_DETAILS := ["Élan complet", "Balle basse sous le vent", "Haute et molle, s'arrête vite",
-	"Petit coup près du green : vole un peu, roule", "Balle rasante qui roule jusqu'au trou"]
+## Les types de coups usuels des jeux de golf actuels : complet, punch (sous les branches, sous le
+## vent), rasant (bois ou long fer très bas), pitch (approche haute qui mord), lob (très haute),
+## chip, roulé (bump and run) et explosion (sortie de fosse).
+enum Style { FULL, PUNCH, LOB, CHIP, BUMP, PITCH, SPLASH, STINGER }
+const STYLE_NAMES := ["Complet", "Punch", "Lob", "Chip", "Roulé", "Pitch", "Explosion", "Rasant"]
+const STYLE_DETAILS := ["Élan complet", "Balle basse sous le vent ou les branches", "Très haute et molle, s'arrête vite",
+	"Petit coup près du green : vole un peu, roule", "Balle rasante qui roule jusqu'au trou",
+	"Approche haute avec effet : se pose et mord", "Dans le sable : la balle sort avec le sable, haute et courte",
+	"Bois ou long fer très bas et perçant : roule loin"]
+## Portées de la jauge pour les coups courts autour du green (%) : la même montée de 1,7 s couvre moins de distance, donc
+## un mini chip se dose. À pleine portée, un chip de 3 verges tombait dans le premier dixième de la jauge (vidéo du 26 déc.).
+const REACHES := [100, 50, 25]
 const CTL_MAX := 2 ## réglage de l'effet : de -2 à +2
 
 var kind := Kind.PUTT
@@ -53,6 +61,7 @@ var club := 0 ## index dans Clubs.LIST (coup complet seulement)
 var boost := false ## coup puissant (ancien réglage, plus proposé dans le jeu)
 var difficulty := 2 ## niveau de difficulté (0 à 3, voir LEVELS); 2 = Pro, la référence de la physique
 var style := Style.FULL
+var reach := 100 ## portée de la jauge, en % de la distance du coup (REACHES)
 var spin_ctl := 0 ## rétro-effet : -2 (moins) à +2 (plus)
 var side_ctl := 0 ## effet de côté : -2 (draw, courbe à gauche) à +2 (fade, courbe à droite)
 ## Mode expert : le tracé de la ligne (x, y, t en ms, dans un carré de 0 à 1000). Vide = mode simple.
@@ -63,6 +72,8 @@ var aim_urad := 0
 var mode_ft := 50
 var up_us := 0
 var down_us := 0
+## Choix du joueur si ce coup finit dans l'eau (Relief.AUTO, REPLAY, LATERAL, LINE), noté après le coup.
+var relief := 0
 
 
 static func make_full(p_aim_rad: float, p_club: int, p_up_us: int, p_down_us: int, p_boost := false,
@@ -94,22 +105,31 @@ static func make(p_aim_rad: float, p_mode_ft: int, p_up_us: int, p_down_us: int)
 func is_valid() -> bool:
 	if difficulty < 0 or difficulty >= LEVELS.size():
 		return false
+	if relief < Relief.AUTO or relief > Relief.LINE:
+		return false
 	if up_us <= 0 or up_us >= UP_US or down_us < 0 or down_us - down_time_us() > over_us():
 		return false
 	if kind == Kind.PUTT:
-		return mode_ft in MODES and not boost and style == Style.FULL and spin_ctl == 0 and side_ctl == 0 and line.is_empty()
+		return mode_ft in MODES and not boost and style == Style.FULL and reach == 100 and spin_ctl == 0 and side_ctl == 0 and line.is_empty()
 	if club <= 0 or club >= Clubs.count() or absi(spin_ctl) > CTL_MAX or absi(side_ctl) > CTL_MAX:
+		return false
+	if not reach in REACHES or reach != 100 and not short_style(style):
 		return false
 	if not line.is_empty() and (not SwingTrace.line_is_valid(line) or not SwingTrace.is_valid(trace)):
 		return false
 	return style_allowed(style, club)
 
 
-## Le lob se joue seulement avec un cocheur; le punch, pas avec un bois.
+## Quel bâton pour quel coup : le lob et l'explosion avec un cocheur, le pitch avec un fer 9 ou un
+## cocheur, le rasant avec un bois, l'hybride ou un long fer, le punch pas avec un bois.
 static func style_allowed(p_style: Style, p_club: int) -> bool:
 	match p_style:
-		Style.LOB:
+		Style.LOB, Style.SPLASH:
 			return Clubs.is_wedge(p_club)
+		Style.PITCH:
+			return p_club >= 10
+		Style.STINGER:
+			return p_club >= 1 and p_club <= 6
 		Style.PUNCH:
 			return p_club >= 4
 		Style.CHIP: # fers et cocheurs
@@ -119,16 +139,33 @@ static func style_allowed(p_style: Style, p_club: int) -> bool:
 	return true
 
 
-## Les coups qui ont du sens ici, selon la distance au drapeau (m) et le lie (comme dans les
-## jeux de golf réalistes : on ne propose pas un roulé à 150 m ni un punch dans une fosse).
+## Petits coups dont la jauge a plusieurs portées.
+static func short_style(p_style: Style) -> bool:
+	return p_style in [Style.CHIP, Style.BUMP, Style.PITCH, Style.LOB]
+
+
+## Les coups qui ont du sens ici, selon la distance au drapeau (m) et le lie (comme dans les jeux
+## de golf actuels : pas de roulé à 150 m, pas de rasant dans le rough, l'explosion dans le sable).
+## Le premier est celui qu'on propose d'office.
 static func styles_for(dist_m: float, lie: int) -> Array:
-	if lie == Course.Surface.SAND:
-		return [Style.FULL, Style.LOB] if dist_m < 60.0 else [Style.FULL]
+	match lie:
+		Course.Surface.SAND:
+			return [Style.SPLASH, Style.FULL] if dist_m < 60.0 else [Style.FULL]
+		Course.Surface.ROUGH, Course.Surface.DEEP_ROUGH:
+			# Dans l'herbe haute, la balle ne roule pas bien : pas de roulé ni de rasant
+			if dist_m < 35.0:
+				return [Style.CHIP, Style.PITCH, Style.LOB, Style.FULL]
+			if dist_m < 100.0:
+				return [Style.FULL, Style.PITCH, Style.PUNCH, Style.LOB]
+			return [Style.FULL, Style.PUNCH]
+		Course.Surface.FRINGE:
+			return [Style.CHIP, Style.BUMP, Style.PITCH, Style.LOB] if dist_m < 35.0 \
+				else [Style.FULL, Style.PITCH, Style.PUNCH, Style.LOB]
 	if dist_m < 35.0:
-		return [Style.CHIP, Style.BUMP, Style.LOB, Style.FULL]
+		return [Style.CHIP, Style.BUMP, Style.PITCH, Style.LOB, Style.FULL]
 	if dist_m < 100.0:
-		return [Style.FULL, Style.PUNCH, Style.LOB]
-	return [Style.FULL, Style.PUNCH]
+		return [Style.FULL, Style.PITCH, Style.PUNCH, Style.LOB]
+	return [Style.FULL, Style.PUNCH, Style.STINGER]
 
 
 ## Difficulté de la jauge : plus le coup est difficile, plus elle redescend vite.
@@ -143,6 +180,12 @@ func speed_factor() -> float:
 		k *= 0.85
 	elif style == Style.LOB:
 		k *= 0.55
+	elif style == Style.STINGER:
+		k *= 0.8 # balle basse avec un long bâton : délicat
+	elif style == Style.PITCH:
+		k *= 0.85
+	elif style == Style.SPLASH:
+		k *= 0.85
 	elif style == Style.CHIP or style == Style.BUMP:
 		k *= 0.95 # petit geste : à peine plus difficile qu'un putt
 	# Effet demandé : la jauge va plus vite, encore plus avec un long bâton (qui donne plus d'effet)
@@ -181,8 +224,11 @@ func aim() -> float:
 ## Niveau de la jauge à la 2e touche (0 à 1).
 func level() -> float:
 	var lv := float(up_us) / float(UP_US)
-	if kind == Kind.FULL and lv >= FULL_SNAP:
-		return 1.0
+	if kind == Kind.FULL:
+		if reach != 100:
+			return lv * reach / 100.0
+		if lv >= FULL_SNAP:
+			return 1.0
 	return lv
 
 
@@ -212,9 +258,9 @@ func face_error() -> float:
 
 
 func to_dict() -> Dictionary:
-	return {"kind": kind, "club": club, "boost": boost, "difficulty": difficulty, "style": style, "spin_ctl": spin_ctl, "side_ctl": side_ctl,
+	return {"kind": kind, "club": club, "boost": boost, "difficulty": difficulty, "style": style, "reach": reach, "spin_ctl": spin_ctl, "side_ctl": side_ctl,
 		"aim_urad": aim_urad, "mode_ft": mode_ft, "trace": Array(trace), "line": Array(line), "touch": touch,
-		"up_us": up_us, "down_us": down_us}
+		"up_us": up_us, "down_us": down_us, "relief": relief}
 
 
 static func from_dict(d: Dictionary) -> Shot:
@@ -224,6 +270,7 @@ static func from_dict(d: Dictionary) -> Shot:
 	s.boost = bool(d.get("boost", false))
 	s.difficulty = int(d.get("difficulty", 2))
 	s.style = int(d.get("style", Style.FULL)) as Style
+	s.reach = int(d.get("reach", 100))
 	s.spin_ctl = int(d.get("spin_ctl", 0))
 	s.side_ctl = int(d.get("side_ctl", 0))
 	s.trace = PackedInt32Array(d.get("trace", []))
@@ -233,4 +280,5 @@ static func from_dict(d: Dictionary) -> Shot:
 	s.mode_ft = int(d.get("mode_ft", 0))
 	s.up_us = int(d.get("up_us", 0))
 	s.down_us = int(d.get("down_us", 0))
+	s.relief = int(d.get("relief", 0))
 	return s

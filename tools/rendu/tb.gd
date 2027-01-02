@@ -17,7 +17,7 @@ func _process(_d):
 		Terrain.build(main.world.course, n, main.world._terrain_mat)
 		print("TERRAIN ", Time.get_ticks_msec() - t, " ms")
 		t = Time.get_ticks_msec()
-		Forest.build(main.world.course, main.world.ground, n, null, null, null, null)
+		Forest.build(main.world.course, main.world.ground, n, null)
 		print("FOREST ", Time.get_ticks_msec() - t, " ms")
 		quit()
 	return false

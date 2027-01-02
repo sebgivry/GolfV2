@@ -627,7 +627,7 @@ def sample_heights(hg, pts):
     return ndimage.map_coordinates(a, [rows, cols], order=3, mode='nearest')
 
 
-def horizon():
+def horizon(alt=215.0):
     """Horizon réel : pour chaque direction (tous les 2°), l'angle au-dessus de l'œil du plus haut relief
     dans trois bandes de distance (0,8-3 km, 3-10 km, 10-45 km), d'après SRTM 90 m.
     Le jeu dessine chaque bande comme une couronne de collines qui garde ces angles."""
@@ -636,7 +636,7 @@ def horizon():
         return None
     with open(path) as f:
         d = json.load(f)
-    eye = 215.0 + 1.7  # altitude moyenne du club + yeux du golfeur
+    eye = alt + 1.7  # altitude moyenne du club + yeux du golfeur
     R = 6371000.0
     bands = [(800, 3000), (3000, 10000), (10000, 46000)]
     nd = len(d['dist'])
@@ -657,42 +657,17 @@ def horizon():
             'source': 'SRTM 90 m (NASA, domaine public)'}
 
 
-def main():
-    os.makedirs(OUT, exist_ok=True)
-    g = gather()
-    mnt = load_mnt1()
-    if mnt is not None:
-        refine_greens(g, mnt)
-        refine_bunkers(g, mnt)
-    lid = None
-    pads = []
-    bushes = []
-    if os.path.exists(os.path.join(SRC, 'lidar_canopee.png')):
-        lid = lidar_routing.Lidar(SRC, xy)
-        pads = detect_pads(mnt, g) if mnt is not None else []
-        routes = lidar_routing.route_holes(g, lid, PAR, WHITE, BLUE, YD, g['club'], pads)
-        tees = {h: routes[h][0] for h in routes}
-        if os.environ.get('LONGCHAMP_TRACE'):
-            with open(os.environ['LONGCHAMP_TRACE'], 'w') as fo:
-                json.dump({h: routes[h][1] for h in routes}, fo)
-        fws = make_path_fairways(g, routes, lid)
-        trees = lidar_trees(lid, g) or canopy_trees(lid, g)
-        bushes = shrubs(lid)
-    else:
-        routes = None
-        tees = place_tees(g)
-        fws = make_fairways(g, tees)
-        trees = all_trees(g)
-    hg = heights_global(mnt, 1.5)  # relief du parcours
+def lieu(T):
+    return {'depart_latlon': [round(LAT0 + T[1] / KY, 7), round(LON0 + T[0] / KX, 7)]}
+
+
+def ecrire_trous(g, tees, axes, fws, trees, bushes, all_rocks, other_tees, hg, lid=None, recul=None, degage=(), lieu=lieu,
+                 trous=range(1, 19)):
+    """Écrit les cartes de chaque trou et rend leurs fiches (course.json). Partagé avec tools/parcours/construire.py.
+    recul : m de carte derrière le départ, par trou (tertres reculés) ; degage : formes sans arbres en plus des couloirs."""
     hgg = hg  # greens : même relief (lissé sur 1,5 m : le bruit du LiDAR ferait zigzaguer la balle)
-    all_rocks = rocks(g)
     holes = []
-    other_tees = {h: tee_box(np.array(tees[h]), (np.array(gcen(g, h)) - np.array(tees[h])) /
-                             np.linalg.norm(np.array(gcen(g, h)) - np.array(tees[h]))) for h in tees}
-    # Tous les vrais tertres du LiDAR (départs avant, arrière...) sont tondus comme des départs
-    for i, pd in enumerate(pads):
-        other_tees['tertre%d' % i] = pd['poly']
-    for h in range(1, 19):
+    for h in trous:
         T = np.array(tees[h])
         pin = np.array(g['pins'][h])
         G = np.array(gcen(g, h))
@@ -737,9 +712,10 @@ def main():
             py -= gyd / n * 0.1
 
         # Carte des surfaces
-        mx0, my0 = -MAP_SIDE, -MAP_BACK
+        back = (recul or {}).get(h, MAP_BACK)
+        mx0, my0 = -MAP_SIDE, -back
         nx = int(2 * MAP_SIDE / MAP_RES)
-        ny = int(math.ceil((L + MAP_BACK + MAP_FRONT) / MAP_RES))
+        ny = int(math.ceil((L + back + MAP_FRONT) / MAP_RES))
         view = Polygon([(mx0 - 20, my0 - 20), (-mx0 + 20, my0 - 20), (-mx0 + 20, my0 + ny * MAP_RES + 20),
                         (mx0 - 20, my0 + ny * MAP_RES + 20)])
         fair = [loc(fws[k]) for k in fws] + [loc(other_tees[k]) for k in other_tees if k != h]
@@ -775,9 +751,9 @@ def main():
         Image.fromarray(np.dstack(chans), 'RGBA').save(os.path.join(OUT, 'trou_%02d_carte.bin' % h), 'PNG', optimize=True)
 
         # Relief (m), maille de 2 m, au-delà de la carte pour le décor; au cm près, relatif au départ
-        hx0, hy0 = -280.0, -160.0
+        hx0, hy0 = -280.0, -100.0 - back
         hnx = int(560 / H_STEP) + 1
-        hny = int((L + 360) / H_STEP) + 1
+        hny = int((L + 200 - hy0) / H_STEP) + 1
         jj, ii = np.mgrid[0:hny, 0:hnx]
         lx, ly = hx0 + ii * H_STEP, hy0 + jj * H_STEP
         pts = T + lft * lx.reshape(-1, 1) + f * ly.reshape(-1, 1)
@@ -808,8 +784,7 @@ def main():
         ob = max(ob.geoms, key=lambda p: p.area) if hasattr(ob, 'geoms') else ob
         # Arbres visibles depuis ce trou, à au moins 4 m du jeu (allée, green, sable, eau)
         # ... et rien entre le départ et le green (le couloir du trou reste dégagé)
-        axes = {k: (routes[k][1] if routes else [tees[k], gcen(g, k)]) for k in tees}
-        corridor = unary_union([LineString(axes[k]).buffer(14.0 if k == h else 9.0) for k in tees])
+        corridor = unary_union([LineString(axes[k]).buffer(14.0 if k == h else 9.0) for k in tees] + list(degage))
         clear = unary_union([fws[k].buffer(4) for k in fws] + [g['green_of'][h].buffer(8), corridor, Point(T).buffer(18.0)] +
                             [b.buffer(2) for b in g['bunkers']] + [g['water_all'].buffer(2)] +
                             [other_tees[k].buffer(6) for k in other_tees])
@@ -827,7 +802,7 @@ def main():
             if abs(q[0]) < 230 and -110 < q[1] < L + 200 and not clear.contains(Point(t[:2])):
                 if len(t) > 2:
                     # vrai arbre (LiDAR) : [x, y, espèce (0 = conifère), taille, hauteur (m), rayon de la couronne (m)]
-                    tl.append([round(q[0], 1), round(q[1], 1), 0 if t[4] else 1 + rng.randrange(3),
+                    tl.append([round(q[0], 1), round(q[1], 1), (t[5] if len(t) > 5 else 0 if t[4] else 1 + rng.randrange(3)),
                                round(t[2] / 14.5, 2), round(t[2], 1), round(t[3], 1)])
                 else:
                     tl.append([round(q[0], 1), round(q[1], 1), rng.randrange(4), round(0.75 + rng.random() * 0.5, 2)])
@@ -835,13 +810,13 @@ def main():
         bl = []
         from shapely.prepared import prep
         no_bush = prep(unary_union([clear_play.buffer(1.5), Point(T).buffer(12.0), g['water_all'].buffer(1.0)]))
-        for x3, y3, h3 in bushes:
+        for x3, y3, h3, *fleur in bushes:
             q = locp((x3, y3))
             if abs(q[0]) < 200 and -100 < q[1] < L + 150 and not no_bush.contains(Point(x3, y3)):
-                bl.append([round(q[0], 1), round(q[1], 1), round(h3, 1)])
+                bl.append([round(q[0], 1), round(q[1], 1), round(h3, 1)] + fleur)
 
         # Éclairage précalculé (mêmes hauteurs d'arbres que game/course_view.gd, _add_map_trees)
-        snx, sny = int(2 * MAP_SIDE / SHADE_RES), int(math.ceil((L + MAP_BACK + MAP_FRONT) / SHADE_RES))
+        snx, sny = int(2 * MAP_SIDE / SHADE_RES), int(math.ceil((L + back + MAP_FRONT) / SHADE_RES))
         sun_img = Image.new('L', (snx, sny), 0)
         ao_img = Image.new('L', (snx, sny), 0)
         ds, da = ImageDraw.Draw(sun_img), ImageDraw.Draw(ao_img)
@@ -875,7 +850,7 @@ def main():
             'longueur': round(L, 2),
             'altitude_depart': round(h_tee, 2),
             'longueur_jeu': round(LineString(axes[h]).length, 2),  # mesurée le long de l'allée
-            'depart_latlon': [round(LAT0 + T[1] / KY, 7), round(LON0 + T[0] / KX, 7)],
+            **lieu(T),
             'cap_deg': round(math.degrees(math.atan2(f[0], f[1])) % 360, 1),
             'green': {'cx': round(gcx, 3), 'cy': round(gcy, 3), 'w': gw, 'h': gh, 'res': GREEN_RES,
                       'echelle': GREEN_SCALE, 'image': 'trou_%02d_green.bin' % h,
@@ -895,6 +870,44 @@ def main():
             'axe': [[round(v, 1) for v in locp(p)] for p in axes[h]],
         })
         print('trou %2d  normale %d  %3.0f v  %d arbres  %d plans d\'eau' % (h, PAR[h - 1], L / YD, len(tl), len(ponds)))
+    return holes
+
+
+def main():
+    os.makedirs(OUT, exist_ok=True)
+    g = gather()
+    mnt = load_mnt1()
+    if mnt is not None:
+        refine_greens(g, mnt)
+        refine_bunkers(g, mnt)
+    lid = None
+    pads = []
+    bushes = []
+    if os.path.exists(os.path.join(SRC, 'lidar_canopee.png')):
+        lid = lidar_routing.Lidar(SRC, xy)
+        pads = detect_pads(mnt, g) if mnt is not None else []
+        routes = lidar_routing.route_holes(g, lid, PAR, WHITE, BLUE, YD, g['club'], pads)
+        tees = {h: routes[h][0] for h in routes}
+        if os.environ.get('LONGCHAMP_TRACE'):
+            with open(os.environ['LONGCHAMP_TRACE'], 'w') as fo:
+                json.dump({h: routes[h][1] for h in routes}, fo)
+        fws = make_path_fairways(g, routes, lid)
+        trees = lidar_trees(lid, g) or canopy_trees(lid, g)
+        bushes = shrubs(lid)
+    else:
+        routes = None
+        tees = place_tees(g)
+        fws = make_fairways(g, tees)
+        trees = all_trees(g)
+    hg = heights_global(mnt, 1.5)  # relief du parcours
+    all_rocks = rocks(g)
+    other_tees = {h: tee_box(np.array(tees[h]), (np.array(gcen(g, h)) - np.array(tees[h])) /
+                             np.linalg.norm(np.array(gcen(g, h)) - np.array(tees[h]))) for h in tees}
+    # Tous les vrais tertres du LiDAR (départs avant, arrière...) sont tondus comme des départs
+    for i, pd in enumerate(pads):
+        other_tees['tertre%d' % i] = pd['poly']
+    axes = {k: (routes[k][1] if routes else [tees[k], gcen(g, k)]) for k in tees}
+    holes = ecrire_trous(g, tees, axes, fws, trees, bushes, all_rocks, other_tees, hg, lid)
     with open(os.path.join(OUT, 'course.json'), 'w') as fo:
         json.dump({
             'nom': 'Longchamp (Sherbrooke)',

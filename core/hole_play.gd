@@ -20,6 +20,9 @@ var putt: PuttSim
 var flight: FlightSim
 var last_x := 0.0 ## position avant le dernier coup (pour le hors limites)
 var last_y := 0.0
+var entry_x := 0.0 ## dernier point hors de l'eau pendant le coup (où la balle a franchi le bord)
+var entry_y := 0.0
+var relief_pending := false ## balle à l'eau : le joueur n'a pas encore choisi d'où il joue (choose_relief)
 var penalty := "" ## message de pénalité du dernier coup, s'il y en a une
 
 
@@ -44,9 +47,9 @@ static func full_hole(p_seed: int, pin_seed := 0) -> HolePlay:
 
 
 ## Le trou n (1 à 18) d'un vrai parcours (data/<layout>/), avec les drapeaux de la ronde.
-static func map_hole(p_layout: String, n: int, pin_seed := 0) -> HolePlay:
+static func map_hole(p_layout: String, n: int, pin_seed := 0, tee := "blancs") -> HolePlay:
 	var h := HolePlay.new()
-	h.course = Course.from_map(p_layout, n, pin_seed)
+	h.course = Course.from_map(p_layout, n, pin_seed, tee)
 	if pin_seed != 0:
 		h.course.set_pin(pin_seed)
 	h.green = h.course.green
@@ -127,6 +130,9 @@ func begin(shot: Shot) -> String:
 	strokes += 1
 	last_x = x
 	last_y = y
+	entry_x = x
+	entry_y = y
+	relief_pending = false
 	penalty = ""
 	putt = null
 	flight = null
@@ -170,11 +176,14 @@ func _sync() -> void:
 	elif flight != null:
 		x = flight.x
 		y = flight.y
+	if course != null and course.water_q(x, y) >= 1.0:
+		entry_x = x
+		entry_y = y
 
 
 func _settle(p_holed: bool) -> void:
 	holed = p_holed
-	if flight != null and flight.in_water:
+	if (flight != null and flight.in_water) or (putt != null and putt.in_water):
 		# Dans l'eau : 1 coup de pénalité, balle déposée près de l'endroit où elle est entrée
 		splash_x = x
 		splash_y = y
@@ -183,6 +192,10 @@ func _settle(p_holed: bool) -> void:
 		x = p.x
 		y = p.y
 		penalty = "Dans l'eau ! 1 coup de pénalité, balle déposée au bord."
+		relief_pending = true
+		var wanted := shots[-1].relief # coup rejoué (serveur, reprise) : le choix du joueur est déjà connu
+		if wanted != Relief.AUTO and choose_relief(wanted):
+			relief_pending = false
 		return
 	if course != null and not holed and course.out_of_bounds(x, y):
 		# Hors limites : coup et distance (1 coup de pénalité, on rejoue de l'endroit précédent)
@@ -190,6 +203,29 @@ func _settle(p_holed: bool) -> void:
 		x = last_x
 		y = last_y
 		penalty = "Hors limites : 1 coup de pénalité, on rejoue du même endroit."
+
+
+## Où serait la balle avec ce choix (Relief.NONE : impossible ici). Après une balle à l'eau seulement.
+func relief_spot(kind: int) -> Vector2:
+	return Relief.spot(course, kind, Vector2(last_x, last_y), Vector2(entry_x, entry_y))
+
+
+## Balle à l'eau : pose la balle selon le choix du joueur. Il peut changer d'idée jusqu'au coup suivant ou
+## jusqu'à confirm_relief. La pénalité est déjà comptée. Faux si ce choix est impossible.
+func choose_relief(kind: int) -> bool:
+	if not relief_pending:
+		return false
+	var p := relief_spot(kind)
+	if p == Relief.NONE:
+		return false
+	x = p.x
+	y = p.y
+	shots[-1].relief = kind
+	return true
+
+
+func confirm_relief() -> void:
+	relief_pending = false
 
 
 ## Joue un coup jusqu'au bout, d'un coup (serveur, tests).
