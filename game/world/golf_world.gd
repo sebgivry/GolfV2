@@ -1081,7 +1081,8 @@ func _update_golfer(g: Node, play: HolePlay, putting: bool, moving: bool, holed:
 	var show: bool = g.view3d and not putting and not holed and flyover_t < 0.0 and play.putt == null
 	grass.visible = false
 	if show and not moving and course != null:
-		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height, course.surface_at)
+		grass.place(play.x, play.y, course.surface_at(play.x, play.y), vis_height, course.surface_at,
+			course.map.paille if course.map != null else Callable())
 	if not show:
 		golfer.visible = false
 		return

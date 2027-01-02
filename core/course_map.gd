@@ -47,6 +47,8 @@ var green_h := 26.0
 var green_img: Image
 var green_res := 0.125
 var green_scale := 16.0
+var _paille: Image = null
+var _paille_lue := false
 var pin := Vector2.ZERO
 var pins := PackedVector2Array() ## endroits permis pour le drapeau (vide : partout où c'est assez plat)
 ## Vraie altitude du green (LiDAR), relative à green_ref, grille de gres m sur le rectangle du green.
@@ -162,6 +164,20 @@ func add_tee(p: Vector2) -> void:
 			var k := (j * mnx + i) * 4 + Ch.FAIRWAY
 			map_bytes[k] = mini(map_bytes[k], clampi(roundi(sd * mscale + 128.0), 0, 255))
 	map = Image.create_from_data(mnx, mny, false, map.get_format(), map_bytes)
+
+
+## Part du sol couverte d'aiguilles de pin en (x, y), de 0 à 1 (tools/parcours/paille.py ; visuel seulement).
+func paille(x: float, y: float) -> float:
+	if not _paille_lue:
+		_paille_lue = true
+		var path := ROOT + course_name + "/trou_%02d_paille.bin" % hole
+		if FileAccess.file_exists(path):
+			_paille = image(path)
+	if _paille == null:
+		return 0.0
+	var i := floori(x - mx0)
+	var j := floori(y - my0)
+	return _paille.get_pixel(i, j).r if i >= 0 and j >= 0 and i < _paille.get_width() and j < _paille.get_height() else 0.0
 
 
 static func image(path: String) -> Image:

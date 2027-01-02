@@ -18,6 +18,8 @@ const LIE := {
 	Course.Surface.DEEP_ROUGH: [0.11, Color(0.255, 0.375, 0.178)],
 }
 
+const AIGUILLES := Color(0.44, 0.30, 0.18)
+
 var _key := Vector3(INF, INF, INF)
 var short_off := false ## style « dessin » : pas de brins sur l'herbe rase (allée, départ, collet), gazon lisse
 var _mat := ShaderMaterial.new()
@@ -85,7 +87,7 @@ func set_shade(tex: Texture2D, origin: Vector2, size: Vector2) -> void:
 
 ## Pose l'herbe autour de la balle. surface : Course.Surface du lie; height : Callable(x, y) -> hauteur;
 ## surface_at : Callable(x, y) -> Course.Surface (sinon, la surface du lie partout).
-func place(x: float, y: float, surface: int, height: Callable, surface_at := Callable()) -> void:
+func place(x: float, y: float, surface: int, height: Callable, surface_at := Callable(), paille := Callable()) -> void:
 	if not LIE.has(surface) and not surface_at.is_valid():
 		visible = false
 		return
@@ -122,11 +124,18 @@ func place(x: float, y: float, surface: int, height: Callable, surface_at := Cal
 		if lie[0] < 0.03 and (r > 0.5 or short_off):
 			continue
 		var h: float = lie[0] * h_rand * (1.0 - r * r)
+		var aiguille := paille.is_valid() and float(paille.call(px, py)) > 0.5
+		if aiguille: # sous les pins : des aiguilles sèches, fines et couchées
+			h *= 0.9
+			wide *= 0.3
+			lean_a = 0.9 + lean_a
 		var b := Basis(lean_axis, lean_a) * Basis(Vector3.UP, l.y) * Basis.from_scale(Vector3(wide, maxf(h, 0.001), 1.0))
 		mm.set_instance_transform(n, Transform3D(b, Vector3(px, height.call(px, py) - 0.004, py)))
 		var c: Color = lie[1]
 		if short_off:
 			c = c * Color(0.86, 0.95, 0.80)
+		if aiguille:
+			c = AIGUILLES
 		mm.set_instance_color(n, Color(c.r * t, c.g * t * tg, c.b * t * tb, phase))
 		n += 1
 	mm.visible_instance_count = n
