@@ -1616,7 +1616,7 @@ func test_sounds() -> void:
 	for k: String in Sound.SFX:
 		for s in Sound.SFX[k]:
 			check(s is AudioStreamOggVorbis and s.get_length() > 0.03, "bruitage « %s » lisible" % k)
-	check(Sound.club_sound(1) == "bois1" and Sound.club_sound(4) == "bois" and Sound.club_sound(5) == "fer"
+	check(Sound.club_sound(1) == "bois1" and Sound.club_sound(3) == "bois" and Sound.club_sound(4) == "hybride" and Sound.club_sound(5) == "fer"
 		and Sound.club_sound(10) == "fer" and Sound.club_sound(11) == "cocheur", "le son suit le bâton")
 	check(Sound.putt_db(0.5) < Sound.putt_db(5.0) and Sound.putt_db(40.0) <= -3.0, "putt : plus fort = plus sonore")
 	check(Sound.wind_db(0.0) < Sound.wind_db(3.0) and Sound.wind_db(3.0) < Sound.wind_db(8.0), "vent : plus fort = plus sonore")
