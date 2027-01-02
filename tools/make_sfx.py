@@ -1,22 +1,23 @@
 """Génère les bruitages du jeu (audio/sfx/*.ogg et audio/ambiance_*.ogg).
 
 Deux ingrédients :
-  - de vrais enregistrements du domaine public (CC0) : gazon, bois, métal, neige tassée, pierres qui
-    tombent dans l'eau, feuilles, oiseaux, vent (liste et auteurs dans CREDITS.md) ;
-  - une synthèse par modes de vibration pour ce qu'aucun enregistrement libre ne donnait : la face du
-    bâton contre la balle, la coupe en plastique, le sifflement de l'élan.
+  - de vrais enregistrements du domaine public (CC0), liste et auteurs dans CREDITS.md : de vraies
+    frappes de golf, une vraie balle qui tombe dans une vraie coupe, des élans, du gazon, du bois, du
+    métal, des pierres qui tombent dans l'eau, des feuilles, des oiseaux, du vent ;
+  - un peu de synthèse par modes de vibration pour le reste (sortie de sable, poteau).
 
 Préparer les sources (hors du dépôt), puis lancer :
   git clone --depth 1 https://github.com/karolpiczak/esc-50 ESC
   git clone --depth 1 https://github.com/Boyquotes/kenney-impact-sounds-for-godot KENNEY
-  python3 tools/make_sfx.py ESC KENNEY
+  python3 tools/make_sfx.py ESC KENNEY GOLF
+Les frappes (dossier GOLF) sont téléchargées de Freesound au premier lancement.
 Il faut numpy, scipy et ffmpeg (avec libvorbis)."""
-import glob, os, subprocess, sys
+import glob, os, subprocess, sys, urllib.request
 import numpy as np
 from scipy.signal import butter, sosfilt, sosfiltfilt
 
 SR = 44100
-ESC, KENNEY = sys.argv[1], sys.argv[2]
+ESC, KENNEY, GOLF = sys.argv[1:4]
 AUDIO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "audio")
 OUT = os.path.join(AUDIO, "sfx")
 os.makedirs(OUT, exist_ok=True)
@@ -37,6 +38,20 @@ def esc(clip, a=0.0, b=5.0):
 def kenney(name, i):
     hits = sorted(glob.glob(os.path.join(KENNEY, "**", "*%s_%03d.ogg" % (name, i)), recursive=True))
     return norm(fades(read(hits[0]), 0, 0.04))
+
+
+# Extraits Freesound, tous CC0 : numéro du son -> numéro de l'auteur (pour l'adresse du fichier)
+FREESOUND = {75205: 482913, 75206: 482913, 75208: 482913, 75210: 482913, 75212: 482913, 75213: 482913, 75214: 482913,
+             75215: 482913, 75217: 482913, 75218: 482913, 119451: 1990688, 402994: 5632532, 593482: 12595642,
+             593483: 12595642, 595067: 12596087, 622414: 2911101, 622415: 2911101}
+
+
+def golf(n):
+    path = os.path.join(GOLF, "%d.mp3" % n)
+    if not os.path.exists(path):
+        os.makedirs(GOLF, exist_ok=True)
+        urllib.request.urlretrieve("https://cdn.freesound.org/previews/%d/%d_%d-hq.mp3" % (n // 1000, n, FREESOUND[n]), path)
+    return read(path)
 
 
 def norm(x, peak=1.0):
@@ -127,58 +142,85 @@ def save(name, x, peak=0.8, q=5, folder=OUT):
 
 # ------------------------------------------------------------------ frappe
 def crack(tau, lo, hi):
-    """Le claquement sec de la balle qui s'écrase sur la face (0,45 ms de contact)."""
+    """Un claquement sec et très bref."""
     return norm(band(noise(0.06), lo, hi) * decay(int(0.06 * SR), tau, 0.0001))
 
 
-BALL = [(980, 0.8, 0.006), (1650, 0.7, 0.005), (2350, 0.45, 0.004)]  # la balle elle-même : le « toc » plein
-# Tête creuse en titane : énergie centrée vers 4,5 kHz, environ 0,2 s en tout
-DRIVER = [(2650, 0.35, 0.016), (3420, 0.7, 0.024), (4480, 1.0, 0.030), (5230, 0.55, 0.020), (6350, 0.4, 0.013), (7900, 0.2, 0.008)]
-WOOD = [(2150, 0.5, 0.012), (3050, 0.9, 0.018), (3980, 0.8, 0.018), (5150, 0.4, 0.012), (6700, 0.2, 0.007)]
-# Fer forgé, plein : presque pas de résonance, un clic compact
-IRON = [(1850, 0.7, 0.006), (2780, 1.0, 0.008), (3900, 0.5, 0.007), (5600, 0.3, 0.005)]
-WEDGE = [(1500, 0.8, 0.006), (2300, 0.9, 0.006), (3300, 0.4, 0.005)]
+def level(x, target, peak=0.85):
+    """Même force à l'oreille pour toutes les prises : on écrase la pointe juste assez pour que les 100 ms les
+    plus fortes (entre 300 Hz et 8 kHz, ce qu'un téléphone restitue) atteignent `target` dB."""
+    def loud(y):
+        z = band(y, 300, 8000) ** 2
+        return 10 * np.log10(np.convolve(np.concatenate([z, np.zeros(SR // 10)]), np.ones(SR // 10) / (SR // 10)).max() + 1e-12)
+    lo, hi = 0.3, 3.0  # au-delà, la frappe se met à grésiller
+    for _ in range(14):
+        mid = (lo + hi) / 2
+        if loud(norm(np.tanh(norm(x, mid)), peak)) < target:
+            lo = mid
+        else:
+            hi = mid
+    y = norm(np.tanh(norm(x, lo)), peak)
+    return y * min(1.0, 10 ** ((target - loud(y)) / 20))
+
+
+def strike(n, near, dur, low=110, rate=1.0):
+    """Une vraie frappe, coupée 2 ms avant le choc le plus fort autour de `near` (s), pour tomber pile à
+    l'impact. Le fond de l'enregistrement est fondu dans la queue du son."""
+    x = band(golf(n), low)
+    a = max(0, int((near - 0.06) * SR))
+    k = a + int(np.argmax(np.abs(x[a:a + int(0.14 * SR)])))
+    # début du choc : dernier instant calme avant la crête
+    e = np.abs(x[max(0, k - int(0.008 * SR)):k + 1])
+    k = k - len(e) + 1 + int(np.argmax(e > 0.25 * e[-1]))
+    x = x[max(0, k - int(0.002 * SR)):k + int(dur * SR)]
+    if rate != 1.0:
+        x = np.interp(np.arange(0, len(x) - 1, rate), np.arange(len(x)), x)
+    t = np.arange(len(x)) / SR
+    x = x * np.minimum(1, np.exp(-(t - 0.12) / (dur * 0.35)))
+    return fades(x, 0.001, dur * 0.3)
+
+
+def strike_cup(near, dur, search=0.06):
+    x = band(golf(593482), 120)
+    a = int((near - search) * SR)
+    k = a + int(np.argmax(np.abs(x[a:a + int(2 * search * SR)]))) - int(0.003 * SR)
+    return dense(fades(x[k:k + int(dur * SR)], 0.001, dur * 0.35), 1.6)
+
+
+# Le bon extrait pour chaque famille : (numéro Freesound, instant du choc, durée)
+STRIKES = {
+    "bois1": [(593483, 0.70, 0.45), (75206, 0.13, 0.40), (75212, 0.11, 0.45), (75208, 0.08, 0.32)],  # driver : claque et tinte vers 6 kHz
+    "bois": [(75213, 0.10, 0.42), (75215, 0.09, 0.36), (75217, 0.04, 0.25)],  # tête plus petite : tintement à 3,4 kHz
+    "hybride": [(622415, 0.75, 0.30), (622415, 3.94, 0.30), (622414, 1.77, 0.30)],  # claque sec, tintement très court
+    "fer": [(75205, 0.06, 0.20), (75210, 0.06, 0.19), (75214, 0.05, 0.13), (75218, 0.06, 0.28)],  # sec, sans résonance
+    "cocheur": [(402994, 0.95, 0.24), (402994, 3.75, 0.24), (402994, 7.47, 0.22), (402994, 9.22, 0.30)],  # mat et plein
+    "ratee": [(622415, 5.88, 0.25), (622415, 7.47, 0.25), (622415, 10.17, 0.25)],
+}
+LOUD = {"bois1": -16.5, "bois": -17, "hybride": -20, "fer": -18.5, "cocheur": -20, "ratee": -22.5}
+for family, takes in STRIKES.items():
+    for i, (n, near, dur) in enumerate(takes):
+        x = level(strike(n, near, dur, 260 if family == "cocheur" else 110), LOUD[family])
+        save("frappe_%s_%d" % (family, i), x, np.abs(x).max())
+# Fer droit : une vraie petite tape de métal sur la balle, à trois hauteurs voisines
+for i, rate in enumerate((1.0, 0.95, 1.05)):
+    save("frappe_putt_%d" % i, level(strike(119451, 0.59, 0.034, 250, rate), -23))
 
 for i in range(3):
-    turf = band(kenney("footstep_grass", i), 300, 9000)
     divot = band(kenney("impact_soft_medium", i), 130)
-    save("frappe_bois1_%d" % i, outdoors(dense_mix(0.32,
-        (modes(0.3, DRIVER, 0.00022, 0.015), 0.8, 0), (modes(0.1, BALL, 0.0004, 0.03), 0.75, 0),
-        (crack(0.0035, 900, 9500), 0.6, 0), (kenney("impact_wood_light", i), 0.22, 0))))
-    save("frappe_bois_%d" % i, outdoors(dense_mix(0.32,
-        (modes(0.3, WOOD, 0.00025, 0.015), 0.5, 0), (modes(0.1, BALL, 0.0004, 0.03), 0.8, 0),
-        (crack(0.003, 800, 8000), 0.55, 0), (turf, 0.18, 0.004), (kenney("impact_wood_light", i), 0.22, 0))))
-    save("frappe_fer_%d" % i, outdoors(dense_mix(0.34,
-        (modes(0.2, IRON, 0.0003, 0.02), 0.6, 0), (modes(0.1, BALL, 0.00045, 0.03), 0.75, 0),
-        (crack(0.0025, 700, 8000), 0.6, 0), (turf, 0.34, 0.004), (divot, 0.32, 0.003))))
-    save("frappe_cocheur_%d" % i, outdoors(dense_mix(0.36,
-        (modes(0.2, WEDGE, 0.0004, 0.02), 0.5, 0), (modes(0.1, BALL, 0.0005, 0.03), 0.7, 0),
-        (crack(0.002, 600, 6500), 0.45, 0), (turf, 0.5, 0.003), (divot, 0.3, 0.003))))
-    # Contact raté : talon, pointe ou haut de face. Sourd, sans éclat, avec un petit bruit de ferraille
-    save("frappe_ratee_%d" % i, outdoors(dense_mix(0.34,
-        (modes(0.2, [(760, 1, 0.012), (1280, 0.8, 0.012), (2050, 0.5, 0.010), (3150, 0.25, 0.012)], 0.0006, 0.04), 0.7, 0),
-        (crack(0.003, 400, 3500), 0.4, 0), (band(kenney("impact_tin_medium", i), 700, 5000), 0.18, 0), (turf, 0.3, 0.004)), 0.012))
     # Explosion de sable : la tête passe sous la balle, un « pouf » granuleux, puis le sable qui retombe
     grains = band(noise(0.55), 1800, 9000) * (rng.random(int(0.55 * SR)) < 0.06) * decay(int(0.55 * SR), 0.13, 0.05)
     sand = kenney("footstep_snow", i)
     save("frappe_sable_%d" % i, outdoors(dense_mix(0.65,
         (band(sand, 250, 7000), 0.8, 0), (norm(band(noise(0.25), 200, 3000) * decay(int(0.25 * SR), 0.045, 0.004)), 0.6, 0),
         (divot, 0.45, 0), (norm(grains), 0.22, 0.05)), 0.01))
-    # Fer droit : un « tac » court et doux, entre 1 et 4 kHz
-    save("frappe_putt_%d" % i, mix(0.14,
-        (modes(0.12, [(1120, 0.9, 0.009), (1900, 0.7, 0.008), (2950, 0.55, 0.006), (4100, 0.25, 0.004)], 0.0006, 0.02), 0.85, 0),
-        (crack(0.0015, 700, 5000), 0.25, 0), (band(kenney("impact_generic_light", i), 200, 4000), 0.2, 0)))
 
-# Sifflement de l'élan : le bâton accélère jusqu'à l'impact (à 0,30 s dans le son)
-for i in range(2):
-    n = int(0.42 * SR)
-    t = np.arange(n) / SR
-    speed = np.exp(-((t - 0.30) / 0.085) ** 2 / 2)
-    speed[t > 0.30] = np.exp(-((t[t > 0.30] - 0.30) / 0.035) ** 2 / 2)
-    x, y = rng.standard_normal(n), np.zeros(n)
-    for lo, hi, a, b in ((220, 600, 0.0, 0.55), (500, 1300, 0.3, 0.85), (1100, 2800, 0.6, 1.0)):
-        y += band(x, lo, hi) * speed ** (1 + 3 * a) * b
-    save("elan_%d" % i, fades(y, 0.03, 0.04), 0.6)
+# Élan : de vrais swings à vide ; le passage le plus rapide est calé à 0,30 s, l'instant de l'impact
+for i, near in enumerate((2.90, 4.35)):
+    x = band(golf(595067), 250, 9000)
+    e = np.convolve(np.abs(x), np.ones(int(0.03 * SR)) / int(0.03 * SR), "same")
+    a = int((near - 0.15) * SR)
+    k = a + int(np.argmax(e[a:a + int(0.25 * SR)]))
+    save("elan_%d" % i, fades(x[k - int(0.30 * SR):k + int(0.10 * SR)], 0.12, 0.07), 0.6)
 
 
 # ------------------------------------------------------------------ atterrissages
@@ -192,15 +234,12 @@ for i in range(3):
     save("sol_sable_%d" % i, mix(0.3, (thump, 0.25, 0), (norm(band(kenney("footstep_snow", (i + 2) % 5), 450, 6000)), 0.85, 0)))
 
 # ------------------------------------------------------------------ coupe et poteau
-# Coupe : gobelet de plastique enterré. Paroi = tintement mat et bref ; fond = « clonc » creux, avec
-# l'air du gobelet (tube fermé de 10 cm : environ 640 Hz)
-for i in range(3):
-    save("coupe_paroi_%d" % i, mix(0.16,
-        (modes(0.15, [(1380, 0.7, 0.009), (2240, 1.0, 0.010), (3350, 0.6, 0.007), (4700, 0.3, 0.004)], 0.0004, 0.05), 0.8, 0),
-        (crack(0.0015, 900, 7000), 0.25, 0), (band(kenney("impact_plank_medium", i), 500, 6000), 0.2, 0)))
-    save("coupe_fond_%d" % i, mix(0.3,
-        (modes(0.28, [(645, 1.0, 0.030), (1180, 0.75, 0.016), (1830, 0.6, 0.012), (2720, 0.4, 0.008), (4100, 0.2, 0.004)], 0.0005, 0.03), 0.85, 0),
-        (crack(0.002, 700, 6000), 0.25, 0), (band(kenney("impact_wood_medium", i), 150, 3000), 0.35, 0)))
+# Coupe : une vraie balle dans un vrai trou. « fond » garde toute la scène (choc, petits rebonds, la balle
+# qui se pose) ; « paroi » est un seul de ces petits chocs.
+for i, (near, dur) in enumerate(((1.04, 0.62), (4.34, 0.55), (9.86, 0.58))):
+    save("coupe_fond_%d" % i, strike_cup(near, dur))
+for i, (near, dur) in enumerate(((1.15, 0.045), (4.40, 0.045), (4.47, 0.045))):
+    save("coupe_paroi_%d" % i, strike_cup(near, dur, 0.02))
 # Poteau : tube mince, un « ting » mat qui vibre un peu
 for i in range(2):
     save("poteau_%d" % i, outdoors(dense_mix(0.5,
