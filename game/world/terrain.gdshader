@@ -293,7 +293,7 @@ void fragment() {
 	c = mix(c, srgb(ROUGH), near_play);
 	// Style vif : gros rough plus sombre, et l'herbe haute fait une ombre nette juste derrière la limite
 	// Liserés nets : ombre de l'herbe haute (40 cm) côté gros rough, filet clair côté rough
-	c *= 1.0 - vif * (1.0 - near_play) * (0.16 + 0.22 * edge_band(rd, 0.40, 0.02));
+	c *= 1.0 - vif * (1.0 - near_play) * (0.20 + 0.28 * edge_band(rd, 0.55, 0.02)); // (2 janv. : plus marqué)
 	c *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 0.8, -rd)) * near_play * (1.0 - vif);
 	c *= 1.0 + vif * 0.10 * edge_band(rd, -0.14, 0.02);
 	float rough_tex = 1.0 + (ph.g * 1.1 + ph.a * 0.8) * near_f;
@@ -320,12 +320,16 @@ void fragment() {
 	float biais = stripes(dot(p - tee, ax) * 0.94 + across * 0.34, 12.0);
 	fair_c *= 1.0 + vif * 0.032 * biais;
 	fair_c *= 1.0 + ph.r * 1.15 * near_f;
-	c *= 1.0 - 0.12 * mix(1.0 - smoothstep(0.0, 0.45, fw), edge_band(fw, 0.22, 0.02), vif) * step(0.0, fw);
+	c *= 1.0 - mix(0.12, 0.20, vif) * mix(1.0 - smoothstep(0.0, 0.45, fw), edge_band(fw, 0.32, 0.02), vif) * step(0.0, fw);
 	// Style vif : rough nettement plus profond, première coupe plus claire, bord d'allée franc
-	c *= 1.0 - vif * mix(0.17, -0.06, cut1);
+	c *= 1.0 - vif * mix(0.21, -0.07, cut1);
 	fair_c *= 1.0 + 0.05 * vif;
 	// Style vif : un filet clair souligne le bord de l'allée (brins couchés par la tondeuse)
-	fair_c *= 1.0 + vif * 0.16 * edge_band(fw, -0.22, 0.02);
+	fair_c *= 1.0 + vif * 0.22 * edge_band(fw, -0.26, 0.02);
+	// (2 janv.) Bandes larges, lisibles de loin (les liserés fins passent sous le pixel) : l'herbe haute du gros
+	// rough assombrit 2,5 m derrière sa limite, l'allée est bordée d'une ombre douce de 1,2 m côté rough
+	c *= 1.0 - vif * 0.18 * (1.0 - near_play) * (1.0 - smoothstep(0.0, 2.5, rd));
+	c *= 1.0 - vif * 0.10 * step(0.0, fw) * (1.0 - smoothstep(0.0, 1.2, fw));
 	c = mix(c, fair_c, fair);
 	// Départ : rectangle tondu ras, coins arrondis
 	float tee_d = length(max(dt - vec2(3.4, 5.4), 0.0)) - 0.6;
@@ -351,8 +355,8 @@ void fragment() {
 	// Style vif : collet net et plus profond, liseré clair de chaque côté ; le green ressort comme un tapis
 	float col_in = collar * (1.0 - on_green) * vif;
 	c *= 1.0 - 0.10 * col_in; // (2 janv. : 0,04 -> 0,10, le collet se lit mieux entre le green et l'allée)
-	c *= 1.0 + col_in * 0.22 * edge_band(gd - collar_m, -0.10, 0.02);
-	c *= 1.0 - col_in * 0.26 * edge_band(gd, 0.16, 0.02);
+	c *= 1.0 + col_in * 0.30 * edge_band(gd - collar_m, -0.12, 0.02);
+	c *= 1.0 - col_in * 0.34 * edge_band(gd, 0.20, 0.02);
 	float gs = stripes(dot(p - hole_pos, ax), 1.6);
 	vec3 green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), gs * 0.5 + 0.5);
 	if (vif > 0.0) {
@@ -363,7 +367,7 @@ void fragment() {
 		float velours = clamp(dot(normalize(vue.xz + vec2(1e-4)), -ax), -1.0, 1.0);
 		green_col = mix(srgb(GREEN_DARK), srgb(GREEN_LIGHT), 0.5 + gs * (0.40 + 0.12 * velours) + gt * 0.30);
 		green_col *= vec3(1.10, 1.17, 1.02);
-		green_col *= 1.0 + 0.16 * edge_band(gd, -0.12, 0.02);
+		green_col *= 1.0 + 0.24 * edge_band(gd, -0.15, 0.02);
 		// Gazon usé et un peu plus clair autour de la coupe, ombre fine au bord du trou
 		float dh = length(p - hole_pos);
 		green_col *= 1.0 + 0.05 * (1.0 - smoothstep(0.3, 1.6, dh));
@@ -399,9 +403,9 @@ void fragment() {
 	float lip = (1.0 - smoothstep(0.0, 0.45, sand)) * step(0.0, sand);
 	c *= 1.0 - 0.25 * lip * (1.0 - vif);
 	if (vif > 0.0 && sand < 0.7) { // (seulement près du sable : le reste de l'écran ne paie rien)
-		float trait = edge_band(sand, 0.13, 0.015); // liseré net, juste dehors
-		float levre = edge_band(sand - 0.13, 0.42, 0.03); // gazon de la lèvre, juste après
-		c *= 1.0 + vif * (0.13 * levre - 0.42 * trait);
+		float trait = edge_band(sand, 0.17, 0.015); // liseré net, juste dehors
+		float levre = edge_band(sand - 0.17, 0.42, 0.03); // gazon de la lèvre, juste après
+		c *= 1.0 + vif * (0.17 * levre - 0.52 * trait);
 	}
 	float in_sand = inside(sand, mix(0.04, 0.012, vif));
 	// Sous la lèvre, le sable est dans l'ombre de la bordure (côté soleil surtout) : la fosse a du creux
@@ -468,6 +472,11 @@ void fragment() {
 			sh = texture(shade_tex, suv2).rg; // déjà flou : le bilinéaire suffit
 		}
 		sunlit = clamp((sh.r - 0.46) / 0.54, 0.0, 1.0); // la carte garde 46 % dans l'ombre (make_shade.py) : ici, ombre franche
+		// (2 janv.) Au bord de la carte d'ombre, l'ombre s'efface sur 12 m au lieu de s'arrêter net (trou 4, vue du dessus)
+		vec2 bord_m = min(suv2, 1.0 - suv2) * shade_size;
+		float dans_carte = smoothstep(0.0, 12.0, min(bord_m.x, bord_m.y));
+		sunlit = mix(1.0, sunlit, dans_carte);
+		sh.g = mix(1.0, sh.g, dans_carte);
 		// Ombre des arbres découpée par le feuillage : la carte (floue, 1 pixel = plusieurs dizaines de cm)
 		// donne la part de soleil ; un motif de feuillage (taches de 0,5 à 2 m) la tranche en taches nettes,
 		// avec des trouées de soleil sous les couronnes. Bord franc, comme une vraie ombre d'arbre au soleil.
