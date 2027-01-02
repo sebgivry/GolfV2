@@ -431,16 +431,21 @@ func _cuire_sol(c: Course) -> void:
 	var vp := SubViewport.new()
 	vp.size = px
 	vp.msaa_3d = Viewport.MSAA_DISABLED
+	# (2 janv.) Fond transparent : un pixel que le sol ne couvre pas (fente entre deux tuiles) se repère et se
+	# bouche après coup (fix_alpha_edges), au lieu de rester noir dans l'image du sol lointain
+	vp.transparent_bg = true
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = sz.y
-	cam.near = 1.0
-	cam.far = 4000.0
+	# (2 janv.) Profondeur resserrée autour du sol (caméra à 1500 m) : sur le téléphone, la profondeur est bien moins
+	# précise que sur l'ordinateur ; sur 4000 m, les jupes sous les jointures des tuiles pouvaient passer devant
+	# le sol dans cette image (les doubles traits en travers de l'allée, vus au loin et en vue du dessus)
+	cam.near = 1500.0 - 400.0
+	cam.far = 1500.0 + 400.0
 	cam.cull_mask = SOL_LAYER
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color.BLACK
+	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color.BLACK
@@ -460,6 +465,7 @@ func _cuire_sol(c: Course) -> void:
 	if img == null or img.is_empty():
 		return
 	img.convert(Image.FORMAT_RGBA8)
+	img.fix_alpha_edges()
 	img.generate_mipmaps()
 	_terrain_mat.set_shader_parameter("sol_loin", ImageTexture.create_from_image(img))
 	_terrain_mat.set_shader_parameter("use_loin", true)
