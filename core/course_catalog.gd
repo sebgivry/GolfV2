@@ -12,11 +12,36 @@ extends RefCounted
 ##              "fixe"  = drapeaux tirés d'un numéro commun (compétition : les mêmes pour tous)
 ##   pin_seed : le numéro commun des drapeaux (pins = "fixe")
 ##   ready    : false = affiché, mais pas encore jouable
+##   tee      : tertre de départ de la ronde, une clé de TEES (kind = "donnees"); blancs si absent
+##   where    : ville, affichée sous le nom
 ##   path     : (kind = "donnees") où lire le parcours
 ##
 ## Pour brancher un vrai parcours : ajouter son entrée dans list() avec kind = "donnees",
 ## et le cas correspondant dans make_hole() (un HolePlay dont course décrit le trou).
 ## Le serveur rejoue un trou avec make_hole(entrée, numéro, pin_seed) puis les coups du joueur.
+
+
+## Tertres de départ : clé -> [nom, couleur des bornes]
+const TEES := {"avances": ["Avancés", Color("#e5483c")], "blancs": ["Blancs", Color("#f4f2ea")], "bleus": ["Bleus", Color("#3d8bf0")]}
+
+
+## Place du prochain terrain dans le menu : affichée, pas encore jouable. À retirer quand son entrée est dans list().
+const SOON := {"id": "val_pinede", "name": "Val-Pinède", "where": "En préparation", "kind": "bientot", "holes": 18,
+	"first_seed": 0, "pins": "ronde", "ready": false}
+
+
+## Le même parcours, joué d'un autre tertre.
+static func with_tee(entry: Dictionary, tee: String) -> Dictionary:
+	var e := entry.duplicate()
+	e.tee = tee if TEES.has(tee) else "blancs"
+	return e
+
+
+## Longueur du trou n (verges) du tertre choisi (0 si inconnue).
+static func hole_yards(entry: Dictionary, n: int) -> int:
+	if entry.get("kind", "") != "donnees":
+		return 0
+	return CourseMap.tee_yards(entry.get("layout", "longchamp"), n, str(entry.get("tee", "blancs")))
 
 
 static func list(day_seed: int, random_seed: int) -> Array[Dictionary]:
@@ -29,7 +54,7 @@ static func list(day_seed: int, random_seed: int) -> Array[Dictionary]:
 			"kind": "genere", "holes": 18, "first_seed": random_seed, "pins": "ronde", "ready": true},
 		{"id": "longchamp", "name": "Golf de Longchamp", "detail": "Le vrai parcours de Sherbrooke, recréé · normale 72 · drapeaux au hasard · © contributeurs OpenStreetMap",
 			"kind": "donnees", "holes": 18, "first_seed": 0, "pins": "ronde", "ready": CourseMap.has_course("longchamp"),
-			"layout": "longchamp", "path": "res://data/longchamp/"},
+			"where": "Sherbrooke, Québec", "layout": "longchamp", "path": "res://data/longchamp/"},
 	]
 
 
@@ -46,5 +71,5 @@ static func make_hole(entry: Dictionary, n: int, pin_seed: int) -> HolePlay:
 		"genere":
 			return HolePlay.full_hole(int(entry.first_seed) + n - 1, pin_seed)
 		"donnees":
-			return HolePlay.map_hole(entry.get("layout", "longchamp"), n, pin_seed)
+			return HolePlay.map_hole(entry.get("layout", "longchamp"), n, pin_seed, str(entry.get("tee", "blancs")))
 	return null

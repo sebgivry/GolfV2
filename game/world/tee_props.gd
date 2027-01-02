@@ -17,7 +17,7 @@ static func build(c: Course, ground: Terrain, parent: Node3D, terrain_mat: Shade
 	if c.map == null or not ResourceLoader.exists(path):
 		return false
 	var scene := (load(path) as PackedScene).instantiate()
-	var origin := Vector3(c.tee_x, 0.0, c.tee_y)
+	var origin := Vector3.ZERO # les objets entourent le tertre blanc, même si on joue d'un autre
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var cols := PackedColorArray()

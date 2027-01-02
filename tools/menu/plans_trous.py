@@ -2,7 +2,7 @@
 
     python3 tools/menu/plans_trous.py            # les 18 trous de Longchamp
 Lit les mêmes cartes que le jeu (data/longchamp/trou_NN_carte.bin, _green.bin et course.json)
-et écrit assets/menu/trou_NN.jpg (numpy, pillow).
+et écrit assets/menu/longchamp/trou_NN.jpg (numpy, pillow).
 """
 import json
 import math
@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFilter
 ICI = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.normpath(os.path.join(ICI, "..", ".."))
 DATA = os.path.join(RACINE, "data", "longchamp")
-SORTIE = os.path.join(RACINE, "assets", "menu")
+SORTIE = os.path.join(RACINE, "assets", "menu", "longchamp")
 
 W, H = 420, 700  # image finale (portrait)
 SS = 2  # suréchantillonnage (bords lisses)

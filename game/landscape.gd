@@ -246,7 +246,7 @@ static func _column(parent: Control, sep: int) -> VBoxContainer:
 ## Accueil, nouvelle ronde et pause : la carte à gauche, les choix et les boutons à droite.
 func _layout_menu() -> void:
 	_split("accueil", 0, 3)
-	_split("parcours", 1, 3)
+	_split("parcours", 1, 4)
 	_split("pause", 0, 3)
 	for k in _menu.tab_buttons():
 		_menu_moves.set_prop(_menu.tab_buttons()[k], "custom_minimum_size", Vector2(0, 104))

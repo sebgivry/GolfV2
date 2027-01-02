@@ -88,6 +88,7 @@ func _run() -> void:
 		main.ui.meter.cancel()
 		if main.world.putt_high:
 			main.world.putt_high = false
+		main._close_map()
 		if not main.view3d:
 			main._set_view(true)
 		await _scene(s)
@@ -135,6 +136,18 @@ func _scene(s: String) -> void:
 		"pause":
 			main.open_menu()
 			await _frames(5)
+		"carte_trou", "carte_zoom":
+			_place(330.0) if s == "carte_trou" else _place(130.0, 12.0)
+			if s == "carte_trou":
+				main.play.x = main.play.course.tee_x
+				main.play.y = main.play.course.tee_y
+				main._prepare_next_shot()
+			await _frames(3)
+			main._open_map()
+			await _frames(3)
+			if s == "carte_zoom":
+				main.ui.map_screen.zoom_at(main.ui.size * 0.5, 2.2)
+			await _frames(4)
 		"survol":
 			main.world.flyover_t = 0.0
 			await _frames(5)

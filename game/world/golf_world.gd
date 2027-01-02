@@ -6,6 +6,9 @@ extends Node3D
 ## Coordonnées : x du parcours -> X, y du parcours -> Z, altitude -> Y (mètres).
 ## Le green a ses propres coordonnées (0..w, 0..h) : on y ajoute l'origine du green.
 
+## Vue du dessus du trou, prise une fois au chargement (cadre : MiniMap.frame) : la carte de l'interface.
+signal photo_ready(c: Course, tex: Texture2D)
+
 const BALL_R := 0.0214
 const ADDR_BACK := 3.0
 const ADDR_UP := 1.2
@@ -238,6 +241,7 @@ func _make_props() -> void:
 	target_ring = Props.flat_decal(1.0, Props.radial([[0.0, Color(1, 1, 1, 0)], [0.78, Color(1, 1, 1, 0)],
 		[0.84, Color(1, 0.82, 0.23, 0.9)], [0.94, Color(1, 0.82, 0.23, 0.9)], [1.0, Color(1, 0.82, 0.23, 0)]]))
 	target_ring.material_override.no_depth_test = true
+	target_ring.layers = RING_LAYER
 	add_child(target_ring)
 	var trail_mi := MeshInstance3D.new()
 	trail_mi.mesh = trail_mesh
@@ -459,6 +463,56 @@ func set_course(c: Course) -> void:
 	_cup_cam = false
 	flyover_t = 0.0
 	_cuire_sol(c)
+	_photo_carte(c)
+
+
+const RING_LAYER := 1 << 18 ## le rond du point visé : pas sur la photo de la carte
+const PHOTO_H := 1536 ## hauteur de l'image de la carte (px) : environ 30 cm par pixel
+
+
+## Photo du trou pour la carte : le vrai décor, rendu UNE fois sous l'écran de chargement. Ensuite, la carte n'est
+## qu'une image : elle ne coûte rien pendant le jeu.
+func _photo_carte(c: Course) -> void:
+	if c.map == null or DisplayServer.get_name() == "headless":
+		return
+	for i in 2: # le sol lointain se cuit d'abord (_cuire_sol)
+		await RenderingServer.frame_post_draw
+	if c != course:
+		return
+	var fr := MiniMap.frame(c)
+	var vp := SubViewport.new()
+	vp.size = Vector2i(roundi(PHOTO_H * MiniMap.RATIO), PHOTO_H)
+	vp.msaa_3d = Viewport.MSAA_2X
+	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = fr.span.y
+	cam.cull_mask &= ~RING_LAYER
+	var env := _env.duplicate() as Environment
+	env.fog_enabled = false
+	cam.environment = env
+	var mid: Vector2 = fr.side * (fr.origin.x + fr.span.x * 0.5) + fr.ax * (fr.origin.y + fr.span.y * 0.5)
+	vp.add_child(cam)
+	_hole.add_child(vp)
+	_look_down(cam, p3(mid.x, mid.y), Vector3(fr.ax.x, 0, fr.ax.y))
+	await RenderingServer.frame_post_draw
+	if c != course or not is_instance_valid(vp):
+		return
+	var img := vp.get_texture().get_image()
+	vp.queue_free()
+	if img == null or img.is_empty():
+		return
+	img.convert(Image.FORMAT_RGB8)
+	img.generate_mipmaps()
+	photo_ready.emit(c, ImageTexture.create_from_image(img))
+
+
+## Caméra à la verticale au-dessus de c. Profondeur resserrée autour du sol : sur 3000 m, un téléphone dont la profondeur
+## n'a que 16 bits ne distingue plus que 5 cm, et les jupes des tuiles du sol percent en lignes noires.
+func _look_down(cam: Camera3D, c: Vector3, up: Vector3) -> void:
+	cam.look_at_from_position(c + Vector3(0, 200, 0), c, up)
+	cam.near = 60.0
+	cam.far = 340.0
 
 
 ## Calque des tuiles du sol, pour la cuisson vue de dessus (rien d'autre n'y est dessiné).
@@ -539,7 +593,7 @@ var _pf_result: Terrain
 
 
 static func _course_key(c: Course) -> String:
-	return "%s:%d" % [c.map.course_name if c.map != null else "", c.hole_number]
+	return "%s:%d:%.1f/%.1f" % [c.map.course_name if c.map != null else "", c.hole_number, c.tee_x, c.tee_y]
 
 
 ## Commence à calculer le sol de ce trou en arrière-plan (deux fils de calcul : le jeu reste fluide).
@@ -744,7 +798,9 @@ func _make_water() -> void:
 func _add_tee_markers() -> void:
 	var c := course
 	# Trou fini dans Blender : bornes, panneau, banc et massifs (game/world/tee_props.gd)
-	if _vif and TeeProps.build(c, ground, _hole, _terrain_mat):
+	# Autre tertre que les blancs : les objets restent aux blancs, et le tertre joué a ses bornes de couleur
+	var tee: String = game.round_course.get("tee", "blancs") if game != null else "blancs"
+	if _vif and TeeProps.build(c, ground, _hole, _terrain_mat) and c.tee_x == 0.0 and c.tee_y == 0.0:
 		return
 	for sx in [-3.0, 3.0]:
 		var mi := MeshInstance3D.new()
@@ -753,7 +809,7 @@ func _add_tee_markers() -> void:
 		sm.height = 0.22
 		mi.mesh = sm
 		var m := StandardMaterial3D.new()
-		m.albedo_color = Color("#f4f2ea") # blancs partout pour l'instant (les bornes des trous finis sont blanches)
+		m.albedo_color = CourseCatalog.TEES.get(tee, CourseCatalog.TEES.blancs)[1]
 		m.roughness = 0.35
 		mi.material_override = m
 		mi.position = p3(c.tee_x + sx, c.tee_y + 1.5, 0.1)
@@ -1119,6 +1175,7 @@ func _update_camera(g: Node, delta: float, putting: bool) -> void:
 		_top_camera(g, putting)
 		return
 	camera.projection = Camera3D.PROJECTION_PERSPECTIVE
+	camera.far = 3000.0
 	_env.fog_enabled = true
 	if putting:
 		_putt_camera(g, delta)
@@ -1498,6 +1555,13 @@ func _input(event: InputEvent) -> void:
 
 ## Vue du dessus : au putting, tout le green (et la balle si elle est sur le collet) ; sinon de la balle
 ## au drapeau, le drapeau en haut de l'écran.
+var map_open := false ## carte plein écran (game/map_screen.gd)
+var map_zoom := 1.0
+var map_pan := Vector2.ZERO ## déplacement de la carte (m, repère du trou)
+var map_up := Vector2.DOWN ## direction du haut de l'écran
+var map_size := 100.0 ## hauteur de l'image (m) sans zoom
+
+
 func _top_camera(g: Node, putting: bool) -> void:
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	_env.fog_enabled = false
@@ -1516,7 +1580,7 @@ func _top_camera(g: Node, putting: bool) -> void:
 		if Landscape.on: # la jauge cache le bas de l'image
 			camera.size *= 1.34
 			c.z += camera.size * 0.115
-		camera.look_at_from_position(c + Vector3(0, 200, 0), c, Vector3(0, 0, -1))
+		_look_down(camera, c, Vector3(0, 0, -1))
 	else:
 		var h := play.hole_world()
 		var from := Vector2(play.last_x, play.last_y) if play.is_moving() else Vector2(play.x, play.y)
@@ -1532,7 +1596,16 @@ func _top_camera(g: Node, putting: bool) -> void:
 			up = Vector3(dir.y, 0, -dir.x)
 			camera.size = maxf((span * 1.15 + 14.0) / (aspect * 0.6), 28.0)
 			c += up * -camera.size * 0.1
-		camera.look_at_from_position(c + Vector3(0, 200, 0), c, up)
+		if map_open:
+			# Carte plein écran : le trou entre le titre du haut et la fiche du bas, puis le zoom et le déplacement du joueur
+			if not Landscape.on:
+				camera.size = maxf((span + 24.0) / 0.60, 60.0)
+				c -= up * camera.size * 0.06
+			map_up = Vector2(up.x, up.z)
+			map_size = camera.size
+			camera.size /= map_zoom
+			c += Vector3(map_pan.x, 0, map_pan.y)
+		_look_down(camera, c, up)
 	_has_cam = false
 
 

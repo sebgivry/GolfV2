@@ -23,6 +23,7 @@ var seed_value := 0
 var aim := 0.0 ## direction visée (radians)
 var club := 1 ## bâton choisi (coup complet)
 var difficulty := Shot.DEFAULT_LEVEL ## niveau de la ronde en cours (Shot.LEVELS), fixé à son départ
+var _tee := "blancs" ## dernier tertre choisi (CourseCatalog.TEES)
 var level_choice := Shot.DEFAULT_LEVEL ## niveau choisi dans le menu, pour la prochaine ronde
 var style_full := Shot.Style.FULL
 var spin_ctl := 0
@@ -120,6 +121,19 @@ func _ready() -> void:
 		else:
 			world.skip_flyover())
 	ui.b_view.pressed.connect(func(): _set_view(not view3d))
+	ui.map_screen.world = world
+	ui.map_tapped.connect(_open_map)
+	ui.map_screen.closed.connect(_close_map)
+	ui.map_screen.moved.connect(func(): _force_render = 3)
+	ui.map_screen.aimed.connect(func(px: Vector2):
+		_aim_at(ui.view_container.get_transform().affine_inverse() * px)
+		_refresh_map())
+	ui.map_screen.b_prev.pressed.connect(func(): _map_club(-1))
+	ui.map_screen.b_next.pressed.connect(func(): _map_club(1))
+	world.photo_ready.connect(func(c: Course, tex: Texture2D):
+		if play != null and c == play.course:
+			for m: MiniMap in [ui.minimap, ui.strip, ui.shot_panel.map]:
+				m.set_photo(tex))
 	ui.b_high.pressed.connect(func():
 		world.putt_high = not world.putt_high
 		ui.b_high.text = "Vue basse" if world.putt_high else "Vue haute"
@@ -228,7 +242,7 @@ func _start_round(entry: Dictionary, format := "18") -> void:
 	_carry_cache.clear()
 	pin_seed = CourseCatalog.round_pin_seed(entry, int(Time.get_unix_time_from_system()) ^ Time.get_ticks_usec())
 	mode = "parcours"
-	rstats.reset(str(entry.get("id", "")), pin_seed, format, difficulty, int(entry.first_seed))
+	rstats.reset(str(entry.get("id", "")), pin_seed, format, difficulty, int(entry.first_seed), str(entry.get("tee", "blancs")))
 	_sync_totals()
 	_round_over = false
 	new_hole(int(entry.first_seed) + rstats.first_hole() - 1)
@@ -246,8 +260,13 @@ func _sync_totals() -> void:
 ## Lit la ronde sauvegardée (application fermée en pleine ronde), sans charger le trou.
 ## Faux s'il n'y a rien à reprendre.
 func _find_saved_round() -> bool:
-	var e := longchamp()
-	if not rstats.load_round() or rstats.course_id != str(e.get("id", "")):
+	if not rstats.load_round():
+		return false
+	var e := {}
+	for c in _courses():
+		if c.ready and str(c.id) == rstats.course_id:
+			e = CourseCatalog.with_tee(c, rstats.tee)
+	if e.is_empty():
 		return false
 	var n := rstats.next_hole()
 	if n > rstats.last_hole():
@@ -343,6 +362,7 @@ func _load_hole(s: int) -> void:
 		course_view.set_course(play.course)
 		ui.minimap.set_course(play.course)
 		ui.shot_panel.map.share(ui.minimap)
+		ui.strip.share(ui.minimap)
 		# Le sol du trou suivant se calcule en arrière-plan pendant qu'on joue celui-ci
 		if hole_no < rstats.last_hole():
 			var nxt := CourseCatalog.make_hole(round_course, hole_no + 1, pin_seed)
@@ -837,6 +857,8 @@ func _update_render_freeze() -> void:
 		and not is_rolling() and _drop < 0.0 and _force_render <= 0
 	# Menu ouvert : la 3D est cachée (ou assombrie, en pause), inutile de la redessiner. La pile dure plus longtemps.
 	var in_menu := menu != null and menu.visible
+	if world.map_open: # la carte ne bouge que si on la touche
+		freeze = _force_render <= 0
 	if in_menu:
 		freeze = _force_render <= 0
 		_pace_grace = PACE_GRACE_S
@@ -1246,6 +1268,8 @@ func _notification(what: int) -> void:
 					get_tree().quit() # premier écran, rien de chargé : on sort, comme dans les autres applications
 				elif menu.b_resume.visible:
 					_resume()
+		elif world.map_open:
+			_close_map()
 		else:
 			open_menu()
 
@@ -1516,12 +1540,59 @@ func _preview_carry(c := -1) -> float:
 ## Mini-carte : en parcours, en vue 3D, hors du green ; la balle, la visée et la portée du bâton.
 func _refresh_minimap() -> void:
 	var show := mode == "parcours" and view3d and not putting_view() and not play.holed and not ui.shot_panel.visible
-	ui.minimap.visible = show
+	ui.minimap.visible = show and not GameUI.split_on
+	ui.strip.visible = show and GameUI.split_on and full_shot()
+	ui.b_view.visible = not full_shot() and not ui.shot_panel.visible
 	if show:
 		# Pendant le vol, seule la balle bouge : la visée s'efface
-		ui.minimap.set_state(Vector2(play.x, play.y), aim, 0.0 if play.is_moving() else aim_carry(),
-			Vector2(play.course.hole_x, play.course.hole_y),
-			landing_water != LandingPreview.Water.NONE)
+		for m: MiniMap in [ui.minimap, ui.strip]:
+			m.set_state(Vector2(play.x, play.y), aim, 0.0 if play.is_moving() else aim_carry(),
+				Vector2(play.course.hole_x, play.course.hole_y), landing_water != LandingPreview.Water.NONE)
+
+
+## Carte plein écran, pendant qu'on règle le coup.
+func _open_map() -> void:
+	if not full_shot() or is_rolling() or _awaiting or play.holed or world.flyover_t >= 0.0 \
+			or ui.meter.phase != PowerMeter.Phase.IDLE or ui.trace_overlay.is_active():
+		return
+	sound.play("click")
+	world.map_open = true
+	_set_view(false)
+	ui.open_map()
+	_refresh_map()
+
+
+func _close_map() -> void:
+	if not world.map_open:
+		return
+	sound.play("click")
+	world.map_open = false
+	ui.close_map()
+	_set_view(true)
+	_update_hud()
+	_force_render = 30
+
+
+func _map_club(step: int) -> void:
+	sound.play("click")
+	_set_club(club + step)
+	_update_hud()
+	_refresh_map()
+
+
+func _refresh_map() -> void:
+	_force_render = 3
+	var carry := aim_carry()
+	var at := Vector2(play.x + cos(aim) * carry, play.y + sin(aim) * carry)
+	var left := at.distance_to(play.hole_world())
+	var warn := ""
+	match landing_water:
+		LandingPreview.Water.IN:
+			warn = "Eau à l'arrivée"
+		LandingPreview.Water.NEAR:
+			warn = "Eau tout près de l'arrivée"
+	ui.map_screen.set_info("Trou %d" % hole_no, "Touche pour viser · deux doigts pour zoomer", Clubs.LIST[club].name,
+		Fmt.yards(carry), Fmt.yards(left) if left > 1.0 else "–", Fmt.yards(play.distance_to_hole()), warn)
 
 
 ## Écran partagé : le panneau du bas pendant le vol, le survol et le putt du partenaire.
@@ -1532,6 +1603,7 @@ func _refresh_shot_panel(delta: float) -> void:
 		return
 	ui.b_fast.visible = false # le même bouton, en plus grand, est dans le panneau
 	ui.minimap.visible = false
+	ui.strip.visible = false
 	ui.b_view.visible = false
 	p.map.set_state(Vector2(play.x, play.y), aim, 0.0, Vector2(play.course.hole_x, play.course.hole_y))
 	if mate != null:
@@ -1590,6 +1662,8 @@ func _landing_done(key: String, r: int) -> void:
 		return
 	landing_water = r
 	_force_render = maxi(_force_render, 3)
+	if world.map_open:
+		_refresh_map()
 	_refresh_minimap()
 
 
@@ -1884,8 +1958,8 @@ func _make_menu() -> void:
 				_sync_totals()
 			new_hole(seed_value)
 		_close_menu())
-	# GolfPro : le vrai parcours seulement (le nouveau rendu est fait pour les parcours en données)
-	var courses: Array[Dictionary] = [longchamp()]
+	var courses := _courses()
+	menu.tee = _tee
 	menu.set_courses(courses)
 	menu.set_level(level_choice)
 	menu.level_chosen.connect(func(i: int):
@@ -1901,7 +1975,9 @@ func _make_menu() -> void:
 		if e.id == "hasard": # un nouveau parcours surprise à chaque fois
 			e = e.duplicate()
 			e.first_seed = (Time.get_ticks_usec() % 900000) * 10 + 7
-		_start_round(e, format)
+		_tee = menu.tee
+		_save_settings()
+		_start_round(CourseCatalog.with_tee(e, _tee), format)
 		_close_menu())
 	menu.b_putt.visible = false # pas d'entraînement au putting hors parcours dans GolfPro
 	menu.resume.connect(func():
@@ -1972,6 +2048,16 @@ func _close_menu() -> void:
 	ui.hud.visible = true
 
 
+## Les terrains du menu : les vrais parcours seulement (le nouveau rendu est fait pour eux).
+func _courses() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for e in CourseCatalog.list(day_seed, 1):
+		if e.kind == "donnees":
+			out.append(e)
+	out.append(CourseCatalog.SOON)
+	return out
+
+
 ## Le parcours de Longchamp (catalogue commun aux deux versions).
 func longchamp() -> Dictionary:
 	for e in CourseCatalog.list(day_seed, 1):
@@ -2026,6 +2112,7 @@ func _load_settings() -> void:
 		_coach = cfg.get_value("jeu", "aide_pas_a_pas", true)
 		vibrate_on = cfg.get_value("jeu", "vibrations", true)
 		_quality = clampi(cfg.get_value("affichage", "nettete", 0), 0, GameUI.QUALITY_NAMES.size() - 1)
+		_tee = str(cfg.get_value("jeu", "tertre", "blancs"))
 		level_choice = clampi(cfg.get_value("jeu", "niveau", Shot.DEFAULT_LEVEL), 0, Shot.LEVELS.size() - 1)
 
 
@@ -2043,6 +2130,7 @@ func _save_settings() -> void:
 	cfg.set_value("jeu", "vibrations", vibrate_on)
 	cfg.set_value("affichage", "nettete", ui.render_quality)
 	cfg.set_value("jeu", "niveau", level_choice)
+	cfg.set_value("jeu", "tertre", _tee)
 	cfg.save(SETTINGS_PATH)
 
 
@@ -2055,7 +2143,7 @@ func _menu_info() -> String:
 		("score " + ("pair" if diff == 0 else "%+d" % diff)) if stat_holes > 0 else "coup %d" % (_strokes_now() + 1)]
 
 
-## Numéro, normale et longueur (départs blancs) d'un trou du vrai parcours ({} pour un trou généré).
+## Numéro, normale et longueur (du tertre joué) d'un trou du vrai parcours ({} pour un trou généré).
 ## Longueur du trou : celle de la carte du club, comme au menu et au chargement ; sinon, celle du terrain.
 func _hole_length() -> String:
 	var y := int(_hole_facts(hole_no).get("yards", 0))
@@ -2068,7 +2156,7 @@ func _hole_facts(n: int) -> Dictionary:
 	var holes: Array = CourseMap.course_data(round_course.get("layout", "longchamp")).get("trous", [])
 	if n < 1 or n > holes.size():
 		return {}
-	return {"n": n, "par": int(holes[n - 1].get("normale", 4)), "yards": int(holes[n - 1].get("verges_blanc", 0))}
+	return {"n": n, "par": int(holes[n - 1].get("normale", 4)), "yards": CourseCatalog.hole_yards(round_course, n), "layout": round_course.get("layout", "longchamp")}
 
 
 ## Le trou en cours, pour la pause du menu.
@@ -2078,7 +2166,8 @@ func _pause_info() -> Dictionary:
 	return {"n": hole_no, "par": f.get("par", 4),
 		"yards": f.get("yards", 0), "course": round_course.get("name", ""),
 		"score": MenuStyle.diff_text(diff) if stat_holes > 0 else "—",
-		"stroke": _strokes_now() + 1, "level": Shot.LEVEL_NAMES[rstats.level]}
+		"stroke": _strokes_now() + 1, "level": Shot.LEVEL_NAMES[rstats.level],
+		"layout": round_course.get("layout", "longchamp"), "tee": str(round_course.get("tee", "blancs"))}
 
 
 ## Coups joués sur le trou en cours, même s'il n'est pas encore chargé.
@@ -2113,7 +2202,8 @@ func _end_round() -> void:
 	var rec := rstats.record_round(_today())
 	rstats.clear_round()
 	var line := ""
-	var lv := "%s, %s" % [RoundStats.FORMATS[rstats.format][2].to_lower(), Shot.LEVEL_NAMES[rstats.level]]
+	var lv := "%s, %s, départs %s" % [RoundStats.FORMATS[rstats.format][2].to_lower(), Shot.LEVEL_NAMES[rstats.level],
+		str(CourseCatalog.TEES[rstats.tee][0]).to_lower()]
 	if not rec.official:
 		line = "Hors records : trou recommencé"
 	elif rec.first:

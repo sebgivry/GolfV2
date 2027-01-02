@@ -13,6 +13,8 @@ var menu: MainMenu
 var _level := RoundStats.NO_LEVEL
 var _format := "18"
 var _course_id := ""
+var _tee := "blancs"
+var _tee_buttons: Array[Button] = []
 var _hole_pars := []
 var _records := {}
 var _level_buttons: Array[Button] = []
@@ -33,13 +35,17 @@ func build(p_menu: MainMenu) -> void:
 	_format_buttons = menu.segmented(self, names, func(i: int):
 		_format = RoundStats.FORMATS.keys()[i]
 		_refresh())
+	_tee_buttons = menu.segmented(self, CourseCatalog.TEES.values().map(func(t: Array) -> String: return t[0]), func(i: int):
+		_tee = CourseCatalog.TEES.keys()[i]
+		_refresh())
 	_content.add_theme_constant_override("separation", 22)
 	add_child(_content)
 
 
-func fill(records: Dictionary, course_id: String, hole_pars: Array) -> void:
+func fill(records: Dictionary, course_id: String, tee: String, hole_pars: Array) -> void:
 	_records = records
 	_course_id = course_id
+	_tee = tee
 	_hole_pars = hole_pars
 	_refresh()
 
@@ -49,16 +55,19 @@ func _refresh() -> void:
 		return
 	menu.set_segment(_level_buttons, _level + 1)
 	menu.set_segment(_format_buttons, RoundStats.FORMATS.keys().find(_format))
+	menu.set_segment(_tee_buttons, CourseCatalog.TEES.keys().find(_tee))
+	var rid := RoundStats.record_id(_course_id, _tee)
 	for ch in _content.get_children():
 		ch.queue_free()
 	var rounds: Array = _records.history.filter(func(e: Dictionary) -> bool:
-		return str(e.get("format", "18")) == _format and (_level == RoundStats.NO_LEVEL or int(e.get("level", -1)) == _level))
-	var top := RoundStats.leaderboard(_records, _course_id, _format, _level)
+		return str(e.get("course", _course_id)) == _course_id and str(e.get("tee", "blancs")) == _tee \
+			and str(e.get("format", "18")) == _format and (_level == RoundStats.NO_LEVEL or int(e.get("level", -1)) == _level))
+	var top := RoundStats.leaderboard(_records, rid, _format, _level)
 	_tiles(rounds, top)
 	_leaderboard(top)
 	_trend(rounds)
 	_game(RoundStats.career_totals(_records, _level))
-	_holes()
+	_holes(rid)
 	_history(rounds)
 
 
@@ -89,7 +98,7 @@ func _leaderboard(top: Array) -> void:
 func _history(rounds: Array) -> void:
 	var card := _card("Dernières rondes")
 	if rounds.is_empty():
-		_note(card, "Aucune ronde terminée dans ce format et à ce niveau.")
+		_note(card, "Aucune ronde terminée de ce tertre, dans ce format et à ce niveau.")
 	for i in mini(rounds.size(), 8):
 		_round_row(card, rounds[i], "")
 
@@ -213,7 +222,7 @@ func _game(t: Dictionary) -> void:
 		MenuStyle.label(h, "%s %d %%" % [e[0], roundi(100.0 * e[1] / n)], 23, MenuStyle.INK, "demi")
 
 
-func _holes() -> void:
+func _holes(rid: String) -> void:
 	var card := _card("Tes meilleurs trous")
 	var grid := GridContainer.new()
 	grid.columns = 9
@@ -226,7 +235,7 @@ func _holes() -> void:
 		cell.add_theme_constant_override("separation", 2)
 		grid.add_child(cell)
 		MenuStyle.label(cell, str(i + 1), 20, MenuStyle.DIM, "gras").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cell.add_child(_mark(int(_hole_pars[i]), RoundStats.hole_best(_records, _course_id, i + 1, _level), 76))
+		cell.add_child(_mark(int(_hole_pars[i]), RoundStats.hole_best(_records, rid, i + 1, _level), 76))
 	var aces := int(_records.aces)
 	if aces > 0:
 		_note(card, "%d trou%s d'un coup dans ta carrière" % [aces, "s" if aces > 1 else ""])
@@ -254,7 +263,8 @@ static func fill_round(parent: Control, e: Dictionary) -> void:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(v)
 	MenuStyle.label(v, date_text(str(e.date)), 34, MenuStyle.INK, "demi")
-	MenuStyle.label(v, "%s · %s" % [RoundStats.FORMATS[str(e.format)][2], level_name(int(e.level))], 26, MenuStyle.DIM)
+	MenuStyle.label(v, "%s · %s · départs %s" % [RoundStats.FORMATS[str(e.format)][2], level_name(int(e.level)),
+		str(CourseCatalog.TEES[e.get("tee", "blancs")][0]).to_lower()], 26, MenuStyle.DIM)
 	if not e.official:
 		MenuStyle.label(v, "Hors records : un trou a été recommencé", 24, MenuStyle.GOLD, "demi")
 	MenuStyle.title(row, str(int(e.total)), 100)

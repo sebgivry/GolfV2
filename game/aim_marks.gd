@@ -64,8 +64,10 @@ func _process(_delta: float) -> void:
 
 ## Bas du bandeau et des textes du haut : la distance du drapeau ne s'écrit jamais dessous.
 func _label_top() -> float:
-	if ui == null or Landscape.on: # à l'horizontale, ces textes sont dans le coin gauche, loin du drapeau
+	if ui == null or (Landscape.on and not ui.map_screen.visible): # à l'horizontale, ces textes sont dans le coin gauche, loin du drapeau
 		return 0.0
+	if ui.map_screen.visible:
+		return ui.map_screen.top_bar.get_global_rect().end.y
 	var c: Control = ui.fps_label if ui.fps_label.is_visible_in_tree() else (ui.b_view if ui.b_view.is_visible_in_tree() else ui.b_hole)
 	return c.get_global_rect().end.y if c.is_visible_in_tree() else 0.0
 

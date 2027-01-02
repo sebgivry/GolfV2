@@ -40,12 +40,26 @@ static func build(c: Course, parent: Node3D, terrain_mat: ShaderMaterial) -> voi
 			mat.shader = preload("res://game/world/vie.gdshader")
 			mat.set_shader_parameter("genre", BETES.find(nom))
 		for z in zones[nom]:
-			var mi := _zone(src.mesh, zones[nom][z])
+			var a := _hors_tertre(zones[nom][z], c)
+			if a.is_empty():
+				continue
+			var mi := _zone(src.mesh, a)
 			mi.material_override = mat
 			if mat != _mat:
 				mi.multimesh.custom_aabb = mi.multimesh.custom_aabb.grow(70.0 if nom == "oiseau" else 3.0)
 			parent.add_child(mi)
 	scene.free()
+
+
+## Un tertre ajouté (bleus, avancés) est tondu : pas de plantes dessus.
+static func _hors_tertre(a: PackedFloat32Array, c: Course) -> PackedFloat32Array:
+	if c.tee_x == 0.0 and c.tee_y == 0.0:
+		return a
+	var out := PackedFloat32Array()
+	for s in range(0, a.size() - 7, 8):
+		if absf(a[s] - c.tee_x) > 5.5 or absf(a[s + 2] - c.tee_y) > 7.5:
+			out.append_array(a.slice(s, s + 8))
+	return out
 
 
 static func _zone(mesh: Mesh, a: PackedFloat32Array) -> MultiMeshInstance3D:

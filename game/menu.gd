@@ -70,6 +70,12 @@ var _career: CareerPage
 var _past: VBoxContainer ## carte d'une ronde passée (page « ronde »)
 var _format := "18" ## format de la prochaine ronde (RoundStats.FORMATS)
 var _format_buttons: Array[Button] = []
+var tee := "blancs" ## tertre de la prochaine ronde (CourseCatalog.TEES)
+var _tee_buttons: Array[Button] = []
+var _tee_lines := [] ## par tertre : [nom, longueur]
+var _course_row: HBoxContainer
+var _course_tiles: Array[Button] = []
+var _b_go: Button
 var _back_image: TextureRect
 var _back_tw: Tween
 var _hole_info := {} ## le trou en cours (set_hole), pour la carte de l'accueil
@@ -299,22 +305,32 @@ func _course_card(parent: Control, home: bool) -> Dictionary:
 
 
 func _card_hole(c: Dictionary, n: int) -> void:
-	(c.img.get_node("Image") as TextureRect).texture = MenuStyle.hole_plan(n)
+	var lay: String = _hole_info.get("layout", "longchamp") if c == _hero and _in_game else _course().get("layout", "longchamp")
+	(c.img.get_node("Image") as TextureRect).texture = MenuStyle.hole_plan(n, lay)
 	c.badge.text = "Trou %d" % n
+
+
+## Le terrain choisi, du tertre choisi (le premier de la liste si le choix n'est pas encore jouable).
+func _course() -> Dictionary:
+	if _courses.is_empty():
+		return {}
+	var e := _courses[_course_sel]
+	return CourseCatalog.with_tee(e if e.get("ready", false) else _courses[0], tee)
 
 
 ## Les trous du parcours affiché (vrai parcours), dans l'ordre.
 func _course_holes() -> Array:
-	if _courses.is_empty() or _courses[_course_sel].get("kind", "") != "donnees":
+	var e := _course()
+	if e.get("kind", "") != "donnees":
 		return []
-	return CourseMap.course_data(_courses[_course_sel].get("layout", "")).get("trous", [])
+	return CourseMap.course_data(e.get("layout", "")).get("trous", [])
 
 
 ## La carte de l'accueil : la ronde en cours s'il y en a une, sinon le parcours.
 func _fill_hero() -> void:
 	if not _in_game or _hole_info.is_empty():
 		_hero.kicker.text = "Prochaine ronde"
-		_fill_course_card(_hero, _courses[0])
+		_fill_course_card(_hero, _course())
 		_card_hole(_hero, 1)
 		return
 	_hero.kicker.text = "Ronde en cours"
@@ -340,13 +356,15 @@ func _fill_course_card(c: Dictionary, e: Dictionary, first := 1, last := 18) -> 
 		var yards := 0
 		for hh in holes:
 			par += int(hh.get("normale", 4))
-			yards += int(hh.get("verges_blanc", 0))
-		c.where.text = "Sherbrooke, Québec"
+			yards += CourseCatalog.hole_yards(e, int(hh.trou))
+		c.where.text = e.get("where", "")
 		MenuStyle.chip(c.chips, "%d trous" % holes.size())
 		MenuStyle.chip(c.chips, "Normale %d" % par)
 		MenuStyle.chip(c.chips, "%s v" % MenuStyle.thousands(yards))
+		if c == _hero:
+			MenuStyle.chip(c.chips, "Départs " + str(CourseCatalog.TEES[e.get("tee", "blancs")][0]).to_lower())
 	else:
-		c.where.text = e.get("detail", "")
+		c.where.text = e.get("detail", e.get("where", ""))
 
 
 # ---------------------------------------------------------------- nouvelle ronde
@@ -371,24 +389,41 @@ func _build_round(holder: Control) -> void:
 	var col := _page_box(holder, "parcours")
 	_header(col, "Nouvelle ronde", show_page.bind("accueil"))
 	_spacer(col)
+	_course_row = HBoxContainer.new()
+	_course_row.add_theme_constant_override("separation", 16)
+	col.add_child(_course_row)
 	_round_card = _course_card(col, false)
-	var fc := MenuStyle.card(col, 26)
-	MenuStyle.label(fc, "Ta ronde", 28, MenuStyle.DIM, "demi")
+	_round_card.kicker.visible = false
+	var tc := MenuStyle.card(col, 26)
+	MenuStyle.label(tc, "Tertre de départ", 28, MenuStyle.DIM, "demi")
 	var names := []
+	for k in CourseCatalog.TEES:
+		names.append("")
+	_tee_buttons = segmented(tc, names, func(i: int):
+		tee = CourseCatalog.TEES.keys()[i]
+		_fill_round()
+		_refresh_records()
+		if not _in_game:
+			_fill_hero())
+	for i in _tee_buttons.size():
+		_tee_lines.append(_tee_button(_tee_buttons[i], CourseCatalog.TEES.values()[i]))
+	var card := MenuStyle.card(col, 26)
+	MenuStyle.label(card, "Trous et niveau", 28, MenuStyle.DIM, "demi")
+	names = []
 	for k in RoundStats.FORMATS:
 		names.append(RoundStats.FORMATS[k][2])
-	_format_buttons = segmented(fc, names, func(i: int):
+	_format_buttons = segmented(card, names, func(i: int):
 		_format = RoundStats.FORMATS.keys()[i]
 		_fill_round())
-	var card := MenuStyle.card(col)
-	MenuStyle.label(card, "Ton niveau", 28, MenuStyle.DIM, "demi")
 	var seg := segmented(card, Shot.LEVEL_NAMES, func(i: int): level_chosen.emit(i))
 	_level_buttons = seg
 	_level_detail = MenuStyle.label(card, "", 26, MenuStyle.DIM, "demi")
 	_level_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_level_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var go := MenuStyle.big_button(col, "COMMENCER", "", MenuStyle.GOLD, MenuStyle.GOLD_EDGE)
-	go.pressed.connect(func():
+	_b_go = MenuStyle.big_button(col, "COMMENCER", "", MenuStyle.GOLD, MenuStyle.GOLD_EDGE)
+	_b_go.pressed.connect(func():
+		if _courses.is_empty() or not _courses[_course_sel].get("ready", false):
+			return
 		if _in_game:
 			ask("Remplacer ta ronde ?", "Ta ronde en cours, au trou %d, sera abandonnée. Elle ne comptera pas dans tes rondes." % _hole_info.get("n", 1),
 				"COMMENCER", func(): course_chosen.emit(_course_sel, _format))
@@ -396,20 +431,104 @@ func _build_round(holder: Control) -> void:
 			course_chosen.emit(_course_sel, _format))
 
 
-## La page « Nouvelle ronde » selon le format et le niveau choisis.
+## Un tertre : sa couleur, son nom et sa longueur totale. Rend le texte de la longueur et celui du nom.
+func _tee_button(b: Button, t: Array) -> Array[Label]:
+	b.custom_minimum_size.y = 112
+	var v := VBoxContainer.new()
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", -4)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	var h := HBoxContainer.new()
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.add_theme_constant_override("separation", 12)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(h)
+	var dot := Panel.new()
+	dot.custom_minimum_size = Vector2(28, 28)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dot.add_theme_stylebox_override("panel", MenuStyle.box(t[1], 14, Color(0, 0, 0, 0.35), 3, 0))
+	h.add_child(dot)
+	var out: Array[Label] = [MenuStyle.label(h, t[0], 32, MenuStyle.INK, "gras"), MenuStyle.label(v, "", 26, MenuStyle.INK, "demi")]
+	out[1].horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return out
+
+
+## Une tuile par terrain. Un terrain qui n'est pas prêt se montre, avec un cadenas, mais ne se joue pas.
+func _build_course_tiles() -> void:
+	for ch in _course_row.get_children():
+		_course_row.remove_child(ch)
+		ch.queue_free()
+	_course_tiles.clear()
+	for i in _courses.size():
+		var e := _courses[i]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(0, 128)
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func():
+			_course_sel = i
+			_fill_round()
+			_refresh_records())
+		var v := VBoxContainer.new()
+		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", -2)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(v)
+		var n := MenuStyle.label(v, str(e.name), 32, MenuStyle.INK, "gras")
+		n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		n.clip_text = true
+		MenuStyle.label(v, str(e.get("where", "")) if e.ready else "Bientôt", 25, MenuStyle.DIM if e.ready else MenuStyle.GOLD, "demi").horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		MenuStyle.press_scale(b)
+		_course_row.add_child(b)
+		_course_tiles.append(b)
+
+
+## La page « Nouvelle ronde » selon le terrain, le tertre, le format et le niveau choisis.
 func _fill_round() -> void:
 	set_segment(_format_buttons, RoundStats.FORMATS.keys().find(_format))
+	var sel := CourseCatalog.TEES.keys().find(tee)
+	set_segment(_tee_buttons, sel)
 	if _courses.is_empty():
 		return
+	for i in _course_tiles.size():
+		var on := i == _course_sel
+		for s in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+			_course_tiles[i].add_theme_stylebox_override(s, MenuStyle.box(Color(MenuStyle.NIGHT, 0.9 if on else 0.6), 30,
+				MenuStyle.GOLD if on else Color(1, 1, 1, 0.12), 5 if on else 2, 12))
+	var e := _courses[_course_sel]
 	var f: Array = RoundStats.FORMATS[_format]
-	_fill_course_card(_round_card, _courses[_course_sel], f[0], f[1])
+	for i in _tee_lines.size():
+		var c := MenuStyle.NAVY if i == sel else MenuStyle.INK
+		var total := _yards(CourseCatalog.with_tee(e, CourseCatalog.TEES.keys()[i]), f[0], f[1])
+		_tee_lines[i][1].text = "%s v" % MenuStyle.thousands(total) if total > 0 else "–"
+		for l in _tee_lines[i]:
+			l.add_theme_color_override("font_color", c)
+	_fill_course_card(_round_card, CourseCatalog.with_tee(e, tee), f[0], f[1])
+	_round_card.img.visible = e.ready
+	_b_go.disabled = not e.ready
+	_b_go.modulate.a = 1.0 if e.ready else 0.45
+	if not e.ready:
+		_round_card.note.text = "Ce terrain arrive dans une prochaine version."
+		return
 	_card_hole(_round_card, f[0])
 	var note := "© contributeurs OpenStreetMap"
 	if records_source.is_valid():
-		var top := RoundStats.leaderboard(records_source.call(), str(_courses[_course_sel].id), _format, _level)
-		note = ("Pas encore de record à ce niveau" if top.is_empty() else \
-			"Ton record à ce niveau : %d (%s)" % [int(top[0].total), MenuStyle.diff_text(int(top[0].diff))]) + "\n" + note
-	_round_card.note.text = "Départs blancs, nouveaux drapeaux à chaque ronde\n" + note
+		var top := RoundStats.leaderboard(records_source.call(), RoundStats.record_id(str(e.id), tee), _format, _level)
+		note = ("Pas encore de record de ce tertre, à ce niveau" if top.is_empty() else \
+			"Ton record de ce tertre, à ce niveau : %d (%s)" % [int(top[0].total), MenuStyle.diff_text(int(top[0].diff))]) + "\n" + note
+	_round_card.note.text = note
+
+
+static func _yards(e: Dictionary, first: int, last: int) -> int:
+	var y := 0
+	if e.get("kind", "") == "donnees":
+		for n in range(first, last + 1):
+			y += CourseCatalog.hole_yards(e, n)
+	return y
 
 
 ## Sélecteur à pastilles (niveau, qualité) : une rangée de boutons, un seul choisi.
@@ -449,12 +568,13 @@ func set_segment(buttons: Array[Button], sel: int) -> void:
 			buttons[k].add_theme_color_override(c, MenuStyle.NAVY if on else MenuStyle.INK)
 
 
-## La liste des parcours (GolfPro : un seul, Longchamp).
+## La liste des terrains à montrer (le premier est jouable).
 func set_courses(list: Array[Dictionary]) -> void:
 	_courses = list
 	_course_sel = 0
 	if list.is_empty():
 		return
+	_build_course_tiles()
 	_fill_hero()
 	_fill_round()
 	_refresh_records()
@@ -584,10 +704,11 @@ func _open_from_pause(page: String) -> void:
 func set_hole(info: Dictionary) -> void:
 	_hole_info = info
 	var n: int = info.get("n", 1)
-	(_pause.img.get_node("Image") as TextureRect).texture = MenuStyle.hole_plan(n)
+	(_pause.img.get_node("Image") as TextureRect).texture = MenuStyle.hole_plan(n, info.get("layout", "longchamp"))
 	_pause.course.text = str(info.get("course", ""))
 	_pause.hole.text = "Trou %d" % n
-	_pause.par.text = "Normale %d · %d v" % [info.get("par", 4), info.get("yards", 0)]
+	_pause.par.text = "Normale %d · %d v\nDéparts %s" % [info.get("par", 4), info.get("yards", 0),
+		str(CourseCatalog.TEES[info.get("tee", "blancs")][0]).to_lower()]
 	_pause.score.text = info.get("score", "—")
 	_pause.stroke.text = str(info.get("stroke", "—"))
 
@@ -623,14 +744,14 @@ func _refresh_records() -> void:
 	if not records_source.is_valid():
 		return
 	var r: Dictionary = records_source.call()
-	var cid := str(_courses[0].get("id", "")) if not _courses.is_empty() else ""
-	# Le record affiché est celui des 18 trous au niveau choisi
-	var top := RoundStats.leaderboard(r, cid, "18", _level)
+	var cid := str(_course().get("id", ""))
+	# Le record affiché est celui des 18 trous, du tertre et au niveau choisis
+	var top := RoundStats.leaderboard(r, RoundStats.record_id(cid, tee), "18", _level)
 	_record_chip.text = "—" if top.is_empty() else "%d (%s)" % [int(top[0].total), MenuStyle.diff_text(int(top[0].diff))]
 	if not _in_game:
 		_hero.note.text = "Pas encore de record à ce niveau : à toi de jouer !" if top.is_empty() else \
 			"À battre : %d (%s), le %s" % [int(top[0].total), MenuStyle.diff_text(int(top[0].diff)), CareerPage.date_text(str(top[0].date))]
-	_career.fill(r, cid, _course_holes().map(func(h: Dictionary) -> int: return int(h.get("normale", 4))))
+	_career.fill(r, cid, tee, _course_holes().map(func(h: Dictionary) -> int: return int(h.get("normale", 4))))
 
 
 # ---------------------------------------------------------------- réglages

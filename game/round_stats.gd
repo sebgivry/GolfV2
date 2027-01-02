@@ -6,7 +6,7 @@ extends RefCounted
 ##     n'était pas encore arrêtée est rejoué tel quel : fermer le jeu n'annule jamais un mauvais coup.
 ##   - Statistiques par trou, comme une vraie carte : putts, allée touchée au départ (normales 4 et 5),
 ##     green en régulation (sur le green en normale moins 2 coups ou mieux), pénalités.
-##   - Records séparés par format (18 trous, aller, retour) et par niveau : meilleures rondes, meilleur
+##   - Records séparés par format (18 trous, aller, retour), par tertre de départ et par niveau : meilleures rondes, meilleur
 ##     score par trou, plus long départ, plus long putt.
 ##   - Recommencer un trou reste permis, mais ce trou et cette ronde ne comptent plus pour les records.
 ##   - Les coups de chaque trou sont gardés (dossier « rondes ») pour pouvoir rejouer une ronde.
@@ -29,6 +29,7 @@ var course_id := ""
 var first_seed := 0
 var pin_seed := 0
 var format := "18"
+var tee := "blancs" ## tertre de départ (CourseCatalog.TEES), fixé au départ
 var level := Shot.DEFAULT_LEVEL ## niveau de la ronde, fixé au départ
 var hole_no := 1 ## trou en cours (ou dernier trou joué)
 ## Trous terminés : numéro -> {strokes, par, putts, fairway (-1 = sans objet, 0, 1), gir (0, 1), penalties,
@@ -45,10 +46,11 @@ var shots_dir := SHOTS_DIR
 
 # ---------------------------------------------------------------- la ronde
 
-func reset(p_course_id: String, p_pin_seed: int, p_format := "18", p_level := Shot.DEFAULT_LEVEL, p_first_seed := 0) -> void:
+func reset(p_course_id: String, p_pin_seed: int, p_format := "18", p_level := Shot.DEFAULT_LEVEL, p_first_seed := 0, p_tee := "blancs") -> void:
 	course_id = p_course_id
 	pin_seed = p_pin_seed
 	first_seed = p_first_seed
+	tee = p_tee
 	format = p_format if FORMATS.has(p_format) else "18"
 	level = p_level
 	hole_no = first_hole()
@@ -241,6 +243,7 @@ func save_round() -> void:
 	cfg.set_value("ronde", "drapeaux", pin_seed)
 	cfg.set_value("ronde", "format", format)
 	cfg.set_value("ronde", "niveau", level)
+	cfg.set_value("ronde", "tertre", tee)
 	cfg.set_value("ronde", "trou", hole_no)
 	cfg.set_value("ronde", "trous", holes)
 	cfg.set_value("ronde", "recommences", restarted)
@@ -265,6 +268,9 @@ func load_round() -> bool:
 	if not FORMATS.has(format):
 		format = "18"
 	level = clampi(int(cfg.get_value("ronde", "niveau", Shot.DEFAULT_LEVEL)), 0, Shot.LEVELS.size() - 1)
+	tee = str(cfg.get_value("ronde", "tertre", "blancs"))
+	if not CourseCatalog.TEES.has(tee):
+		tee = "blancs"
 	hole_no = clampi(int(cfg.get_value("ronde", "trou", 1)), first_hole(), last_hole())
 	holes.clear()
 	for k in saved:
@@ -319,7 +325,7 @@ func _save_replay(date: String) -> String:
 	var f := FileAccess.open_compressed("%s/%s" % [shots_dir, name], FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
 	if f == null:
 		return ""
-	f.store_string(JSON.stringify({"physics": HoleReplay.PHYSICS_VERSION, "course": course_id, "first_seed": first_seed,
+	f.store_string(JSON.stringify({"physics": HoleReplay.PHYSICS_VERSION, "course": course_id, "tee": tee, "first_seed": first_seed,
 		"pin_seed": pin_seed, "format": format, "level": level, "date": date, "holes": by_hole}))
 	return name
 
@@ -371,6 +377,12 @@ func _save_records(r: Dictionary) -> void:
 	for k in r:
 		cfg.set_value("records", k, r[k])
 	cfg.save(records_path)
+
+
+## Les records d'un parcours sont séparés par tertre : on ne compare pas une ronde des bleus à une ronde des avancés.
+## Les blancs gardent la clé d'avant (le nom du parcours seul).
+static func record_id(cid: String, p_tee: String) -> String:
+	return cid if p_tee == "" or p_tee == "blancs" else "%s@%s" % [cid, p_tee]
 
 
 static func _hole_key(cid: String, n: int, lv: int) -> String:
@@ -428,7 +440,7 @@ static func longest(r: Dictionary, what: String, lv: int) -> float:
 
 ## Meilleur score sur un trou de ce parcours, au niveau de la ronde (-1 : jamais joué).
 func best_on_hole(n: int) -> int:
-	return hole_best(load_records(), course_id, n, level)
+	return hole_best(load_records(), record_id(course_id, tee), n, level)
 
 
 ## Trou terminé : met à jour les statistiques et les records du trou.
@@ -438,7 +450,7 @@ func record_hole() -> bool:
 		return false
 	var r := load_records()
 	var h: Dictionary = holes[hole_no]
-	var key := _hole_key(course_id, hole_no, level)
+	var key := _hole_key(record_id(course_id, tee), hole_no, level)
 	var s := int(h.strokes)
 	var before := int(r.best_hole.get(key, -1))
 	if s == 1:
@@ -469,12 +481,12 @@ func record_round(date: String) -> Dictionary:
 	nums.sort()
 	for n in nums:
 		card.append([n, int(holes[n].par), int(holes[n].strokes), int(holes[n].putts)])
-	var e := {"date": date, "course": course_id, "format": format, "level": level, "total": t.strokes,
+	var e := {"date": date, "course": course_id, "tee": tee, "format": format, "level": level, "total": t.strokes,
 		"diff": int(t.strokes) - int(t.par), "putts": t.putts, "fairways": t.fairways, "fairway_holes": t.fairway_holes,
 		"gir": t.gir, "penalties": t.penalties, "official": official, "card": card, "replay": _save_replay(date)}
 	r.history.push_front(e)
 	r.history = r.history.slice(0, HISTORY_MAX)
-	var key := "%s|%s|%d" % [course_id, format, level]
+	var key := "%s|%s|%d" % [record_id(course_id, tee), format, level]
 	var top: Array = r.top.get(key, [])
 	var prev: Dictionary = top[0] if not top.is_empty() else {}
 	if official:

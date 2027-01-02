@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://b82m5djq2nuwg"
-path="res://.godot/imported/trou_05.jpg-dd662d130cd226f38cde53fdccdebfdf.ctex"
+uid="uid://ji4q5ls1o45d"
+path="res://.godot/imported/trou_07.jpg-1501ebec2d8df4588b18ea07c03eb3e3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/menu/trou_05.jpg"
-dest_files=["res://.godot/imported/trou_05.jpg-dd662d130cd226f38cde53fdccdebfdf.ctex"]
+source_file="res://assets/menu/longchamp/trou_07.jpg"
+dest_files=["res://.godot/imported/trou_07.jpg-1501ebec2d8df4588b18ea07c03eb3e3.ctex"]
 
 [params]
 

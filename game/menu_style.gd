@@ -324,8 +324,8 @@ static func rounded_image(parent: Control, tex: Texture2D, size: Vector2, radius
 
 
 ## Plan illustré d'un trou (fait par tools/menu/plans_trous.py), ou null.
-static func hole_plan(n: int) -> Texture2D:
-	var path := "res://assets/menu/trou_%02d.jpg" % n
+static func hole_plan(n: int, layout := "longchamp") -> Texture2D:
+	var path := "res://assets/menu/%s/trou_%02d.jpg" % [layout, n]
 	return load(path) if ResourceLoader.exists(path) else null
 
 

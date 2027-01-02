@@ -85,6 +85,62 @@ static func load_hole(p_name: String, n: int) -> CourseMap:
 	return m
 
 
+## Où est ce tertre de départ sur le trou n (repère du trou ; les blancs sont en (0, 0)). Les places viennent de
+## data/<parcours>/departs.json (tools/parcours/departs.gd).
+static var _tees := {}
+
+
+static func tee_pos(p_name: String, n: int, tee: String) -> Vector2:
+	if tee == "" or tee == "blancs":
+		return Vector2.ZERO
+	if not _tees.has(p_name):
+		var path := ROOT + p_name + "/departs.json"
+		var d = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+		_tees[p_name] = d if d is Dictionary else {}
+	var at: Array = _tees[p_name].get(tee, [])
+	return Vector2(at[n - 1][0], at[n - 1][1]) if n >= 1 and n <= at.size() else Vector2.ZERO
+
+
+## Longueur (verges) du trou n de ce tertre : celle de la carte du club pour les blancs, corrigée de l'écart mesuré
+## sur le terrain pour les autres.
+static func tee_yards(p_name: String, n: int, tee: String) -> int:
+	var holes: Array = course_data(p_name).get("trous", [])
+	if n < 1 or n > holes.size():
+		return 0
+	var h: Dictionary = holes[n - 1]
+	var p := tee_pos(p_name, n, tee)
+	if p == Vector2.ZERO:
+		return int(h.verges_blanc)
+	# On mesure vers l'allée à 170 m (normales 4 et 5), ou vers le green
+	var ahead := Vector2(h.green.cx, h.green.cy)
+	if int(h.normale) > 3:
+		for q in h.get("axe", []):
+			if Vector2(q[0], q[1]).length() > 170.0:
+				ahead = Vector2(q[0], q[1])
+				break
+	return int(h.verges_blanc) + roundi((p.distance_to(ahead) - ahead.length()) / 0.9144)
+
+
+## Autre tertre que les blancs : le sol y est aplani comme un vrai tertre, et le tertre blanc reste tondu.
+## Tout le reste (physique, dessin, ombres) lit ces mêmes cartes.
+func add_tee(p: Vector2) -> void:
+	var mean := 0.0
+	for k in 9:
+		mean += base_height(p.x + (k % 3 - 1) * 3.0, p.y + (k / 3 - 1) * 5.0) / 9.0
+	const FALL := 7.0
+	for j in range(maxi(int((p.y - 7.0 - FALL - hy0) / hstep), 0), mini(int((p.y + 7.0 + FALL - hy0) / hstep) + 2, hny)):
+		for i in range(maxi(int((p.x - 5.0 - FALL - hx0) / hstep), 0), mini(int((p.x + 5.0 + FALL - hx0) / hstep) + 2, hnx)):
+			var d := Vector2(maxf(absf(hx0 + i * hstep - p.x) - 5.0, 0.0), maxf(absf(hy0 + j * hstep - p.y) - 7.0, 0.0)).length()
+			hs[j * hnx + i] = lerpf(mean, hs[j * hnx + i], smoothstep(0.0, FALL, d))
+	for j in range(maxi(int((-16.0 - my0) / mres), 0), mini(int((16.0 - my0) / mres), mny)):
+		for i in range(maxi(int((-16.0 - mx0) / mres), 0), mini(int((16.0 - mx0) / mres), mnx)):
+			var q := Vector2(absf(mx0 + (i + 0.5) * mres) - 3.4, absf(my0 + (j + 0.5) * mres) - 5.4)
+			var sd := q.max(Vector2.ZERO).length() + minf(maxf(q.x, q.y), 0.0) - 0.6
+			var k := (j * mnx + i) * 4 + Ch.FAIRWAY
+			map_bytes[k] = mini(map_bytes[k], clampi(roundi(sd * mscale + 128.0), 0, 255))
+	map = Image.create_from_data(mnx, mny, false, map.get_format(), map_bytes)
+
+
 static func image(path: String) -> Image:
 	var img := Image.new()
 	var err := img.load_png_from_buffer(FileAccess.get_file_as_bytes(path))

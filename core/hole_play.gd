@@ -47,9 +47,9 @@ static func full_hole(p_seed: int, pin_seed := 0) -> HolePlay:
 
 
 ## Le trou n (1 à 18) d'un vrai parcours (data/<layout>/), avec les drapeaux de la ronde.
-static func map_hole(p_layout: String, n: int, pin_seed := 0) -> HolePlay:
+static func map_hole(p_layout: String, n: int, pin_seed := 0, tee := "blancs") -> HolePlay:
 	var h := HolePlay.new()
-	h.course = Course.from_map(p_layout, n, pin_seed)
+	h.course = Course.from_map(p_layout, n, pin_seed, tee)
 	if pin_seed != 0:
 		h.course.set_pin(pin_seed)
 	h.green = h.course.green

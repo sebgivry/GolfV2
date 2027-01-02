@@ -111,11 +111,7 @@ func _touches(where: String) -> void:
 		await _tap(ui.tap_pad)
 		check(ui.meter.phase == PowerMeter.Phase.IDLE, where + " : panneau ouvert, FRAPPER ne part pas")
 		ui.close_sheets()
-	await _tap(ui.minimap)
-	check(not main.view3d, where + " : la mini-carte ouvre la vue du dessus")
-	await process_frame
-	await _tap(ui.b_view)
-	check(main.view3d, where + " : retour à la vue 3D")
+	await _map_screen(where)
 	await process_frame
 	# La jauge reste à sa place, avec ou sans guide, et au-dessus du pouce posé sur FRAPPER
 	var y := ui.meter.global_position.y
@@ -132,6 +128,94 @@ func _touches(where: String) -> void:
 	check(main.menu.visible, where + " : pause")
 	main.menu.resume.emit()
 	await process_frame
+
+
+func _touch_at(i: int, p: Vector2, down: bool) -> void:
+	var e := InputEventScreenTouch.new()
+	e.index = i
+	e.position = p
+	e.pressed = down
+	main.ui.map_screen._gui_input(e)
+
+
+func _drag_to(i: int, p: Vector2) -> void:
+	var e := InputEventScreenDrag.new()
+	e.index = i
+	e.position = p
+	main.ui.map_screen._gui_input(e)
+
+
+## Toucher la carte l'ouvre en grand ; on y vise, on zoome, on change de bâton, et on revient à la 3D.
+func _map_screen(where: String) -> void:
+	var ui: GameUI = main.ui
+	var small: MiniMap = ui.strip if GameUI.split_on else ui.minimap
+	check(small.is_visible_in_tree() and ui.strip.is_visible_in_tree() != ui.minimap.is_visible_in_tree(), where + " : une seule carte du trou")
+	await _tap(small)
+	await process_frame
+	var m := ui.map_screen
+	check(m.visible and not main.view3d and not ui.hud.visible and is_equal_approx(_view_h(), ui.size.y), where + " : la carte prend tout l'écran")
+	var aim: float = main.aim
+	var at := m.size * Vector2(0.42, 0.55)
+	for p in [m.size * Vector2(0.6, 0.3), at]:
+		aim = main.aim
+		_touch_at(0, p, true)
+		_touch_at(0, p, false)
+	check(not is_equal_approx(main.aim, aim), where + " : toucher la carte vise à cet endroit")
+	aim = main.aim
+	_touch_at(0, m.size * 0.4, true)
+	_touch_at(1, m.size * 0.6, true)
+	_drag_to(1, m.size * 0.8)
+	_drag_to(0, m.size * 0.2)
+	_touch_at(1, m.size * 0.8, false)
+	_touch_at(0, m.size * 0.2, false)
+	check(absf(main.world.map_zoom - 3.0) < 0.05 and is_equal_approx(main.aim, aim), where + " : pincer zoome sans changer la visée")
+	var pan: Vector2 = main.world.map_pan
+	_touch_at(0, m.size * 0.5, true)
+	_drag_to(0, m.size * 0.5 + Vector2(0, 120))
+	_touch_at(0, m.size * 0.5 + Vector2(0, 120), false)
+	check(not pan.is_equal_approx(main.world.map_pan) and is_equal_approx(main.aim, aim), where + " : glisser déplace la carte")
+	var club: int = main.club
+	await _tap(m.b_next)
+	check(main.club == club + 1, where + " : bâton changé sur la carte")
+	await _tap(m.b_prev)
+	await _tap(m.b_close)
+	check(not m.visible and main.view3d and ui.hud.visible and main.club == club, where + " : retour à la vue 3D")
+
+
+## Le choix du terrain et du tertre, puis la ronde des bleus reprise après une relance.
+func _course_and_tee() -> void:
+	var m: MainMenu = main.menu
+	m.show_page("parcours")
+	await process_frame
+	await process_frame
+	var soon := m._course_tiles.size() - 1
+	var got := []
+	var hear := func(i: int, _f: String): got.append(i)
+	m.course_chosen.connect(hear)
+	await _tap(m._course_tiles[soon])
+	await _tap(m._b_go)
+	check(m._course_sel == soon and got.is_empty(), "terrain pas encore prêt : montré, mais pas jouable")
+	m.course_chosen.disconnect(hear)
+	await _tap(m._course_tiles[0])
+	await _tap(m._tee_buttons[2])
+	check(m.tee == "bleus", "tertre : les bleus")
+	m._format = "18"
+	await _tap(m._b_go)
+	check(await _until(_loaded), "ronde des bleus : le trou se charge")
+	var want := CourseMap.tee_pos("longchamp", 1, "bleus")
+	check(want.length() > 5.0 and Vector2(main.play.x, main.play.y).distance_to(want) < 0.5 and main.rstats.tee == "bleus", "ronde des bleus : la balle est au tertre bleu")
+	_hit()
+	await process_frame
+	main.free()
+	await _boot()
+	check(main.menu.tee == "bleus" and main.menu._hole_info.get("tee", "") == "bleus", "relance : toujours des bleus")
+	main.menu.resume.emit()
+	check(await _until(_loaded) and main.play.course.tee_x == want.x and main.play.course.tee_y == want.y, "reprise : le trou a son tertre bleu")
+	main.rstats.restarted = []
+	main.rstats.holes[main.hole_no] = {"strokes": 4, "par": 4, "putts": 2, "fairway": 1, "gir": 1, "penalties": 0}
+	main.rstats.record_hole()
+	var r: Dictionary = main.rstats.load_records()
+	check(RoundStats.hole_best(r, "longchamp@bleus", 1, RoundStats.NO_LEVEL) == 4 and RoundStats.hole_best(r, "longchamp", 1, RoundStats.NO_LEVEL) == -1, "records séparés par tertre")
 
 
 ## Hauteur de la 3D à l'écran (unités de l'interface).
@@ -295,6 +379,8 @@ func _run() -> void:
 	check(not FileAccess.file_exists(RoundStats.ROUND_PATH), "fin de ronde : plus rien à reprendre")
 	main.ui.close_sheets()
 	check(main.menu.visible and not main.menu.b_resume.visible, "après le bilan : le menu, prêt pour une nouvelle ronde")
+	await _course_and_tee()
+	main.open_menu()
 	main.menu.show_page("carriere")
 	await process_frame
 	main.free()

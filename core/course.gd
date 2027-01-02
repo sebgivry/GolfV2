@@ -109,7 +109,7 @@ static func from_seed(p_seed: int) -> Course:
 ## Le trou n (1 à 18) d'un vrai parcours. Le relief du green est toujours le même pour ce trou;
 ## le vent vient de round_seed (0 : celui du trou). Le drapeau est celui d'OpenStreetMap :
 ## set_pin(pin_seed) en tire un autre.
-static func from_map(p_layout: String, p_hole: int, round_seed := 0) -> Course:
+static func from_map(p_layout: String, p_hole: int, round_seed := 0, tee := "blancs") -> Course:
 	var n := CourseMap.hole_count(p_layout)
 	var m := CourseMap.load_hole(p_layout, posmod(p_hole - 1, n) + 1)
 	var c := Course.new()
@@ -117,6 +117,11 @@ static func from_map(p_layout: String, p_hole: int, round_seed := 0) -> Course:
 	c.seed_value = p_seed
 	c.map = m
 	c.hole_number = m.hole
+	var at := CourseMap.tee_pos(p_layout, m.hole, tee)
+	if at != Vector2.ZERO:
+		m.add_tee(at)
+		c.tee_x = at.x
+		c.tee_y = at.y
 	c.par = m.par
 	c.length = m.length
 	c.hw0 = 16.0

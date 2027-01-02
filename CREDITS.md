@@ -66,7 +66,7 @@ SOFTWARE.
 |---|---|---|
 | `assets/police/Barlow*.ttf` (Barlow et Barlow Condensed) | The Barlow Project Authors (<https://github.com/jpt/barlow>), via Google Fonts | SIL Open Font License 1.1 (`assets/police/OFL.txt`) |
 
-Les plans illustrés des trous (`assets/menu/trou_NN.jpg`) sont dessinés par `tools/menu/plans_trous.py` à partir
+Les plans illustrés des trous (`assets/menu/longchamp/trou_NN.jpg`) sont dessinés par `tools/menu/plans_trous.py` à partir
 des données du parcours (`data/longchamp/`, voir plus bas) : mêmes licences que ces données.
 
 ## Sons et musique

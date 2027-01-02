@@ -154,7 +154,13 @@ var deck: MarginContainer ## contenu du bas : commandes, tracé, vol en direct o
 var shot_panel: ShotPanel
 var after_col: VBoxContainer ## vol en direct, puis la carte de résultat en dessous
 var result_rows := [] ## vol, total, reste : pour shot_panel
+var strip: MiniMap ## carte du trou couchée dans le panneau, entre la jauge et les réglages
+var view_row: HBoxContainer ## au putting, à la place de la carte : les vues du green, sous le pouce
+var map_screen: MapScreen ## la carte plein écran
+var _coach_over: CenterContainer ## écran partagé : le guide est au bas de la vue 3D
+var _full := true
 var _tile_h := TILE_H
+signal map_tapped ## on a touché la carte : l'ouvrir en grand
 const PANEL_SHARE := 0.42 ## part de la hauteur pour le panneau
 const PANEL_MIN := 880.0 ## place qu'il faut aux commandes (écrans courts)
 const PANEL_COL := Color("#17302d")
@@ -230,6 +236,14 @@ func _ready() -> void:
 	after_col.add_theme_constant_override("separation", 18)
 	deck.add_child(after_col)
 	after_col.add_child(shot_panel)
+	_coach_over = CenterContainer.new()
+	_coach_over.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	_coach_over.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_coach_over.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stage.add_child(_coach_over)
+	map_screen = MapScreen.new()
+	map_screen.marks = aim_marks
+	add_child(map_screen)
 	_build_sheets()
 	resized.connect(refresh_split)
 	refresh_split()
@@ -330,9 +344,8 @@ func _build_top(col: VBoxContainer) -> void:
 	minimap.custom_minimum_size = Vector2(190, 330)
 	minimap.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	left.add_child(minimap)
-	# La mini-carte est le bouton de la vue du dessus; le bouton écrit ne sert que là où elle n'est pas
-	minimap.tapped.connect(func(): b_view.pressed.emit())
-	minimap.visibility_changed.connect(func(): b_view.visible = not minimap.visible)
+	# La mini-carte ouvre la carte plein écran; le bouton « Vue du dessus » ne sert qu'au putting
+	minimap.tapped.connect(func(): map_tapped.emit())
 	minimap.visible = false
 	# À droite : le vent (ou la vitesse du green au putting)
 	var wv := VBoxContainer.new()
@@ -721,6 +734,22 @@ func _build_bottom(col: Container) -> void:
 	box.move_child(meter, coach_slot.get_index())
 	box.move_child(info_card, coach_slot.get_index())
 	box.move_child(reach_row, meter.get_index())
+	strip = MiniMap.new()
+	strip.wide = true
+	strip.custom_minimum_size = Vector2(0, 120)
+	strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	strip.visible = false
+	strip.tapped.connect(func(): map_tapped.emit())
+	box.add_child(strip)
+	box.move_child(strip, coach_slot.get_index())
+	view_row = HBoxContainer.new()
+	view_row.add_theme_constant_override("separation", 12)
+	view_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	view_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view_row.visible = false
+	box.add_child(view_row)
+	box.move_child(view_row, coach_slot.get_index())
 	meter.start_blocked = func() -> bool: return sheet_open()
 	pow_label = _small(box, "")
 	pow_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -826,6 +855,8 @@ func set_full_shot(full: bool) -> void:
 	putt_row.visible = not full
 	b_shot.visible = full
 	b_ball.visible = full
+	_full = full
+	_place_views()
 	if not full:
 		close_sheets()
 
@@ -1519,7 +1550,7 @@ func show_loading(title: String, sub: String, hole := {}) -> void:
 		_loading_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	Landscape.fit_loading(_loading.get_child(0), _loading_img)
 	var n := int(hole.get("n", 0))
-	var tex := MenuStyle.hole_plan(n) if n > 0 else null
+	var tex := MenuStyle.hole_plan(n, hole.get("layout", "longchamp")) if n > 0 else null
 	(_loading_img.get_node("Image") as TextureRect).texture = tex
 	_loading_img.visible = tex != null
 	_loading_hole.text = "Trou %d" % n if n > 0 else ""
@@ -1734,7 +1765,7 @@ func apply_render_scale() -> void:
 
 ## Hauteur du panneau du bas (0 : la 3D prend tout l'écran).
 func panel_height() -> float:
-	if not split_on:
+	if not split_on or (map_screen != null and map_screen.visible):
 		return 0.0
 	return minf(maxf(roundf(size.y * PANEL_SHARE), PANEL_MIN + safe_insets().y), size.y * 0.55)
 
@@ -1776,6 +1807,53 @@ func refresh_split() -> void:
 			n.custom_minimum_size.y = h
 	_tile_h = h
 	tap_pad.custom_minimum_size = Vector2.ONE * (h * 2.0 + 12.0 if split_on else 276.0)
+	# Le guide : au bas de la vue 3D, pour laisser sa place à la carte
+	var cs: Control = _coach_over if split_on else coach_slot
+	if coach.get_parent() != cs:
+		coach.get_parent().remove_child(coach)
+		cs.add_child(coach)
+	coach_slot.visible = not split_on
+	_place_views()
+	if map_screen.visible:
+		close_map()
+	apply_render_scale()
+
+
+## Les boutons de vue du green : dans le panneau au putting (écran partagé), sinon en haut de l'écran.
+func _place_views() -> void:
+	if view_row == null:
+		return
+	var low := split_on and not _full
+	view_row.visible = low
+	var homes := [[b_view, fps_label.get_parent().get_parent().get_child(1), 0], [b_style, fps_label.get_parent().get_parent().get_child(1), 1], [b_high, b_fast.get_parent(), 2]]
+	for i in 3:
+		var b: Button = homes[i][0]
+		var to: Node = view_row if low else homes[i][1]
+		if b.get_parent() != to:
+			b.get_parent().remove_child(b)
+			to.add_child(b)
+			to.move_child(b, i if low else homes[i][2])
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER if low else Control.SIZE_FILL
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL if low else Control.SIZE_FILL
+		b.custom_minimum_size.y = 110.0 if low else (88.0 if b == b_high else 66.0)
+		b.add_theme_font_size_override("font_size", 29 if low else 24)
+
+
+## Carte plein écran : la 3D reprend tout l'écran le temps de regarder (main.gd met la caméra au-dessus du trou).
+func open_map() -> void:
+	close_sheets()
+	map_screen.open(safe_insets(), hud.get_theme_constant("margin_left"))
+	hud.visible = false
+	panel_bg.visible = false
+	shade_bottom.visible = false
+	apply_render_scale()
+
+
+func close_map() -> void:
+	map_screen.visible = false
+	hud.visible = true
+	panel_bg.visible = split_on
+	shade_bottom.visible = not split_on
 	apply_render_scale()
 
 
@@ -1785,8 +1863,6 @@ func show_shot_panel(on: bool) -> void:
 	if on == shot_panel.visible:
 		return
 	shot_panel.visible = on
-	if not on:
-		b_view.visible = not minimap.visible
 	if on:
 		shot_panel.modulate.a = 0.0
 		create_tween().tween_property(shot_panel, "modulate:a", 1.0, 0.25)
