@@ -27,6 +27,8 @@ func _initialize() -> void:
 
 func _process(_delta: float) -> bool:
 	frames += 1
+	if frames == 3: # le jeu règle sa fenêtre au démarrage
+		root.size = Vector2i(720, 1560)
 	if frames == 5:
 		main._close_menu()
 		main.pin_seed = 0
