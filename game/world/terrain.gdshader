@@ -472,6 +472,11 @@ void fragment() {
 			sh = texture(shade_tex, suv2).rg; // déjà flou : le bilinéaire suffit
 		}
 		sunlit = clamp((sh.r - 0.46) / 0.54, 0.0, 1.0); // la carte garde 46 % dans l'ombre (make_shade.py) : ici, ombre franche
+		// (2 janv.) Au bord de la carte d'ombre, l'ombre s'efface sur 12 m au lieu de s'arrêter net (trou 4, vue du dessus)
+		vec2 bord_m = min(suv2, 1.0 - suv2) * shade_size;
+		float dans_carte = smoothstep(0.0, 12.0, min(bord_m.x, bord_m.y));
+		sunlit = mix(1.0, sunlit, dans_carte);
+		sh.g = mix(1.0, sh.g, dans_carte);
 		// Ombre des arbres découpée par le feuillage : la carte (floue, 1 pixel = plusieurs dizaines de cm)
 		// donne la part de soleil ; un motif de feuillage (taches de 0,5 à 2 m) la tranche en taches nettes,
 		// avec des trouées de soleil sous les couronnes. Bord franc, comme une vraie ombre d'arbre au soleil.
