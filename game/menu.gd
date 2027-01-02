@@ -13,6 +13,7 @@ extends Control
 ## Ce fichier n'affiche que les menus : main.gd branche les boutons sur le jeu.
 
 signal sens_chosen(horizontal: bool)
+signal split_chosen(on: bool)
 signal course_chosen(index: int, format: String)
 signal level_chosen(index: int)
 signal quality_chosen(index: int)
@@ -72,6 +73,7 @@ var _hole_info := {} ## le trou en cours (set_hole), pour la carte de l'accueil
 var _top_margin: MarginContainer
 var _body_margin: MarginContainer
 var _sens_buttons: Array[Button] = []
+var _split_buttons: Array[Button] = []
 var _ask: Control ## question oui / non par-dessus le menu
 
 
@@ -638,6 +640,10 @@ func _build_options(holder: Control) -> void:
 	jeu.add_child(sq)
 	MenuStyle.label(sq, "Sens du téléphone", 32, MenuStyle.INK, "demi")
 	_sens_buttons = segmented(sq, ["Vertical", "Horizontal (essai)"], func(i: int): sens_chosen.emit(i == 1))
+	MenuStyle.label(sq, "Écran de jeu (vertical)", 32, MenuStyle.INK, "demi")
+	_split_buttons = segmented(sq, ["Partagé", "Plein écran"], func(i: int): split_chosen.emit(i == 0))
+	var sd := MenuStyle.label(sq, "Partagé : le trou en haut, les commandes en bas, et moins de travail pour le téléphone. Plein écran : les commandes par-dessus le terrain.", 24, MenuStyle.DIM)
+	sd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	b_coach = _toggle(jeu, "Aide pas à pas", "Une pastille dit quoi faire à chaque étape du coup.")
 	b_vibe = _toggle(jeu, "Vibrations", "À l'impact, dans la coupe et dans l'eau.")
 	var son := _section(list, "Son")
@@ -727,6 +733,10 @@ func set_fps_label(on: bool) -> void:
 
 func set_sens_label(horizontal: bool) -> void:
 	set_segment(_sens_buttons, 1 if horizontal else 0)
+
+
+func set_split_label(on: bool) -> void:
+	set_segment(_split_buttons, 0 if on else 1)
 
 
 func set_quality_label(q: int) -> void:

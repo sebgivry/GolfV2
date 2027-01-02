@@ -134,6 +134,40 @@ func _touches(where: String) -> void:
 	await process_frame
 
 
+## Hauteur de la 3D à l'écran (unités de l'interface).
+func _view_h() -> float:
+	return main.ui.view_container.size.y * main.ui.view_container.scale.y
+
+
+## Écran partagé : la 3D s'arrête au panneau, et tout ce qui se touche tient dans le panneau.
+func _split_checks() -> void:
+	var ui: GameUI = main.ui
+	var top := ui.panel_bg.get_global_rect().position.y
+	check(GameUI.split_on and absf(_view_h() - top) < 1.0 and ui.viewport.size.y < ui.viewport.size.x * 1.5, "écran partagé : la 3D n'est calculée qu'au-dessus du panneau")
+	for c: Control in [ui.meter, ui.tap_pad, ui.setup_bar, ui.info_card]:
+		check(c.get_global_rect().position.y >= top and c.get_global_rect().end.y <= ui.size.y, "écran partagé : %s dans le panneau" % c.get_class())
+	ui.trace_overlay.start(PackedInt32Array([500, 800, 520, 200]), 1400)
+	await process_frame
+	check(ui.trace_overlay.get_global_rect().position.y >= top, "écran partagé : le tracé ne couvre pas le golfeur")
+	await _tap(ui.trace_overlay)
+	check(ui.trace_overlay._trace.is_empty(), "écran partagé : un double toucher sur FRAPPER ne commence pas le tracé")
+	ui.trace_overlay._t0 -= 200_000
+	await _tap(ui.trace_overlay)
+	check(not ui.trace_overlay._trace.is_empty(), "écran partagé : le tracé suit le doigt")
+	ui.trace_overlay.cancel()
+	# Survol : le panneau présente le trou, et son bouton lance le jeu
+	main.world.flyover_t = 0.0
+	await process_frame
+	await process_frame
+	check(ui.shot_panel.visible and ui.shot_panel._skip.visible, "survol : le trou est présenté dans le panneau")
+	await _until(func() -> bool: return not ui.controls.visible)
+	main.world.flyover_t = 0.0
+	await _tap(ui.shot_panel._skip)
+	await process_frame
+	await process_frame
+	check(main.world.flyover_t < 0.0 and ui.controls_shown() and not ui.shot_panel.visible, "« Jouer » : les commandes reviennent")
+
+
 func _tree_of(n: Node) -> Array:
 	var out := []
 	for c in n.get_children():
@@ -204,7 +238,14 @@ func _run() -> void:
 	main.menu.course_chosen.emit(0, "retour")
 	check(await _until(_loaded), "le trou se charge après le choix de la ronde")
 	check(main.hole_no == 10 and main.difficulty == 2 and not main.menu.visible, "retour, niveau Pro : trou 10")
-	await _touches("à la verticale")
+	await _touches("écran partagé")
+	await _split_checks()
+	main.menu.split_chosen.emit(false)
+	await process_frame
+	check(not GameUI.split_on and is_equal_approx(_view_h(), main.ui.size.y), "plein écran : la 3D prend toute la hauteur")
+	await _touches("plein écran")
+	main.menu.split_chosen.emit(true)
+	await process_frame
 	var size := root.size
 	root.size = Vector2i(1170, 540)
 	main.landscape.choose(true)
@@ -230,6 +271,9 @@ func _run() -> void:
 	var before: int = main.play.strokes
 	_hole_out()
 	check(await _until(_stopped) and main.play.holed, "putt rentré")
+	await _until(func() -> bool: return main.ui.continue_btn.visible)
+	await _until(func() -> bool: return not main.ui.controls.visible)
+	check(main.ui.result_card.visible and main.ui.shot_panel.visible and not main.ui.controls.visible, "trou fini : la carte remplace les commandes")
 	check(main.scores == {10: before + 1} and main.stat_strokes == before + 1, "score du trou 10")
 	# Trou recommencé
 	main.open_menu()

@@ -124,7 +124,7 @@ func _apply() -> void:
 	var k: float = main.ui.native_scale() * cfg[4]
 	(main.world._terrain_mat as ShaderMaterial).set_shader_parameter("banc", cfg[3])
 	main.ui.view_container.scale = Vector2.ONE / k
-	main.ui.view_container.size = main.ui.size * k
+	main.ui.view_container.size = Vector2(main.ui.size.x, main.ui.size.y - main.ui.panel_height()) * k # la même zone que le jeu
 	_show(w._hole, cfg)
 	match _vi:
 		0:
