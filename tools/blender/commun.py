@@ -60,8 +60,7 @@ def frame(h):
 
 def mnt1():
     """MNT LiDAR à 1 m (m d'altitude), lignes = y croissants."""
-    jeu = os.path.join(SRC, 'relief_jeu.png')  # greens adoucis (tools/parcours/construire.py)
-    return np.array(Image.open(jeu if os.path.exists(jeu) else os.path.join(SRC, 'lidar_mnt1m.png')), dtype=float) / 100.0 + MNT1_Z0
+    return np.array(Image.open(os.path.join(SRC, 'lidar_mnt1m.png')), dtype=float) / 100.0 + MNT1_Z0
 
 
 def to_world(h, lx, ly):

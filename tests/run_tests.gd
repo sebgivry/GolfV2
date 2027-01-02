@@ -704,6 +704,11 @@ func _bot_target(h: HolePlay, hole: Vector2) -> Vector2:
 		if dd <= reach and dd > best_d:
 			best = p
 			best_d = dd
+	if best_d < reach * 0.4: # le prochain point de l'axe est trop loin : on joue vers lui, à pleine portée
+		for k in range(k0, pts.size()):
+			var p := Vector2(pts[k][0], pts[k][1])
+			if p.distance_to(ball) > reach:
+				return ball + (p - ball).limit_length(reach)
 	return best
 
 
@@ -1253,6 +1258,7 @@ func test_val_pinede() -> void:
 	check(order_ok, "Val-Pinède : avancés %d v, blancs %d v, bleus %d v" % [tot.avances, tot.blancs, tot.bleus])
 	check(len_ok, "Val-Pinède : longueurs à 11 % près de la carte")
 	check(pins_ok, "Val-Pinède : drapeaux à 6 pi du bord, sur 3 % de pente ou moins")
+	_check_pins_and_stops(entry)
 	for k: String in ["blancs", "bleus"]:
 		var total := 0
 		var all_ok := true
@@ -1267,6 +1273,67 @@ func test_val_pinede() -> void:
 		check(all_ok, "Val-Pinède : un robot joue les 18 trous, départs %s (%d coups), rejeu identique" % [k, total])
 
 
+## Greens aux vraies pentes : le drapeau est toujours à un endroit prévu, et une balle lâchée n'importe où, vers le bas,
+## finit toujours par s'arrêter d'elle-même (sans la limite de temps de la simulation).
+func _check_pins_and_stops(entry: Dictionary) -> void:
+	var listed := true
+	var vary := 0
+	var longest := 0
+	var shots := 0
+	for n in range(1, 19):
+		var places := CourseMap.pin_places("val_pinede", n)
+		var seen := {}
+		for ps in range(0, 12):
+			var h := CourseCatalog.make_hole(entry, n, ps)
+			var q := Vector2(h.green.hole_x, h.green.hole_y)
+			seen[q] = true
+			listed = listed and places.has(q)
+		vary += 1 if seen.size() > 1 else 0
+		var c := Course.from_map("val_pinede", n)
+		var y := 1.0
+		while y < c.green.h:
+			var x := 1.0
+			while x < c.green.w:
+				if c.green.on_green(x, y):
+					var g := c.green.gradient(x, y)
+					var p := PuttSim.new(c.green, x, y)
+					p.course = c
+					p.launch(atan2(-g[1], -g[0]), 3.0)
+					p.run_to_end()
+					longest = maxi(longest, p.steps)
+					shots += 1
+				x += 4.5
+			y += 4.5
+	check(listed and vary == 18, "Val-Pinède : drapeaux seulement aux endroits prévus, et ils changent d'une ronde à l'autre (%d trous)" % vary)
+	check(longest < PuttSim.MAX_STEPS * 0.75, "Val-Pinède : une balle qui descend un green finit toujours par s'arrêter (%d essais, %.0f s au plus)" % [shots, longest / 600.0])
+
+
+## Lecture du green : le robot essaie le putt, regarde où la balle finit, et corrige sa visée et sa force.
+func _read_putt(h: HolePlay) -> Shot:
+	var ball := Vector2(h.green_x(), h.green_y())
+	var hole := Vector2(h.green.hole_x, h.green.hole_y)
+	var at := hole + (hole - ball).normalized() * 0.35
+	var best: Shot = null
+	var best_d := INF
+	for t in 14:
+		var d := maxf(at.distance_to(ball), 0.3)
+		var mode := 10 if d < 2.8 else (50 if d < 14.0 else 120)
+		var s := Shot.make((at - ball).angle(), mode, clampi(roundi(d / (mode * Shot.FT) * Shot.UP_US), 1, Shot.UP_US - 1), Shot.DOWN_US)
+		var p := PuttSim.new(h.green, ball.x, ball.y)
+		p.course = h.course
+		p.start(s)
+		p.run_to_end()
+		if p.holed:
+			return s
+		var end := Vector2(p.x, p.y)
+		var left := end.distance_to(hole) + (100.0 if p.in_water else 0.0)
+		if left < best_d:
+			best_d = left
+			best = s
+		at += (hole - end).limit_length(4.0) * (0.7 if t < 7 else 0.35)
+	return best
+
+
 func _bot_entry(entry: Dictionary, n: int, pin_seed: int) -> HolePlay:
 	var h := CourseCatalog.make_hole(entry, n, pin_seed)
 	var wet := 0 # balles à l'eau de suite : le robot change de distance
@@ -1278,8 +1345,7 @@ func _bot_entry(entry: Dictionary, n: int, pin_seed: int) -> HolePlay:
 		var d := Vector2(target.x - h.x, target.y - h.y).length() if target != hole else h.distance_to_hole()
 		var shot: Shot
 		if h.on_green_area():
-			var mode := 10 if d < 2.5 else (50 if d < 12.0 else 120)
-			shot = Shot.make(aim, mode, mini(Shot.UP_US - 1, roundi((d + 0.35) / (mode * Shot.FT) * Shot.UP_US)), Shot.DOWN_US)
+			shot = _read_putt(h)
 		else:
 			var club := Clubs.count() - 1
 			for c in range(Clubs.first_on(h.course.surface_at(h.x, h.y)), Clubs.count()):

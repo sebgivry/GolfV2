@@ -48,6 +48,7 @@ var green_img: Image
 var green_res := 0.125
 var green_scale := 16.0
 var pin := Vector2.ZERO
+var pins := PackedVector2Array() ## endroits permis pour le drapeau (vide : partout où c'est assez plat)
 ## Vraie altitude du green (LiDAR), relative à green_ref, grille de gres m sur le rectangle du green.
 ## Vide : le relief du green est généré.
 var gs := PackedFloat64Array()
@@ -87,7 +88,24 @@ static func load_hole(p_name: String, n: int) -> CourseMap:
 	var m := CourseMap.new()
 	m.course_name = p_name
 	m._load(holes[posmod(n - 1, holes.size())])
+	m.pins = pin_places(p_name, m.hole)
 	return m
+
+
+## Endroits permis pour le drapeau du trou n (repère du green), ou rien : le jeu les tire alors au hasard sur les zones
+## plates. data/<parcours>/fanions.json (tools/parcours/fanions.gd).
+static var _pins := {}
+
+
+static func pin_places(p_name: String, n: int) -> PackedVector2Array:
+	if not _pins.has(p_name):
+		var path := ROOT + p_name + "/fanions.json"
+		var d = JSON.parse_string(FileAccess.get_file_as_string(path)) if FileAccess.file_exists(path) else null
+		_pins[p_name] = d if d is Dictionary else {}
+	var out := PackedVector2Array()
+	for q in _pins[p_name].get(str(n), []):
+		out.append(Vector2(q[0], q[1]))
+	return out
 
 
 ## Où est ce tertre de départ sur le trou n (repère du trou ; les blancs sont en (0, 0)). Les places viennent de

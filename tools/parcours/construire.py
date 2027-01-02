@@ -96,48 +96,11 @@ def depart(h, axe, tertres):
     return (best[1].x, best[1].y), best[0]
 
 
-PENTE_MAX = 0.045  # au-delà, à la vitesse des greens du jeu, une balle ne s'arrête plus
-
-
-def adoucir_greens(g, mnt):
-    """Les vrais greens penchent trop pour la vitesse de green du jeu. On garde leurs formes, mais on réduit l'inclinaison
-    d'ensemble, puis les bosses, jusqu'à ce que 95 % de la surface soit sous PENTE_MAX ; raccord fondu sur 14 m autour."""
-    def pente95(a, m):
-        gy, gx = np.gradient(ndimage.gaussian_filter(a, 1.5))
-        return float(np.percentile(np.hypot(gx, gy)[m], 95))
-    ny, nx = mnt.shape
-    for h, gr in g['green_of'].items():
-        x0, y0, x1, y1 = (int(v) for v in gr.buffer(24).bounds)
-        i0, j0 = max(x0 - int(B.MNT1_X0), 0), max(y0 - int(B.MNT1_Y0), 0)
-        sl = np.s_[j0:min(j0 + y1 - y0, ny), i0:min(i0 + x1 - x0, nx)]
-        a = mnt[sl]
-        jj, ii = np.mgrid[0:a.shape[0], 0:a.shape[1]]
-        ox, oy = B.MNT1_X0 + i0 - 0.5, B.MNT1_Y0 + j0 - 0.5
-        m = B.raster([gr], ox, oy, 1.0, a.shape[1], a.shape[0])
-        dehors = ndimage.distance_transform_edt(~B.raster([gr.buffer(2.5)], ox, oy, 1.0, a.shape[1], a.shape[0]))
-        t = np.clip(1.0 - dehors / 14.0, 0, 1)
-        w = t * t * (3 - 2 * t)
-        M = np.stack([ii[m], jj[m], np.ones(m.sum())], 1)
-        co = np.linalg.lstsq(M, a[m], rcond=None)[0]
-        plan = co[0] * ii + co[1] * jj + co[2]
-        moy = a[m].mean()
-        avant = pente95(a, m)
-        for k in np.arange(1.0, 0.24, -0.05):  # k : part gardée de l'inclinaison ; les bosses, un peu plus
-            b = a + w * (moy + (plan - moy) * k + (a - plan) * (0.4 + 0.6 * k) - a)
-            if pente95(b, m) <= PENTE_MAX:
-                break
-        mnt[sl] = b
-        print('green %2d : pente (95 %%) %.1f %% -> %.1f %%, inclinaison gardée à %.0f %%' % (h, 100 * avant, 100 * pente95(b, m), 100 * k))
-    q = np.round((mnt - 40.0) * 100).astype(np.uint16)
-    Image.fromarray(q).save(os.path.join(B.SRC, 'relief_jeu.png'))
-
-
 def preparer():
     s, g, axes = lire()
     mnt = np.array(Image.open(os.path.join(B.SRC, 'lidar_mnt1m.png')), dtype=float) / 100.0 + 40.0
     B.refine_greens(g, mnt)
     B.refine_bunkers(g, mnt)
-    adoucir_greens(g, mnt)
     tertres = polys(s['departs'])
     allees = polys(s['allees'])
     garde = unary_union([g['water_all'].buffer(1.5)] + [q.buffer(1.5) for q in g['green_of'].values()])

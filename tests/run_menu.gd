@@ -188,20 +188,23 @@ func _course_and_tee() -> void:
 	m.show_page("parcours")
 	await process_frame
 	await process_frame
-	var soon := m._course_tiles.size() - 1
-	var got := []
-	var hear := func(i: int, _f: String): got.append(i)
-	m.course_chosen.connect(hear)
-	await _tap(m._course_tiles[soon])
+	await _tap(m._course_tiles[1])
+	check(m._course_sel == 1 and str(m._course().id) == "val_pinede", "deuxième terrain choisi : Val-Pinède")
 	await _tap(m._b_go)
-	check(m._course_sel == soon and got.is_empty(), "terrain pas encore prêt : montré, mais pas jouable")
-	m.course_chosen.disconnect(hear)
+	check(await _until(_loaded) and main.play.course.map.course_name == "val_pinede" and main.round_course.id == "val_pinede", "ronde à Val-Pinède : le trou se charge")
+	main.open_menu()
+	m.show_page("parcours")
+	await process_frame
+	await process_frame
 	await _tap(m._course_tiles[0])
 	await _tap(m._tee_buttons[2])
 	check(m.tee == "bleus", "tertre : les bleus")
 	m._format = "18"
 	await _tap(m._b_go)
-	check(await _until(_loaded), "ronde des bleus : le trou se charge")
+	await process_frame
+	await process_frame
+	await _tap(m._ask.find_children("*", "Button", true, false)[0]) # « Remplacer ta ronde ? » : COMMENCER
+	check(await _until(func() -> bool: return main.round_course.id == "longchamp" and _loaded()), "ronde des bleus : le trou se charge")
 	var want := CourseMap.tee_pos("longchamp", 1, "bleus")
 	check(want.length() > 5.0 and Vector2(main.play.x, main.play.y).distance_to(want) < 0.5 and main.rstats.tee == "bleus", "ronde des bleus : la balle est au tertre bleu")
 	_hit()

@@ -75,7 +75,7 @@ static func from_map(p_seed: int, m: CourseMap) -> Green:
 	var sl := sqrt(gr[0] * gr[0] + gr[1] * gr[1])
 	if g.real:
 		# Vraies pentes : on ne touche pas au green; le drapeau va sur une zone assez plate
-		if sl > g.pin_slope:
+		if sl > g.pin_slope or not m.pins.is_empty():
 			g.place_pin(0)
 	elif sl > 0.02:
 		g.k *= 0.02 / sl # green généré : on l'adoucit au besoin
@@ -86,8 +86,14 @@ static func from_map(p_seed: int, m: CourseMap) -> Green:
 ## Mêmes règles que la position de départ : à 6 pi ou plus du bord, pente de moins de 2 %
 ## (3 % sur un vrai green).
 ## Le relief du green ne change pas.
+## Quand le parcours a ses endroits de drapeau (CourseMap.pins), on choisit parmi eux.
 func place_pin(pin_seed: int) -> void:
 	var r := Mulberry32.new(pin_seed * 7 + seed_value * 13 + 1)
+	if outline != null and not outline.pins.is_empty(): # seulement aux endroits prévus pour ce green
+		var q := outline.pins[0 if pin_seed == 0 else int(r.next() * outline.pins.size()) % outline.pins.size()]
+		hole_x = q.x
+		hole_y = q.y
+		return
 	for t in 800:
 		var hx := 2.0 + r.next() * (w - 4.0)
 		var hy := 2.0 + r.next() * (h - 4.0)
