@@ -1721,12 +1721,17 @@ func render_scale() -> float:
 	# tenir 60 images/s régulières), puis l'ajustement automatique si des images arrivent en retard.
 	if render_quality == 0:
 		q *= BASE_Q
+	# (2 janv.) Haute allégée, choix de Sébastien : 3D à 90 % et anticrénelage 2x. Après ~11 min le téléphone
+	# chaud passait à 40 images/s (vidéo du 2 janv.) ; environ 20 % de travail en moins pour la carte graphique.
+	elif render_quality == 1:
+		q *= HAUTE_Q
 	return maxf(native * q * dyn_scale, 0.35)
 
 
 ## Résolution de la 3D ajustée en jeu (1 = normale) : baissée par pas de 5 % quand des images
 ## arrivent en retard, remontée quand tout est fluide. Jamais sous 75 %.
 const BASE_Q := 0.8
+const HAUTE_Q := 0.9
 ## (24 déc.) Plus de baisse de résolution en cours de partie : chaque changement réalloue les images de la 3D
 ## et coûtait un à-coup de 100 à 150 ms (vidéo du 24 déc. 15 h 31) ; depuis le sol précalculé, la marge suffit.
 const DYN_MIN := 1.0
@@ -1759,7 +1764,7 @@ func apply_render_scale() -> void:
 	view_container.scale = Vector2.ONE / k
 	view_container.size = Vector2(size.x, size.y - panel_height()) * k
 	# Anticrénelage : 4x en Haute seulement (il coûte cher avec les feuillages découpés)
-	viewport.msaa_3d = [Viewport.MSAA_2X, Viewport.MSAA_4X, Viewport.MSAA_DISABLED][render_quality]
+	viewport.msaa_3d = [Viewport.MSAA_2X, Viewport.MSAA_2X, Viewport.MSAA_DISABLED][render_quality]
 
 
 ## Hauteur du panneau du bas (0 : la 3D prend tout l'écran).

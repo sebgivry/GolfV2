@@ -127,6 +127,17 @@ void fragment() {
 		alb *= mix(1.0, mix(0.50, 1.28, pointe) * mix(0.94, 1.10, hr), leaf);
 		alb = mix(alb, alb * vec3(1.06, 1.10, 0.86), leaf * pointe * 0.6); // pointes plus jaunes (jeunes pousses)
 	}
+	// (2 janv.) Bois à l'ombre de sa couronne : les troncs clairs (bouleaux, trembles) brillaient comme des
+	// poteaux blancs sous les arbres. Le bois s'assombrit dans la couronne, un peu sous elle, et au pied dans
+	// l'herbe ; le côté au soleil garde un peu plus d'éclat. Quelques opérations, aucune lecture en plus.
+	if (!sapin) {
+		float base_c = crown_c.y - crown_r.y;
+		float dans = smoothstep(base_c - 0.6, base_c + 0.8, l_p.y);
+		float pied_herbe = smoothstep(0.0, 0.9, haut);
+		float soleil = max(dot(n, SUN_DIR), 0.0);
+		float bois_l = mix(0.80, 0.58, dans) * mix(0.78, 1.0, pied_herbe) * mix(0.92, 1.08, soleil * (1.0 - dans));
+		alb *= mix(bois_l, 1.0, leaf);
+	}
 	// Sous les grappes de feuilles, le cœur des bouquets est l'ombre du feuillage : plus sombre
 	alb *= mix(1.0, mix(1.0, 0.55, leaf), step(retrait, 0.999));
 	ALBEDO = alb * foliage_light(nf, normalize(CAMERA_POSITION_WORLD - w_p), COLOR.a) * mix(1.0, eclat, glisse);
