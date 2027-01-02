@@ -75,17 +75,27 @@ des données du parcours (`data/longchamp/`, voir plus bas) : mêmes licences qu
 Musique : synthétisée par `tools/make_audio.py`, aucune ressource externe.
 
 Bruitages et ambiance : montés par `tools/make_sfx.py` à partir d'enregistrements du domaine public
-(CC0, aucune attribution exigée) et de synthèse (face du bâton, coupe, sifflement de l'élan).
+(CC0, aucune attribution exigée) et d'un peu de synthèse (sortie de sable, poteau).
 
 | Source (CC0) | Sert à |
 | --- | --- |
-| « Impact Sounds » de Kenney (kenney.nl) : gazon, neige, bois, métal, chocs sourds | Frappes, rebonds, sable, tronc, poteau, clic |
+| Freesound 593483, Scottrex05 (driver) ; 75206, 75208, 75212, zolopher | Bois 1 |
+| Freesound 75213, 75215, 75217, zolopher | Bois d'allée |
+| Freesound 622414, 622415, fluctuating_frequency | Hybride, contact raté |
+| Freesound 75205, 75210, 75214, 75218, zolopher | Fers |
+| Freesound 402994, Mikes-MultiMedia | Cocheurs |
+| Freesound 119451, lmbubec | Fer droit |
+| Freesound 593482, Scottrex05 (balle dans un trou) | Coupe |
+| Freesound 595067, JaredPaulOW | Sifflement de l'élan |
+| « Impact Sounds » de Kenney (kenney.nl) : gazon, neige, bois, métal, chocs sourds | Rebonds, sable, tronc, poteau, clic |
 | Freesound 174797, toiletrolltube (pierres dans un bain) | Balle dans l'eau |
 | Freesound 218304, MentalSanityOff (pas dans les feuilles) | Balle dans un arbre |
 | Freesound 187769, dwareing ; 181132 et 223127, keweldog ; 122616, urupin | Oiseaux |
 | Freesound 117504, klangfabrik | Vent |
 
-Les extraits Freesound ont été pris dans la copie du jeu de données ESC-50 (K. J. Piczak), dont le fichier
+Les frappes, la coupe et l'élan viennent des préécoutes publiques de Freesound (page de chaque son vérifiée
+CC0 le 2 janvier 2027). Le bâton exact n'est indiqué que pour 593483 (driver) et 119451 (petite tape) : les
+autres sont classés d'après leur timbre. Les autres extraits Freesound ont été pris dans la copie du jeu de données ESC-50 (K. J. Piczak), dont le fichier
 LICENSE indique la licence de chaque extrait ; seuls des extraits marqués CC0 sont utilisés.
 
 ## Icônes de l'interface

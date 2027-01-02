@@ -3,7 +3,8 @@ extends SceneTree
 ## VK_ICD_FILENAMES=/opt/lavapipe/lvp_icd.json xvfb-run -a godot --path . --resolution 64x128 --fixed-fps 60 --write-movie /tmp/son/x.png --script res://tools/sons/ecoute.gd
 ## Le son est dans /tmp/son/x.wav (effacer les images). Écrit le début de chaque scène dans la sortie.
 
-const SCENES := ["bois1", "fer", "sable", "poteau", "arbre", "eau", "putt"]
+var SCENES := ["bois1", "fer", "sable", "poteau", "arbre", "eau", "putt"] ## ou la liste donnée après « -- »
+const STRIKES := {"bois1": 1, "bois3": 2, "hybride": 4, "fer": 8, "cocheur": 11} ## frappe à plein élan : bâton
 const FPS := 60.0
 
 var main: Node
@@ -11,10 +12,14 @@ var frames := 0
 var scene := -1
 var t := 0 ## images depuis le début de la scène
 var done_at := -1
+var _short := false ## liste demandée : on coupe 2 s après la frappe, sans attendre la fin du vol
 
 
 func _initialize() -> void:
 	seed(7)
+	if not OS.get_cmdline_user_args().is_empty():
+		SCENES = Array(OS.get_cmdline_user_args())
+		_short = true
 	main = load("res://game/main.tscn").instantiate()
 	root.add_child(main)
 
@@ -64,7 +69,7 @@ func _setup(name: String) -> void:
 	var c: Course = main.play.course
 	var hole := Vector2(c.hole_x, c.hole_y)
 	match name:
-		"fer": _place(hole + _hole_dir() * FlightSim.full_carry(8))
+		"bois3", "hybride", "fer", "cocheur": _place(hole + _hole_dir() * FlightSim.full_carry(STRIKES[name]))
 		"sable": _place(_find(Course.Surface.SAND))
 		"poteau": _place(hole + _hole_dir() * 24.0)
 		"arbre", "eau": _place(hole + _hole_dir() * 130.0)
@@ -75,8 +80,8 @@ func _fire(name: String) -> void:
 	var c: Course = main.play.course
 	var hole := Vector2(c.hole_x, c.hole_y)
 	match name:
-		"bois1": _shoot(1, 1.0)
-		"fer", "arbre", "eau": _shoot(8, 1.0)
+		"bois1", "bois3", "hybride", "fer", "cocheur": _shoot(STRIKES[name], 1.0)
+		"arbre", "eau": _shoot(8, 1.0)
 		"sable": _shoot(Clubs.LIST.size() - 1, 0.5)
 		"poteau": _shoot(Clubs.LIST.size() - 1, 0.3)
 		"putt":
@@ -126,6 +131,8 @@ func _process(_delta: float) -> bool:
 	if t == 60 + 150: # l'élan est fini, la balle est partie
 		if main.play.flight != null and SCENES[scene] in ["poteau", "eau", "arbre"]:
 			_redirect(SCENES[scene])
+	if _short and STRIKES.has(SCENES[scene]) and t == 120:
+		done_at = t
 	if t > 215 and done_at < 0 and not main.is_rolling() and main._drop < 0.0:
 		done_at = t
 		var f: FlightSim = main.play.flight

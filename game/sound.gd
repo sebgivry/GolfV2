@@ -9,10 +9,11 @@ const BIRDS := preload("res://audio/ambiance_oiseaux.ogg")
 const WIND := preload("res://audio/ambiance_vent.ogg")
 ## Chaque bruitage a plusieurs prises : on ne rejoue jamais deux fois de suite la même.
 const SFX := {
-	"bois1": [preload("res://audio/sfx/frappe_bois1_0.ogg"), preload("res://audio/sfx/frappe_bois1_1.ogg"), preload("res://audio/sfx/frappe_bois1_2.ogg")],
+	"bois1": [preload("res://audio/sfx/frappe_bois1_0.ogg"), preload("res://audio/sfx/frappe_bois1_1.ogg"), preload("res://audio/sfx/frappe_bois1_2.ogg"), preload("res://audio/sfx/frappe_bois1_3.ogg")],
 	"bois": [preload("res://audio/sfx/frappe_bois_0.ogg"), preload("res://audio/sfx/frappe_bois_1.ogg"), preload("res://audio/sfx/frappe_bois_2.ogg")],
-	"fer": [preload("res://audio/sfx/frappe_fer_0.ogg"), preload("res://audio/sfx/frappe_fer_1.ogg"), preload("res://audio/sfx/frappe_fer_2.ogg")],
-	"cocheur": [preload("res://audio/sfx/frappe_cocheur_0.ogg"), preload("res://audio/sfx/frappe_cocheur_1.ogg"), preload("res://audio/sfx/frappe_cocheur_2.ogg")],
+	"hybride": [preload("res://audio/sfx/frappe_hybride_0.ogg"), preload("res://audio/sfx/frappe_hybride_1.ogg"), preload("res://audio/sfx/frappe_hybride_2.ogg")],
+	"fer": [preload("res://audio/sfx/frappe_fer_0.ogg"), preload("res://audio/sfx/frappe_fer_1.ogg"), preload("res://audio/sfx/frappe_fer_2.ogg"), preload("res://audio/sfx/frappe_fer_3.ogg")],
+	"cocheur": [preload("res://audio/sfx/frappe_cocheur_0.ogg"), preload("res://audio/sfx/frappe_cocheur_1.ogg"), preload("res://audio/sfx/frappe_cocheur_2.ogg"), preload("res://audio/sfx/frappe_cocheur_3.ogg")],
 	"ratee": [preload("res://audio/sfx/frappe_ratee_0.ogg"), preload("res://audio/sfx/frappe_ratee_1.ogg"), preload("res://audio/sfx/frappe_ratee_2.ogg")],
 	"sable": [preload("res://audio/sfx/frappe_sable_0.ogg"), preload("res://audio/sfx/frappe_sable_1.ogg"), preload("res://audio/sfx/frappe_sable_2.ogg")],
 	"putt": [preload("res://audio/sfx/frappe_putt_0.ogg"), preload("res://audio/sfx/frappe_putt_1.ogg"), preload("res://audio/sfx/frappe_putt_2.ogg")],
@@ -131,8 +132,10 @@ func strike(shot: Shot, lie: int) -> void:
 static func club_sound(club: int) -> String:
 	if club == 1:
 		return "bois1"
-	if club <= 4:
+	if club <= 3:
 		return "bois"
+	if club == 4:
+		return "hybride"
 	return "fer" if club <= 10 else "cocheur"
 
 
