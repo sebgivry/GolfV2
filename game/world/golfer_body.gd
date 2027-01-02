@@ -1,10 +1,9 @@
 class_name GolferBody
 extends Node3D
 ## Le golfeur animé (purement visuel : la physique et les talents ne dépendent jamais de lui).
-## Corps : personnage stylisé CC0 (Quaternius, adouci et tête agrandie), fabriqué par
-## tools/golfeur2/build_swing.py. L'élan vient d'une vraie capture de mouvement (CMU, sujet 64),
-## transférée et cuite dans l'animation « Elan » : le jeu la joue telle quelle, sans aucun calcul
-## par image (rien d'IK ici), pour rester fluide sur téléphone.
+## Corps : personnage original au style dessin (formes rondes, grosse tête, grandes mains), modelé par
+## tools/golfeur3/build_rond.py. L'élan est celui de Mixamo (tools/golfeur2/retarget_mixamo.py), recuit
+## sur ses proportions dans l'animation « Elan ».
 ##
 ## Repère local : le golfeur regarde vers +X (vers la balle), la cible est vers -Z.
 
@@ -26,8 +25,18 @@ static func _to_godot(v: Array) -> Vector3:
 
 var club_index := -1
 ## Couleurs des vêtements (futur créateur de personnage).
-var shirt_color := Color("#c0392b")
-var pants_color := Color("#1c2333")
+var shirt_color := Color("#f0583a")
+var pants_color := Color("#f3ead6")
+## Cases de la palette (même ordre que PAL dans tools/golfeur3/build_rond.py)
+const PALETTE := ["peau", "polo", "pantalon", "creme", "marine", "cheveux", "blanc", "iris", "noir", "bouche",
+	"gant", "metal", "semelle", "casquette", "visiere", "levre"]
+var look := {
+	"peau": Color("#f2b48c"), "polo": Color("#f0583a"), "pantalon": Color("#f3ead6"), "creme": Color("#fff6e3"),
+	"marine": Color("#24406e"), "cheveux": Color("#6b3a1e"), "blanc": Color("#ffffff"), "iris": Color("#2f8f83"),
+	"noir": Color("#1d1a1f"), "bouche": Color("#7a2b2b"), "gant": Color("#ffffff"), "metal": Color("#f2c14e"),
+	"semelle": Color("#fbfbf7"), "casquette": Color("#fff6e3"), "visiere": Color("#24406e"), "levre": Color("#d9805f"),
+}
+var _mat_body: StandardMaterial3D
 var _anim: AnimationPlayer
 var _skel: Skeleton3D
 var _club_root := Node3D.new()
@@ -75,46 +84,35 @@ func _ready() -> void:
 	set_club(Clubs.DRIVER + 7)
 
 
-## Fini « arcade » : ombrage en aplats doux (toon) et liseré de lumière sur les contours.
+## Une seule surface pour tout le personnage (un appel de dessin) : chaque pièce pointe sur une case de la
+## palette, et l'ombrage doux (creux, joues rosées) est peint par sommet.
 func _style(mi: MeshInstance3D) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	mi.layers = 1 | 2 # couche 2 : projette l'ombre du soleil
-	for s in mi.mesh.get_surface_count():
-		var src := mi.mesh.surface_get_material(s) as BaseMaterial3D
-		if src == null:
-			continue
-		var m := src.duplicate() as BaseMaterial3D
-		var n := src.resource_name
-		m.metallic = 0.0
-		# Blender exporte tout en « mélange alpha » : le corps se dessinerait dans le désordre et on
-		# verrait au travers. Tout est opaque, sauf les mèches (découpées plus bas) et la cornée des yeux.
-		m.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-		m.cull_mode = BaseMaterial3D.CULL_BACK
-		if n.contains("high-poly"):
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			m.alpha_scissor_threshold = 0.5
-		if n == "Polo" or n == "Pantalon":
-			m.albedo_color = shirt_color if n == "Polo" else pants_color
-			# Tissu : mat, avec le léger voile clair des fibres sur les contours (effet « velours »)
-			m.roughness = 0.88
-			m.rim_enabled = true
-			m.rim = 0.35
-			m.rim_tint = 0.75
-		elif n.contains("eyebrow") or n.contains("eyelashes") or n.contains("short02"):
-			# sourcils, cils, cheveux : mèches découpées dans la texture
-			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-			m.alpha_scissor_threshold = 0.35
-			m.cull_mode = BaseMaterial3D.CULL_DISABLED
-			m.roughness = 0.7
-		elif n.contains("body"):
-			m.roughness = 0.62 # peau
-			m.rim_enabled = true
-			m.rim = 0.12
-			m.rim_tint = 0.6
-		if m.roughness_texture == null and m.roughness > 0.95:
-			m.roughness = 0.8
-		mi.set_surface_override_material(s, m)
+	_mat_body = StandardMaterial3D.new()
+	_mat_body.vertex_color_use_as_albedo = true
+	_mat_body.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	_mat_body.roughness = 0.72
+	_mat_body.metallic_specular = 0.35
+	_mat_body.rim_enabled = true # liseré de lumière doux sur les contours
+	_mat_body.rim = 0.3
+	_mat_body.rim_tint = 0.7
+	mi.material_override = _mat_body
+	apply_colors()
 
+
+## Recolore le personnage (à rappeler après un changement de couleur : futur créateur de personnage).
+func apply_colors() -> void:
+	var img := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	for i in PALETTE.size():
+		var n: String = PALETTE[i]
+		var c: Color = look[n]
+		if n == "polo":
+			c = shirt_color
+		elif n == "pantalon":
+			c = pants_color
+		img.set_pixel(i % 4, i / 4, c)
+	_mat_body.albedo_texture = ImageTexture.create_from_image(img)
 
 ## Ombre douce sous le golfeur : le terrain a des ombres précalculées, sans elle il semble flotter.
 func _make_shadow() -> void:
