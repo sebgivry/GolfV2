@@ -1249,6 +1249,8 @@ func _lens(g: Node, delta: float, zoom: float, place: float) -> void:
 		return
 	var half := tan(deg_to_rad(camera.fov) * 0.5) * zoom
 	camera.fov = rad_to_deg(atan(half)) * 2.0
+	if g.mate != null:
+		return # la vue du partenaire cadre déjà sa balle : ne pas la tourner vers celle du joueur
 	var rest: bool = flyover_t < 0.0 and rig.state == CameraRig.Shot.NONE and not g.is_rolling() and not g.holed and not _cup_cam
 	_rest_k = move_toward(_rest_k, 1.0 if rest else 0.0, delta / 0.6)
 	if _rest_k <= 0.0:
