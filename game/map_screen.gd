@@ -12,7 +12,6 @@ const ZOOM_MAX := 7.0
 const TAP_PX := 22.0 ## au-delà, le doigt déplace la carte au lieu de viser
 
 var world: GolfWorld
-var marks: AimMarks
 var title: Label
 var sub: Label
 var top_bar: Control
@@ -30,7 +29,6 @@ var _touch := {} ## doigt -> position
 var _start := Vector2.ZERO
 var _dragging := false
 var _pinched := false
-var _line := PackedVector2Array()
 
 
 func _init() -> void:
@@ -261,28 +259,3 @@ func _drag(i: int, p: Vector2) -> void:
 	var mid1 := (p + other) * 0.5
 	_pan(-_ground(mid1 - mid0) * _mpp())
 	zoom_at(mid1, maxf(p.distance_to(other), 20.0) / maxf(was.distance_to(other), 20.0))
-
-
-# ---------------------------------------------------------------- la ligne de visée
-
-func _process(_delta: float) -> void:
-	if not visible or world == null or world.course == null:
-		return
-	var a: Variant = marks._to_screen(world.ball.position)
-	var b: Variant = marks._to_screen(world.aim_point) if world.aim_shown else null
-	var h: Variant = marks._to_screen(world.pin_point)
-	var line := PackedVector2Array([a, b, h]) if a != null and b != null and h != null else PackedVector2Array()
-	if line != _line:
-		_line = line
-		queue_redraw()
-
-
-func _draw() -> void:
-	if _line.size() < 3:
-		return
-	draw_line(_line[0], _line[1], Color(0, 0, 0, 0.45), 11.0, true)
-	draw_line(_line[0], _line[1], AimMarks.AIM, 6.0, true)
-	if _line[1].distance_to(_line[2]) > 30.0:
-		draw_dashed_line(_line[1], _line[2], Color(1, 1, 1, 0.85), 4.0, 18.0, true, true)
-	draw_circle(_line[0], 15.0, Color(0, 0, 0, 0.45), true, -1.0, true)
-	draw_circle(_line[0], 11.0, Color.WHITE, true, -1.0, true)
