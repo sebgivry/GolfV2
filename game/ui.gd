@@ -242,7 +242,6 @@ func _ready() -> void:
 	_coach_over.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage.add_child(_coach_over)
 	map_screen = MapScreen.new()
-	map_screen.marks = aim_marks
 	add_child(map_screen)
 	_build_sheets()
 	resized.connect(refresh_split)

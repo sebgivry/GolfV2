@@ -56,10 +56,34 @@ func _process(_delta: float) -> void:
 			ring.append(q)
 		s.append(ring)
 		s.append(_label_top())
+		s.append(_map_line())
 		_fade_minimap(s)
 	if s != _state:
 		_state = s
 		queue_redraw()
+
+
+## Carte plein écran : balle, point visé et trou à l'écran (vide ailleurs).
+func _map_line() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if ui == null or not ui.map_screen.visible or not world.aim_shown:
+		return out
+	for p in [world.ball.position, world.aim_point, world.pin_point]:
+		var q: Variant = _to_screen(p)
+		if q == null:
+			return PackedVector2Array()
+		out.append(q)
+	return out
+
+
+## La ligne du coup, sous le drapeau et les distances : elle ne barre jamais un chiffre.
+func _draw_map_line(l: PackedVector2Array) -> void:
+	draw_line(l[0], l[1], Color(0, 0, 0, 0.45), 11.0, true)
+	draw_line(l[0], l[1], AIM, 6.0, true)
+	if l[1].distance_to(l[2]) > 30.0:
+		draw_dashed_line(l[1], l[2], Color(1, 1, 1, 0.85), 4.0, 18.0, true, true)
+	draw_circle(l[0], 15.0, Color(0, 0, 0, 0.45), true, -1.0, true)
+	draw_circle(l[0], 11.0, Color.WHITE, true, -1.0, true)
 
 
 ## Bas du bandeau et des textes du haut : la distance du drapeau ne s'écrit jamais dessous.
@@ -95,6 +119,8 @@ func _to_screen(p: Vector3) -> Variant:
 func _draw() -> void:
 	if _state.is_empty():
 		return
+	if _state[8].size() == 3:
+		_draw_map_line(_state[8])
 	if _state[6].size() > 2:
 		draw_polyline(_state[6], Color(1, 1, 1, 0.9), 3.0, true) # le trou, sans son drapeau, se voyait mal de loin
 	if _state[0] != null:
