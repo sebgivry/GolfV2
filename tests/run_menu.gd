@@ -218,6 +218,59 @@ func _course_and_tee() -> void:
 	check(RoundStats.hole_best(r, "longchamp@bleus", 1, RoundStats.NO_LEVEL) == 4 and RoundStats.hole_best(r, "longchamp", 1, RoundStats.NO_LEVEL) == -1, "records séparés par tertre")
 
 
+## « Mon golfeur » : chaque choix s'applique au golfeur de la partie et se retrouve à la relance.
+func _golfer_page() -> void:
+	var m: MainMenu = main.menu
+	var body: GolferBody = main.world.golfer
+	var start := GolferLook.new()
+	check(body.look.styles == start.styles and body.look.colors == start.colors, "golfeur : celui d'origine au départ")
+	var missing := []
+	for hat in GolferLook.STYLES.chapeau:
+		for k in GolferLook.STYLES:
+			for s in GolferLook.STYLES[k]:
+				var l := GolferLook.new()
+				l.styles.chapeau = hat[0]
+				l.styles[k] = s[0]
+				for p in l.pieces():
+					if GolferLook.mesh(p) == null and not p in missing:
+						missing.append(p)
+	check(missing.is_empty(), "golfeur : toutes les pièces existent %s" % [missing])
+	var ball := body.ball_local
+	await _tap(m.tab_buttons()["golfeur"])
+	await process_frame
+	await process_frame
+	check(m.page("golfeur").visible, "golfeur : l'onglet ouvre la page")
+	var pg := m.golfer_page
+	await _tap(pg._tabs[1])
+	await process_frame
+	await process_frame
+	var hair := pg._pages[1].get_node("Style_coiffure").find_children("*", "Button", true, false)
+	await _tap(hair[2])
+	check(body.look.styles.coiffure == "pics" and body.look.pieces().has("cheveux_pics_bas"), "golfeur : coiffure touchée, coiffure en partie")
+	await _tap(pg._tabs[2])
+	await process_frame
+	await process_frame
+	var cloth := pg._pages[2].get_node("Couleur_polo")
+	var parts := cloth.get_child(0).get_children()
+	await _tap(parts[3])
+	await process_frame
+	await _tap((cloth.get_child(1) as GridContainer).get_child(7))
+	check(body.look.colors.pantalon == GolferLook.CLOTH[7] and body.look.colors.polo == start.colors.polo, "golfeur : seul le pantalon change de couleur")
+	await _tap(pg.b_swing)
+	check(pg.preview.golfer.is_swinging(), "golfeur : l'aperçu montre l'élan")
+	check(body.ball_local == ball, "golfeur : l'apparence ne déplace pas la balle")
+	main.free()
+	await _boot()
+	check(main.world.golfer.look.styles.coiffure == "pics" and main.world.golfer.look.colors.pantalon == GolferLook.CLOTH[7], "golfeur : choix gardés à la relance")
+	var cfg := ConfigFile.new()
+	cfg.set_value("styles", "chapeau", "inconnu")
+	cfg.set_value("couleurs", "polo", 12)
+	cfg.save("user://golfeur_abime.cfg")
+	var bad := GolferLook.new()
+	bad.load_saved("user://golfeur_abime.cfg")
+	check(bad.styles == start.styles and bad.colors == start.colors, "golfeur : fichier abîmé, golfeur de départ")
+
+
 ## Glisser le doigt du centre d'un bloc fait défiler la page ; un simple toucher agit toujours.
 func _scrolls(page: String, from: Control, what: String) -> void:
 	var m: MainMenu = main.menu
@@ -379,6 +432,7 @@ func _run() -> void:
 	check(main.menu.visible and not main._loaded and main.play == null, "au démarrage : le menu, aucun trou chargé")
 	await _landscape_round_trip()
 	await _scroll_checks()
+	await _golfer_page()
 	check(not main.menu.b_resume.visible, "première fois : pas de ronde à continuer")
 	main.menu.level_chosen.emit(2)
 	main.menu.course_chosen.emit(0, "retour")

@@ -248,6 +248,7 @@ func _layout_menu() -> void:
 	_split("accueil", 0, 3)
 	_split("parcours", 1, 4)
 	_split("pause", 0, 3)
+	_split("golfeur", 0, 2)
 	for k in _menu.tab_buttons():
 		_menu_moves.set_prop(_menu.tab_buttons()[k], "custom_minimum_size", Vector2(0, 104))
 

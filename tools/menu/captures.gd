@@ -115,7 +115,7 @@ func _setup(s: String) -> void:
 			main.menu.show_page("parcours")
 		"pause":
 			main.open_menu()
-		"carriere", "reglages", "aide":
+		"golfeur", "carriere", "reglages", "aide":
 			main.menu.open(false, "")
 			main.menu.show_page(s)
 		"stats": # bas de la page Stats

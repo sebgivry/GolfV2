@@ -6,7 +6,7 @@ Le code du jeu est original. Les ressources ci-dessous viennent de tiers, sous d
 
 | Fichiers | Source | Licence |
 |---|---|---|
-| `assets/golfeur/` (personnage au style « dessin ») | Création originale, modelée par `tools/golfeur3/build_rond.py` | Aucune ressource externe |
+| `assets/golfeur/` (personnage au style « dessin ») | Création originale, modelée par `tools/golfeur3/build_rond.py` et `pieces.py` (garde-robe) | Aucune ressource externe |
 | Squelette du golfeur (et ancien personnage) | MakeHuman (<http://www.makehumancommunity.org>), généré avec MPFB 2 | CC0 1.0 (domaine public) |
 | `assets/golfeur/golfeur.glb` (élan actuel) | Animation « Golf Drive » de Mixamo (Adobe), reciblée sur le golfeur ; les FBX bruts ne sont pas dans le dépôt (pas de redistribution) | Gratuite, sans redevance, dans le jeu |
 | `assets/golfeur/golfeur.glb` (ancien élan) | Base de capture de mouvement de Carnegie Mellon University (<http://mocap.cs.cmu.edu>), sujet 64, conversion BVH de Bruce Hahne | Utilisation libre |

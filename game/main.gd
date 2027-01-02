@@ -1872,6 +1872,14 @@ func _make_menu() -> void:
 	menu = MainMenu.new()
 	menu.records_source = rstats.load_records
 	add_child(menu)
+	var look := GolferLook.new()
+	look.load_saved()
+	world.golfer.dress(look)
+	menu.golfer_page.setup(look)
+	menu.golfer_page.changed.connect(func():
+		sound.play("click")
+		look.save()
+		world.golfer.dress(look))
 	menu.set_audio_labels(sound.music_on, sound.sfx_on)
 	menu.set_grass_label(grass_3d)
 	menu.b_grass.pressed.connect(func():

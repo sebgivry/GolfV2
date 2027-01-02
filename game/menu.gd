@@ -4,7 +4,7 @@ extends Control
 ##   - une image du parcours en fond (assets/menu/fond_*.jpg, faites par tools/menu/fond.gd) : aucun trou n'est chargé
 ##     pour le menu;
 ##   - l'accueil : le parcours écrit directement sur l'image, puis JOUER (ou CONTINUER, et « Nouvelle ronde » en second);
-##   - une barre d'onglets en bas : Jouer, Stats (game/career_page.gd), Aide, Réglages;
+##   - une barre d'onglets en bas : Jouer, Golfeur (game/golfer_page.gd), Stats (game/career_page.gd), Aide, Réglages;
 ##   - « Nouvelle ronde » : 18 trous, aller ou retour, le niveau, puis COMMENCER (le trou se charge là);
 ##   - en partie, le bouton pause ouvre la PAUSE : le trou en cours, Reprendre, la carte de pointage,
 ##     Recommencer le trou, Réglages, Aide et Quitter vers l'accueil;
@@ -23,7 +23,7 @@ signal restart
 signal scorecard
 signal bench
 
-const TABS := [["accueil", "Jouer", "drapeau"], ["carriere", "Stats", "carriere"], ["aide", "Aide", "aide"],
+const TABS := [["accueil", "Jouer", "drapeau"], ["golfeur", "Golfeur", "golfeur"], ["carriere", "Stats", "carriere"], ["aide", "Aide", "aide"],
 	["reglages", "Réglages", "reglages"]]
 
 var b_resume: Button
@@ -64,6 +64,7 @@ var _hero: Dictionary = {} ## libellés de la carte du parcours (accueil)
 var _round_card: Dictionary = {} ## libellés de la carte du parcours (nouvelle ronde)
 var _pause: Dictionary = {} ## libellés de la pause
 var _career: CareerPage
+var golfer_page: GolferPage
 var _past: VBoxContainer ## carte d'une ronde passée (page « ronde »)
 var _format := "18" ## format de la prochaine ronde (RoundStats.FORMATS)
 var _format_buttons: Array[Button] = []
@@ -145,6 +146,7 @@ func _ready() -> void:
 	_build_home(holder)
 	_build_round(holder)
 	_build_pause(holder)
+	_build_golfer(holder)
 	_build_career(holder)
 	_build_options(holder)
 	_build_help(holder)
@@ -178,7 +180,7 @@ func _build_topbar(parent: Control) -> void:
 	sb.content_margin_bottom = 8
 	prof.add_theme_stylebox_override("panel", sb)
 	_topbar.add_child(prof)
-	_opens_stats(prof)
+	_opens(prof, "golfeur")
 	var ph := HBoxContainer.new()
 	ph.add_theme_constant_override("separation", 16)
 	prof.add_child(ph)
@@ -208,7 +210,7 @@ func _build_topbar(parent: Control) -> void:
 	rec.add_theme_stylebox_override("panel", rs)
 	rec.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_topbar.add_child(rec)
-	_opens_stats(rec)
+	_opens(rec, "carriere")
 	var rh := HBoxContainer.new()
 	rh.add_theme_constant_override("separation", 12)
 	rec.add_child(rh)
@@ -220,12 +222,12 @@ func _build_topbar(parent: Control) -> void:
 	_record_chip = MenuStyle.label(rv, "—", 32, MenuStyle.INK, "gras")
 
 
-## Toucher le profil ou le record ouvre les statistiques.
-func _opens_stats(p: Control) -> void:
+## Toucher le profil ouvre « Mon golfeur », et le record, les statistiques.
+func _opens(p: Control, page: String) -> void:
 	p.gui_input.connect(func(e: InputEvent):
 		var mb := e as InputEventMouseButton
 		if mb != null and mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
-			show_page("carriere"))
+			show_page(page))
 
 
 ## Pastille de la barre du haut (profil, record).
@@ -712,6 +714,13 @@ func set_hole(info: Dictionary) -> void:
 	_pause.stroke.text = str(info.get("stroke", "—"))
 
 
+# ---------------------------------------------------------------- mon golfeur
+
+func _build_golfer(holder: Control) -> void:
+	golfer_page = GolferPage.new()
+	golfer_page.build(self, _page_box(holder, "golfeur"))
+
+
 # ---------------------------------------------------------------- carrière
 
 func _scroll_page(holder: Control, name: String, heading: String) -> VBoxContainer:
@@ -1003,17 +1012,17 @@ func _style_tabs() -> void:
 
 # ---------------------------------------------------------------- navigation
 
-## Affiche une page : "accueil", "parcours", "pause", "carriere", "ronde", "reglages" ou "aide".
+## Affiche une page : "accueil", "golfeur", "parcours", "pause", "carriere", "ronde", "reglages" ou "aide".
 func show_page(page: String) -> void:
 	if page == "accueil" or page == "pause" or page == "parcours":
 		_from_pause = false
 	_page = page
 	for k in _pages:
 		_pages[k].visible = k == page
-	var tab_page := page in ["accueil", "carriere", "aide", "reglages"] and not _from_pause
+	var tab_page := page in ["accueil", "golfeur", "carriere", "aide", "reglages"] and not _from_pause
 	_tabbar.visible = tab_page
 	_topbar.visible = page == "accueil"
-	_shade_dark.visible = page not in ["accueil", "parcours"]
+	_shade_dark.visible = page not in ["accueil", "parcours", "golfeur"]
 	_show_back("" if page == "pause" or _from_pause else ("accueil" if page == "accueil" else "ronde"))
 	if page == "parcours":
 		_fill_round()

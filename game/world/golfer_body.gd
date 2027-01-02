@@ -24,18 +24,8 @@ static func _to_godot(v: Array) -> Vector3:
 ## manche, buste plus ou moins penché, lie, inclinaison des poignets à l'adresse et écartement des pieds.
 
 var club_index := -1
-## Couleurs des vêtements (futur créateur de personnage).
-var shirt_color := Color("#f0583a")
-var pants_color := Color("#f3ead6")
-## Cases de la palette (même ordre que PAL dans tools/golfeur3/build_rond.py)
-const PALETTE := ["peau", "polo", "pantalon", "creme", "marine", "cheveux", "blanc", "iris", "noir", "bouche",
-	"gant", "metal", "semelle", "casquette", "visiere", "levre"]
-var look := {
-	"peau": Color("#f2b48c"), "polo": Color("#f0583a"), "pantalon": Color("#f3ead6"), "creme": Color("#fff6e3"),
-	"marine": Color("#24406e"), "cheveux": Color("#6b3a1e"), "blanc": Color("#ffffff"), "iris": Color("#2f8f83"),
-	"noir": Color("#1d1a1f"), "bouche": Color("#7a2b2b"), "gant": Color("#ffffff"), "metal": Color("#f2c14e"),
-	"semelle": Color("#fbfbf7"), "casquette": Color("#fff6e3"), "visiere": Color("#24406e"), "levre": Color("#d9805f"),
-}
+var look := GolferLook.new() ## apparence choisie dans « Mon golfeur » (cosmétique seulement)
+var _head: BoneAttachment3D ## porte les pièces de tête (visage, cheveux, chapeau…)
 var _mat_body: StandardMaterial3D
 var _anim: AnimationPlayer
 var _skel: Skeleton3D
@@ -78,41 +68,89 @@ func _ready() -> void:
 	_anim.seek(0.0, true)
 	_anim.pause()
 	_update_position()
+	_mat_body = _body_material()
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		_style(mi as MeshInstance3D)
+	_head = BoneAttachment3D.new()
+	_head.bone_name = "mixamorig_Head"
+	_skel.add_child(_head)
+	dress(look)
 	_make_shadow()
 	set_club(Clubs.DRIVER + 7)
 
 
-## Une seule surface pour tout le personnage (un appel de dessin) : chaque pièce pointe sur une case de la
-## palette, et l'ombrage doux (creux, joues rosées) est peint par sommet.
+## Un seul matériau pour tout le personnage : chaque pièce pointe sur une case de la palette, et l'ombrage doux
+## (creux, joues rosées) est peint par sommet.
+func _body_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	m.roughness = 0.72
+	m.metallic_specular = 0.35
+	m.rim_enabled = true # liseré de lumière doux sur les contours
+	m.rim = 0.3
+	m.rim_tint = 0.7
+	return m
+
+
 func _style(mi: MeshInstance3D) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	mi.layers = 1 | 2 # couche 2 : projette l'ombre du soleil
-	_mat_body = StandardMaterial3D.new()
-	_mat_body.vertex_color_use_as_albedo = true
-	_mat_body.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	_mat_body.roughness = 0.72
-	_mat_body.metallic_specular = 0.35
-	_mat_body.rim_enabled = true # liseré de lumière doux sur les contours
-	_mat_body.rim = 0.3
-	_mat_body.rim_tint = 0.7
 	mi.material_override = _mat_body
-	apply_colors()
 
 
-## Recolore le personnage (à rappeler après un changement de couleur : futur créateur de personnage).
-func apply_colors() -> void:
-	var img := Image.create(4, 4, false, Image.FORMAT_RGB8)
-	for i in PALETTE.size():
-		var n: String = PALETTE[i]
-		var c: Color = look[n]
-		if n == "polo":
-			c = shirt_color
-		elif n == "pantalon":
-			c = pants_color
-		img.set_pixel(i % 4, i / 4, c)
-	_mat_body.albedo_texture = ImageTexture.create_from_image(img)
+## Habille le golfeur : couleurs et pièces de tête. Peut être rappelé en tout temps ; l'élan et la prise n'y changent rien.
+func dress(l: GolferLook) -> void:
+	look = l
+	if _head == null:
+		return # pas encore dans la scène : _ready s'en charge
+	_mat_body.albedo_texture = look.palette_texture()
+	var want := look.pieces()
+	for c in _head.get_children():
+		if str(c.get_meta("piece")) in want:
+			want.erase(str(c.get_meta("piece")))
+		else:
+			_head.remove_child(c)
+			c.queue_free()
+	# Les pièces sont modelées sur le personnage au repos : on retire la pose de repos de la tête
+	var rest := _skel.get_bone_global_rest(_skel.find_bone("mixamorig_Head")).affine_inverse()
+	for p in want:
+		var mi := MeshInstance3D.new()
+		mi.mesh = GolferLook.mesh(p)
+		mi.set_meta("piece", p)
+		mi.transform = rest
+		_style(mi)
+		_head.add_child(mi)
+
+
+## Debout, les bras le long du corps, sans bâton (aperçu de « Mon golfeur »). t : temps, pour la respiration.
+func stand(t: float) -> void:
+	_swing_t = -3.0
+	_at_address = false
+	_anim.pause()
+	_club_root.visible = false
+	_skel.reset_bone_poses()
+	position = Vector3.ZERO
+	var br := sin(t * 1.9)
+	_turn("Spine1", Basis(Vector3.RIGHT, 0.012 * br))
+	_turn("Head", Basis(Vector3.UP, 0.09 * sin(t * 0.7)) * Basis(Vector3.RIGHT, 0.02 * br))
+	for side in ["Left", "Right"]:
+		var k := 1.0 if side == "Left" else -1.0
+		_turn(side + "Arm", Basis(Vector3.UP, -0.10 * k) * Basis(Vector3.BACK, (-1.14 + 0.015 * br) * k))
+		_turn(side + "ForeArm", Basis(Vector3.RIGHT, -0.30) * Basis(Vector3.BACK, -0.28 * k))
+		_turn(side + "Hand", Basis(Vector3.BACK, -0.16 * k))
+		for f in FINGERS: # doigts détendus, à demi refermés
+			for j in 3:
+				_turn("%sHand%s%d" % [side, f, j + 1], Basis(Vector3.BACK, -0.30 * k))
+
+
+## Tourne un os de r (repère du squelette), par rapport à sa pose actuelle.
+func _turn(bone: String, r: Basis) -> void:
+	var b := _fb(bone)
+	var g := _skel.get_bone_global_pose(b)
+	var pg := _skel.get_bone_global_pose(_skel.get_bone_parent(b))
+	_skel.set_bone_pose_rotation(b, (pg.basis.inverse() * r * g.basis).get_rotation_quaternion())
+
 
 ## Ombre douce sous le golfeur : le terrain a des ombres précalculées, sans elle il semble flotter.
 func _make_shadow() -> void:
@@ -150,6 +188,7 @@ func is_swinging() -> bool:
 ## redescend par le même chemin, puis le finish est raccourci d'autant.
 func swing(k := 1.0) -> float:
 	_at_address = false
+	_club_root.visible = true
 	_swing_t = 0.0
 	_k = clampf(k, 0.2, 1.0)
 	_anim.play("Elan")
@@ -207,6 +246,7 @@ func address() -> void:
 	if _swing_t == -1.0 and _at_address:
 		return
 	_at_address = true
+	_club_root.visible = true
 	_swing_t = -1.0
 	_anim.play("Elan")
 	pose_at(-1.0)
