@@ -998,7 +998,7 @@ func _animate_drop(delta: float) -> void:
 			ball_y = g.hole_y + ry * r
 			var vr := _drop_v.x * rx + _drop_v.y * ry
 			if vr > 0.0:
-				if vr > 0.12:
+				if vr > 0.12 and not _cup_sounded: # ensuite, les petits chocs sont dans l'enregistrement
 					sound.play("coupe_paroi", Sound.impact_db(vr, 1.5) - 4.0)
 				_drop_v.x -= (1.0 + CUP_WALL_E) * vr * rx
 				_drop_v.y -= (1.0 + CUP_WALL_E) * vr * ry
@@ -1007,8 +1007,6 @@ func _animate_drop(delta: float) -> void:
 			if not _cup_sounded:
 				_cup_sounded = true
 				sound.play("coupe_fond", 0.0)
-			elif _drop_v.z < -0.12: # les petits rebonds au fond
-				sound.play("coupe_fond", Sound.impact_db(-_drop_v.z, 1.4) - 2.0, 1.04)
 			if _drop_v.z < -0.25:
 				_drop_v.z = -_drop_v.z * CUP_FLOOR_E
 			else:
