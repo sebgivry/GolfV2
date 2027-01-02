@@ -2,17 +2,20 @@ shader_type spatial;
 // Intérieur du trou, comme un vrai : brins de gazon au bord, 2,5 cm de terre découpée, puis le gobelet
 // de plastique blanc et son fond percé pour le poteau. L'ombre du soleil est calculée (un croissant de
 // lumière sur la paroi opposée au soleil) : pas de carte d'ombre, donc presque gratuit sur téléphone.
-render_mode cull_front, unshaded, shadows_disabled;
+render_mode cull_disabled, unshaded, shadows_disabled;
 
 uniform float depth = 0.1;
 uniform float radius = 0.054;
-uniform float lip = 0.0025; // brins qui dépassent du gazon
 uniform vec3 ball = vec3(0.0, 1.0, 0.0); // centre de la balle, dans le repère de la coupe
 const float BALL_R = 0.02135;
 const vec3 SUN_DIR = vec3(-0.7018, 0.4067, -0.5848); // vers le soleil (golf_world.gd)
 const float SOIL = 0.025; // épaisseur de terre au-dessus du gobelet
 
+uniform float rim[48]; // hauteur du gazon dessiné autour du trou, par rapport au centre (golf_world.gd, _fit_cup)
+
 varying vec3 lp;
+varying float deep; // profondeur sous le gazon
+varying float outside; // > 0 : paroi vue de dehors
 
 float hash(float n) {
 	return fract(sin(n * 12.9898) * 43758.5453);
@@ -24,12 +27,20 @@ float noise(float x) {
 }
 
 void vertex() {
-	VERTEX.y += lip * 0.5; // le mesh dépasse du gazon de « lip »
+	deep = UV.x;
+	if (UV.y > 0.5) {
+		VERTEX.y += rim[int(round(atan(VERTEX.z, VERTEX.x) / TAU * 48.0) + 48.0) % 48];
+	}
+	vec2 rn = normalize(VERTEX.xz + vec2(1e-6));
+	outside = dot(CAMERA_POSITION_WORLD.xz - (MODEL_MATRIX * vec4(VERTEX, 1.0)).xz, rn);
 	lp = VERTEX; // y de +depth/2 (haut) à -depth/2 (fond)
 }
 
 void fragment() {
-	float d = depth * 0.5 - lp.y; // profondeur sous le gazon
+	float d = deep;
+	if (d < 0.0 && outside > 0.0) {
+		discard; // les brins du bord proche ne cachent pas le trou
+	}
 	float r = length(lp.xz);
 	vec2 rn = lp.xz / max(r, 1e-4);
 	float a = atan(lp.z, lp.x);
