@@ -128,10 +128,11 @@ func _scene(s: String) -> void:
 			main.menu.open(true, main._menu_info())
 			main.ui.hud.visible = false
 			await _frames(5)
-		"nouvelle", "reglages", "aide", "stats":
+		"nouvelle", "reglages", "reglages_gfx", "reglages_essais", "aide", "stats":
 			main.menu.open(false, "")
 			main.ui.hud.visible = false
-			main.menu.show_page({"nouvelle": "parcours", "stats": "carriere"}.get(s, s))
+			main.menu.show_page({"nouvelle": "parcours", "stats": "carriere", "reglages_gfx": "reglages", "reglages_essais": "reglages"}.get(s, s))
+			main.menu.show_options({"reglages_gfx": 1, "reglages_essais": 2}.get(s, 0))
 			await _frames(5)
 		"pause":
 			main.open_menu()

@@ -81,6 +81,8 @@ var _back_tw: Tween
 var _hole_info := {} ## le trou en cours (set_hole), pour la carte de l'accueil
 var _top_margin: MarginContainer
 var _body_margin: MarginContainer
+var _option_tabs: Array[Button] = []
+var _option_pages: Array[VBoxContainer] = []
 var _sens_buttons: Array[Button] = []
 var _split_buttons: Array[Button] = []
 var _ask: Control ## question oui / non par-dessus le menu
@@ -722,12 +724,22 @@ func _scroll_page(holder: Control, name: String, heading: String) -> VBoxContain
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.scroll_deadzone = 16 # un toucher un peu tremblé reste un toucher
 	col.add_child(scroll)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", 22)
 	scroll.add_child(list)
 	return list
+
+
+## Le doigt fait défiler la page partout où il se pose : sur une carte, un texte ou un interrupteur. Sans ça, ces blocs
+## gardent le geste pour eux et il faut tirer la barre de droite.
+static func let_scroll(n: Node) -> void:
+	for ch in n.get_children():
+		if ch is Control and ch.mouse_filter == Control.MOUSE_FILTER_STOP:
+			ch.mouse_filter = Control.MOUSE_FILTER_PASS
+		let_scroll(ch)
 
 
 func _build_career(holder: Control) -> void:
@@ -757,7 +769,18 @@ func _refresh_records() -> void:
 # ---------------------------------------------------------------- réglages
 
 func _build_options(holder: Control) -> void:
-	var list := _scroll_page(holder, "reglages", "Réglages")
+	var all := _scroll_page(holder, "reglages", "Réglages")
+	# Trois sous-menus, chacun tient sur un écran ; les onglets restent en haut
+	var scroll := all.get_parent() as ScrollContainer
+	_option_tabs = segmented(scroll.get_parent(), ["Jeu et son", "Graphismes", "Essais"], show_options)
+	var tabs := _option_tabs[0].get_parent().get_parent()
+	scroll.get_parent().move_child(tabs, scroll.get_index())
+	for i in 3:
+		var pg := VBoxContainer.new()
+		pg.add_theme_constant_override("separation", 22)
+		all.add_child(pg)
+		_option_pages.append(pg)
+	var list := _option_pages[0]
 	var jeu := _section(list, "Jeu")
 	var sq := VBoxContainer.new()
 	sq.add_theme_constant_override("separation", 12)
@@ -773,7 +796,7 @@ func _build_options(holder: Control) -> void:
 	var son := _section(list, "Son")
 	b_music = _toggle(son, "Musique", "")
 	b_sfx = _toggle(son, "Bruitages", "")
-	var gfx := _section(list, "Graphismes")
+	var gfx := _section(_option_pages[1], "Affichage")
 	var q := VBoxContainer.new()
 	q.add_theme_constant_override("separation", 12)
 	gfx.add_child(q)
@@ -784,6 +807,7 @@ func _build_options(holder: Control) -> void:
 	_row_line(gfx)
 	b_grass = _toggle(gfx, "Herbe 3D", "Brins d'herbe dans le rough. Coupe-la si le jeu saccade.")
 	b_arbres = _toggle(gfx, "Arbres légers (essai)", "Sans les grappes de feuilles dessinées : si le jeu saccade. Au trou suivant.")
+	gfx = _section(_option_pages[2], "Mesurer le jeu sur ton téléphone")
 	b_fps = _toggle(gfx, "Compteur FPS", "Images par seconde, en haut de l'écran.")
 	_row_line(gfx)
 	var bb := MenuStyle.big_button(gfx, "Banc d'essai FPS", "Environ 1 minute 45, puis un tableau à m'envoyer", MenuStyle.BLUE, MenuStyle.BLUE_EDGE, MenuStyle.INK, 120, 40)
@@ -801,8 +825,17 @@ func _build_options(holder: Control) -> void:
 	var dd := MenuStyle.label(dq, "0 normal · 1 sans l'image du sol lointain · 2 l'image lointaine partout · 3 sans les tuiles allégées · 4 tuiles allégées en rouge, fines en bleu. Dis-moi avec lequel les traits de l'allée disparaissent.", 24, MenuStyle.DIM)
 	dd.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var version := str(ProjectSettings.get_setting("application/config/version", ""))
-	var ver := MenuStyle.label(list, "GolfPro" + (" · version " + version if version != "" else ""), 24, MenuStyle.FAINT)
+	var ver := MenuStyle.label(all, "GolfPro" + (" · version " + version if version != "" else ""), 24, MenuStyle.FAINT)
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	show_options(0)
+
+
+## Sous-menu des réglages : 0 jeu et son, 1 graphismes, 2 essais.
+func show_options(i: int) -> void:
+	set_segment(_option_tabs, i)
+	for k in _option_pages.size():
+		_option_pages[k].visible = k == i
+	(_option_pages[0].get_parent().get_parent() as ScrollContainer).scroll_vertical = 0
 
 
 func _section(parent: Control, text: String) -> VBoxContainer:
@@ -1005,6 +1038,7 @@ func show_page(page: String) -> void:
 		back.visible = _from_pause
 	if page == "carriere" or page == "accueil":
 		_refresh_records()
+	let_scroll(_pages[page])
 	_style_tabs()
 	refresh_page()
 	# La page arrive en montant un peu
