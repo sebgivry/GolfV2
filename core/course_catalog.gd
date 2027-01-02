@@ -25,11 +25,6 @@ extends RefCounted
 const TEES := {"avances": ["Avancés", Color("#e5483c")], "blancs": ["Blancs", Color("#f4f2ea")], "bleus": ["Bleus", Color("#3d8bf0")]}
 
 
-## Place du prochain terrain dans le menu : affichée, pas encore jouable. À retirer quand son entrée est dans list().
-const SOON := {"id": "val_pinede", "name": "Val-Pinède", "where": "En préparation", "kind": "bientot", "holes": 18,
-	"first_seed": 0, "pins": "ronde", "ready": false}
-
-
 ## Le même parcours, joué d'un autre tertre.
 static func with_tee(entry: Dictionary, tee: String) -> Dictionary:
 	var e := entry.duplicate()
@@ -55,6 +50,9 @@ static func list(day_seed: int, random_seed: int) -> Array[Dictionary]:
 		{"id": "longchamp", "name": "Golf de Longchamp", "detail": "Le vrai parcours de Sherbrooke, recréé · normale 72 · drapeaux au hasard · © contributeurs OpenStreetMap",
 			"kind": "donnees", "holes": 18, "first_seed": 0, "pins": "ronde", "ready": CourseMap.has_course("longchamp"),
 			"where": "Sherbrooke, Québec", "layout": "longchamp", "path": "res://data/longchamp/"},
+		{"id": "val_pinede", "name": "Val-Pinède", "detail": "Vallons, grands pins et buissons en fleurs · normale 72 · drapeaux au hasard · © contributeurs OpenStreetMap",
+			"kind": "donnees", "holes": 18, "first_seed": 0, "pins": "ronde", "ready": CourseMap.has_course("val_pinede"),
+			"where": "Terrain vallonné, grands pins", "layout": "val_pinede", "path": "res://data/val_pinede/"},
 	]
 
 

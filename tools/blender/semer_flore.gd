@@ -17,7 +17,9 @@ var axe := PackedVector2Array()
 
 func _initialize() -> void:
 	var n := int(OS.get_cmdline_user_args()[0])
-	c = Course.from_map("longchamp", n)
+	var env := OS.get_environment("PARCOURS")
+	c = Course.from_map(env if env != "" else "longchamp", n)
+	var sortie := "res://data/%s/trou_%02d_flore.bin" % [c.map.course_name, n]
 	m = c.map
 	var h := Node3D.new()
 	root.add_child(h)
@@ -28,13 +30,13 @@ func _initialize() -> void:
 	_arbres()
 	_bords()
 	_betes()
-	var f := FileAccess.open_compressed("res://data/longchamp/trou_%02d_flore.bin" % n, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	var f := FileAccess.open_compressed(sortie, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
 	f.store_var(zones)
 	f.close()
 	var s := 0
 	for k in total:
 		s += total[k]
-	print("trou %d : %d plantes %s, %d o" % [n, s, total, FileAccess.get_file_as_bytes("res://data/longchamp/trou_%02d_flore.bin" % n).size()])
+	print("trou %d : %d plantes %s, %d o" % [n, s, total, FileAccess.get_file_as_bytes(sortie).size()])
 	quit()
 
 
@@ -125,7 +127,7 @@ func _arbres() -> void:
 		var b := roundi(y0 * 10.0)
 		var rnd := _h(a, b, 7)
 		var mi := Forest.pick(int(tr[2]), rnd, true)
-		var conif := mi >= TreeModels.SAPIN_A and mi <= TreeModels.SAPIN_C
+		var conif := (mi >= TreeModels.SAPIN_A and mi <= TreeModels.SAPIN_C) or mi >= TreeModels.PIN
 		for k in 5 + int(_h(a, b, 20) * 4.0):
 			var q := _h(a, b, 30 + k)
 			var an := k * 2.39996 + rnd * TAU

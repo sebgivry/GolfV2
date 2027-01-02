@@ -16,6 +16,7 @@ BUTTES = {1: [(-10.5, 14.0, 5.2, 10.0, 0.9), (-13.0, 29.0, 6.0, 9.0, 0.7),
               (10.8, 13.0, 5.2, 10.0, 0.9), (12.5, -2.0, 5.0, 7.0, 0.6)],
           2: [(-10.0, 13.0, 5.0, 10.0, 0.95), (-12.5, 24.0, 6.0, 8.0, 0.7),
               (10.6, 15.0, 5.2, 10.0, 0.85), (12.0, -1.0, 5.0, 7.0, 0.6)]}
+PARCOURS = os.environ.get('PARCOURS', 'longchamp')
 MARQUE = 'tools/blender/abords.py'
 
 
@@ -33,7 +34,7 @@ def lire_carte(projet, h):
     """Distances signées (m, < 0 dedans) : allée, sable, eau, autres greens. Lignes = y croissants."""
     import bpy
     c = h['carte']
-    img = bpy.data.images.load(os.path.join(projet, 'data', 'longchamp', c['image']))
+    img = bpy.data.images.load(os.path.join(projet, 'data', PARCOURS, c['image']))
     img.colorspace_settings.name = 'Non-Color'
     img.alpha_mode = 'CHANNEL_PACKED'
     nx, ny = img.size
@@ -85,7 +86,7 @@ def vallons(projet, h, n, lx, ly):
 
 def retoucher(projet, n):
     import bpy
-    data = os.path.join(projet, 'data', 'longchamp')
+    data = os.path.join(projet, 'data', PARCOURS)
     chemin = os.path.join(data, 'course.json')
     with open(chemin) as f:
         d = json.load(f)

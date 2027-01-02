@@ -29,7 +29,7 @@ func _pt(s: String) -> Vector3:
 func _process(_delta: float) -> bool:
 	frames += 1
 	if frames == 5:
-		main.round_course = main.longchamp()
+		main.round_course = main.parcours(OS.get_environment("PARCOURS"))
 		main.mode = "parcours"
 		main.pin_seed = 3
 		main._load_hole(int(args[1]) - 1)
@@ -54,6 +54,7 @@ func _process(_delta: float) -> bool:
 			main._prepare_next_shot()
 			main.world.skip_flyover()
 	else:
+		main._force_render = 3
 		main.world.set_process(false)
 		main.world.golfer.visible = false
 		var cam: Camera3D = main.world.camera

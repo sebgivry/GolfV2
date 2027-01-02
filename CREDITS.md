@@ -115,6 +115,17 @@ LICENSE indique la licence de chaque extrait ; seuls des extraits marqués CC0 s
 - Aucune image satellite (Google Maps ou autre) n'a été utilisée.
 - Avant de publier le jeu avec le nom du club, il faut l'accord du Golf et Académie Longchamp.
 
+## Terrain Val-Pinède
+
+Terrain imaginaire dont le tracé et le relief viennent de données ouvertes (`tools/parcours/construire.py`).
+
+- **Tracé, allées, greens, fosses, départs, eau** : © contributeurs [OpenStreetMap](https://www.openstreetmap.org/copyright),
+  licence [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Les données dérivées (`data/val_pinede/`) restent sous ODbL.
+- **Relief, pentes des greens, arbres** : U.S. Geological Survey, 3D Elevation Program, domaine public.
+- **Horizon** : SRTM 90 m (NASA/USGS, domaine public), par [OpenTopoData](https://www.opentopodata.org/).
+- **Grands pins et buissons en fleurs** (`arbres_sud.glb`) : création originale (`tools/blender/arbres.py`).
+- Aucune image satellite n'a été utilisée.
+
 ## Sol des trous finis dans Blender
 
 | Fichiers | Source | Licence |

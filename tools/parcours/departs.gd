@@ -17,7 +17,8 @@ func _initialize() -> void:
 		var fwd := clampf(c.length * (0.22 if c.par == 3 else 0.18), 20.0, 85.0)
 		var back := float(int(d.get("verges_bleu", 0)) - int(d.verges_blanc)) * 0.9144
 		var a := _best(c, -fwd)
-		var b := _best(c, back) if back > 2.0 else {"p": Vector2.ZERO, "got": 0.0, "slope": 0.0}
+		var b := {"p": Vector2(d.tertre_bleu[0], d.tertre_bleu[1]), "got": back, "slope": 0.0} if d.has("tertre_bleu") \
+				else _best(c, back) if back > 2.0 else {"p": Vector2.ZERO, "got": 0.0, "slope": 0.0}
 		out.avances.append([snappedf(a.p.x, 0.1), snappedf(a.p.y, 0.1)])
 		out.bleus.append([snappedf(b.p.x, 0.1), snappedf(b.p.y, 0.1)])
 		print("trou %2d  avancés %4.0f m (voulu %4.0f) pente %.1f %%   bleus %+4.0f m (voulu %+4.0f) pente %.1f %%" % [n,

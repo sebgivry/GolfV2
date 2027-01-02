@@ -1,4 +1,4 @@
-"""Données d'un trou de Longchamp, partagées par les scripts Blender du dossier.
+"""Données d'un trou, partagées par les scripts Blender du dossier. Parcours : variable PARCOURS (longchamp par défaut).
 
 Repère d'un trou (le même que le jeu) : origine au départ, y vers le green, x vers la gauche de
 l'écran, altitudes en m au-dessus du départ (« altitude_depart » du trou dans course.json).
@@ -12,9 +12,14 @@ import numpy as np
 from PIL import Image
 
 RACINE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
-DATA = os.path.join(RACINE, 'data', 'longchamp')
-SRC = os.path.join(RACINE, 'tools', 'longchamp', 'source')
-MNT1_X0, MNT1_Y0 = -780.0, -480.0  # coin de lidar_mnt1m.png (tools/longchamp/build_longchamp.py)
+PARCOURS = os.environ.get('PARCOURS', 'longchamp')
+DATA = os.path.join(RACINE, 'data', PARCOURS)
+if PARCOURS == 'longchamp':
+    SRC = os.path.join(RACINE, 'tools', 'longchamp', 'source')
+    MNT1_X0, MNT1_Y0, MNT1_Z0 = -780.0, -480.0, 190.0  # lidar_mnt1m.png (tools/longchamp/build_longchamp.py)
+else:
+    SRC = os.path.join(RACINE, 'tools', 'parcours', PARCOURS, 'source')
+    MNT1_X0, MNT1_Y0, MNT1_Z0 = -999.5, -1099.5, 40.0  # tools/parcours/construire.py
 
 # Soleil du jeu (game/world/look.gdshaderinc, SUN_DIR) : direction VERS le soleil, repère du trou (x, y, z)
 SUN_TO = np.array([-0.7018, -0.5848, 0.4067])
@@ -37,13 +42,16 @@ def hole(d, n):
 
 def frame(h):
     """Départ T (repère LiDAR) et axes : monde = T + x * lft + y * f."""
-    with open(os.path.join(SRC, 'srtm30m.json')) as f:
-        s = json.load(f)
-    lat0, lon0 = s['lat0'], s['lon0']
-    kx = 111320 * math.cos(math.radians(lat0))
-    ky = 110574.0
-    lat, lon = h['depart_latlon']
-    T = np.array([(lon - lon0) * kx, (lat - lat0) * ky])
+    if 'depart_m' in h:  # parcours décrit en mètres (construire.py)
+        T = np.array(h['depart_m'])
+    else:
+        with open(os.path.join(SRC, 'srtm30m.json')) as f:
+            s = json.load(f)
+        lat0, lon0 = s['lat0'], s['lon0']
+        kx = 111320 * math.cos(math.radians(lat0))
+        ky = 110574.0
+        lat, lon = h['depart_latlon']
+        T = np.array([(lon - lon0) * kx, (lat - lat0) * ky])
     c = math.radians(h['cap_deg'])
     f = np.array([math.sin(c), math.cos(c)])
     lft = np.array([-f[1], f[0]])
@@ -52,7 +60,7 @@ def frame(h):
 
 def mnt1():
     """MNT LiDAR à 1 m (m d'altitude), lignes = y croissants."""
-    return np.array(Image.open(os.path.join(SRC, 'lidar_mnt1m.png')), dtype=float) / 100.0 + 190.0
+    return np.array(Image.open(os.path.join(SRC, 'lidar_mnt1m.png')), dtype=float) / 100.0 + MNT1_Z0
 
 
 def to_world(h, lx, ly):

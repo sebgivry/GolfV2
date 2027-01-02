@@ -16,7 +16,7 @@ import numpy as np
 from mathutils import Matrix, Vector
 
 RES = 0.25
-NOMS = ['feuillu', 'tremble', 'sapin_a', 'sapin_b', 'sapin_c', 'buisson', 'erable', 'feuillu_b']  # comme tree_models.gd
+NOMS = ['feuillu', 'tremble', 'sapin_a', 'sapin_b', 'sapin_c', 'buisson', 'erable', 'feuillu_b', 'pin', 'pin_b', 'azalee']  # comme tree_models.gd
 VERS_SOLEIL = (-0.7018, -0.5848, 0.4067)  # look.gdshaderinc, repère (x, y du trou, haut)
 
 
@@ -35,7 +35,8 @@ def mat_mat(nom):
 def poser_arbres(racine, info):
     """Les arbres du jeu (arbres.glb, version moyenne) aux places exportées par hauteurs.gd."""
     avant = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=os.path.join(racine, 'assets', 'parcours', 'objets', 'arbres.glb'))
+    for glb in ('arbres.glb', 'arbres_sud.glb') if any(e[0] > 7 for e in info['modeles']) else ('arbres.glb',):
+        bpy.ops.import_scene.gltf(filepath=os.path.join(racine, 'assets', 'parcours', 'objets', glb))
     neufs = [o for o in bpy.data.objects if o not in avant]
     protos = {}
     mat = mat_mat('Arbres')
@@ -197,7 +198,7 @@ def main():
     px = np.zeros((ny, nx, 4), np.float32)
     px[..., 0], px[..., 1], px[..., 3] = np.clip(s, 0, 1), np.clip(k, 0, 1), 1.0
     out.pixels.foreach_set(px[::-1].reshape(-1))  # 1re ligne du fichier = y le plus petit (comme cuire_trou.py)
-    out.filepath_raw = os.path.join(projet, 'assets', 'parcours', 'trou_%02d' % info['trou'], 'lumiere.png')
+    out.filepath_raw = os.path.join(projet, info.get('dossier', 'assets/parcours/trou_%02d' % info['trou']), 'lumiere.png')
     out.file_format = 'PNG'
     out.save()
     print('écrit', out.filepath_raw)

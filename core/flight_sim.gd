@@ -386,7 +386,7 @@ func _air_step() -> void:
 			return
 		z = ground
 		_bounce()
-	if absf(x - course.center_x(y)) > 160.0 or y < -80.0 or y > course.length + 150.0:
+	if absf(x - course.center_x(y)) > 160.0 or y < minf(-80.0, course.tee_y - 50.0) or y > course.length + 150.0:
 		phase = Phase.DONE # très loin hors limites : inutile de continuer
 
 

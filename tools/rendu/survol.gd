@@ -39,7 +39,7 @@ func _process(_delta: float) -> bool:
 		main.ui.render_quality = 1 # qualité Haute (arbres détaillés plus loin)
 		TreeModels.set_detail(TreeModels.DETAIL_HAUTE)
 	if frames == 5:
-		main.round_course = main.longchamp()
+		main.round_course = main.parcours(OS.get_environment("PARCOURS"))
 		main.mode = "parcours"
 		main.pin_seed = 3
 		main._load_hole(int(args[1]) - 1)

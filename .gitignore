@@ -10,3 +10,4 @@ export_credentials.cfg
 *.blend1
 __pycache__/
 tools/blender/textures/
+# Relief de Val-Pinède avec ses greens adoucis : refait par tools/parcours/construire.py

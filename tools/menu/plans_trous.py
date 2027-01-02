@@ -14,8 +14,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.normpath(os.path.join(ICI, "..", ".."))
-DATA = os.path.join(RACINE, "data", "longchamp")
-SORTIE = os.path.join(RACINE, "assets", "menu", "longchamp")
+PARCOURS = os.environ.get("PARCOURS", "longchamp")
+DATA = os.path.join(RACINE, "data", PARCOURS)
+SORTIE = os.path.join(RACINE, "assets", "menu", PARCOURS)
 
 W, H = 420, 700  # image finale (portrait)
 SS = 2  # suréchantillonnage (bords lisses)
