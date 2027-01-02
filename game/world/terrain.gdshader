@@ -350,7 +350,7 @@ void fragment() {
 	c = mix(c, c * (1.0 + mix(0.05, 0.02, vif) * ring_s), collar * (1.0 - on_green));
 	// Style vif : collet net et plus profond, liseré clair de chaque côté ; le green ressort comme un tapis
 	float col_in = collar * (1.0 - on_green) * vif;
-	c *= 1.0 - 0.04 * col_in;
+	c *= 1.0 - 0.10 * col_in; // (2 janv. : 0,04 -> 0,10, le collet se lit mieux entre le green et l'allée)
 	c *= 1.0 + col_in * 0.22 * edge_band(gd - collar_m, -0.10, 0.02);
 	c *= 1.0 - col_in * 0.26 * edge_band(gd, 0.16, 0.02);
 	float gs = stripes(dot(p - hole_pos, ax), 1.6);
@@ -510,6 +510,10 @@ void fragment() {
 	float nuage = cuisson ? 0.0 : smoothstep(0.50, 0.72, texture(detail, p / 310.0 + vec2(TIME * 0.0035, TIME * 0.0016)).a);
 	sun_part *= 1.0 - vif * 0.24 * nuage * (1.0 - 0.75 * on_green);
 	}
+	// (2 janv.) Relief lisible à toute distance, sans lecture de plus : les pentes un peu plus sombres et plus
+	// froides que le plat (les bosses et les cuvettes se dessinent), le sable à part
+	float pente = 1.0 - smoothstep(0.965, 0.9985, normalize(wnrm).y);
+	c *= mix(vec3(1.0), vec3(0.80, 0.86, 0.97), pente * vif * (1.0 - in_sand) * (1.0 - inside(water, 0.03)));
 	ALBEDO = c;
 	EMISSION = c * base;
 	if (cuisson) {
