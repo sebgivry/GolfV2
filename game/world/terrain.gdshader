@@ -49,7 +49,8 @@ uniform float nb = 1.0;
 // Finition Blender du trou (tools/blender/cuire_trou.py), si le trou en a une :
 //  - baked_tint (25 cm) : ce que les textures photo ajoutent aux couleurs peintes ici (grain, taches,
 //    sous-bois, usure), en rapport x 0,5. Les bords et les bandes de tonte restent peints ici : nets de près;
-//  - baked_light (25 cm), précalculé par Cycles : R part du soleil, V part du ciel.
+//  - baked_light (25 cm), précalculé par Cycles : R part du soleil, V part du ciel,
+//    B tapis d'aiguilles de pin.
 // Style « vif » (trou fini dans Blender, cuisson.json : "style": "vif") : gazon propre et lumineux,
 // sans grain photo, couleurs franches, ombres claires et bleutées. 0 = style photo.
 uniform float vif = 0.0;
@@ -442,8 +443,10 @@ void fragment() {
 	vec2 buv = (p - baked_origin) / baked_size;
 	float bk_edge = min(min(buv.x, 1.0 - buv.x) * baked_size.x, min(buv.y, 1.0 - buv.y) * baked_size.y);
 	float bk = use_baked ? smoothstep(0.0, 2.0, bk_edge) : 0.0;
+	vec3 cuite = vec3(1.0, 1.0, 0.0);
 	if (bk > 0.0) {
 		c *= mix(vec3(1.0), texture(baked_tint, buv).rgb * 2.0, bk * (1.0 - on_green) * (1.0 - 0.85 * vif));
+		cuite = texture(baked_light, buv).rgb;
 	}
 
 	if (vif > 0.0) {
@@ -458,6 +461,8 @@ void fragment() {
 		float ras = cuisson ? 0.0 : 1.0 - max(dot(normalize(wnrm), normalize(CAMERA_POSITION_WORLD - wpos)), 0.0);
 		vc *= 1.0 + vec3(0.30, 0.26, 0.10) * pow(ras, 4.0) * (1.0 - smoothstep(60.0, 220.0, dist)) * (green_mode == 0 ? 1.0 : 1.0 - on_green); // couleurs de lecture intactes
 		c = mix(c, max(vc, vec3(0.0)), gw);
+		// Tapis d'aiguilles sous les grands pins (canal bleu de la lumière cuite, tools/parcours/paille.py)
+		c = mix(c, srgb(vec3(0.54, 0.37, 0.22)) * (0.76 + 0.36 * big2 + 0.45 * ph.g), cuite.b * bk);
 	}
 
 	// ---- la lumière
@@ -485,7 +490,7 @@ void fragment() {
 	}
 	if (bk > 0.0) {
 		// Trou fini dans Blender : ombres des vrais arbres (feuilles comprises) et part du ciel, cuites
-		vec2 lb = texture(baked_light, buv).rg;
+		vec2 lb = cuite.rg;
 		sunlit = mix(sunlit, lb.r, bk);
 		sh.g = mix(sh.g, lb.g, bk);
 	}

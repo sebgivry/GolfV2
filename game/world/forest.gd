@@ -19,17 +19,25 @@ var _clumps := {} ## zone (Vector2i) -> Array de [pos, taille, teinte (Color), d
 var _near := {} ## Vector3i(zone x, zone y, modèle) -> Array de [Transform3D, teinte (Color)]
 var _far := {} ## zone -> Array de [pied, échelle x, échelle y, rotation, modèle, hauteur du centre, teinte]
 var _sparse := false ## arbres du décor lointain
+var _sud := false ## grands pins, printemps (voir sud)
 var _toon := false ## arbres du style dessin : volumes pleins modelés dans Blender (tools/blender/arbres.py)
 
 ## Teintes du feuillage des arbres stylisés (leurs images sont déjà peintes) : des verts un peu
 ## plus profonds ou plus clairs, pour que deux arbres voisins ne soient pas identiques.
+const AZALEES := [Color(1.0, 1.0, 1.0), Color(1.0, 1.0, 1.0), Color(1.2, 2.3, 1.45), Color(1.25, 1.5, 0.75)]
 const TOON_TINTS := [Color(0.94, 0.97, 0.94), Color(1.0, 1.0, 1.0), Color(0.9, 0.95, 0.92), Color(1.05, 1.04, 0.98)]
+
+
+## Terrain de grands pins (course.json, 'decor') ?
+static func sud(m: CourseMap) -> bool:
+	return m != null and CourseMap.course_data(m.course_name).get("decor", "") == "pins"
 
 
 static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Material, toon := false) -> void:
 	var f := Forest.new()
 	f._toon = toon
 	var m := c.map
+	f._sud = sud(m)
 	for t in m.trees():
 		var x: float = t[0]
 		var y: float = t[1]
@@ -90,10 +98,13 @@ static func _zone(p: Vector3) -> Vector2i:
 
 ## Le modèle d'un arbre : conifère -> un des 3 sapins ; feuillu (chêne, frêne) -> le grand feuillu,
 ## parfois le tremble ; tremble -> le tremble.
-static func pick(kind: int, rnd: float, toon := false) -> int:
+## sud : terrain de grands pins au printemps, sans érables d'automne ni trembles à tronc blanc.
+static func pick(kind: int, rnd: float, toon := false, sud := false) -> int:
 	var j := fmod(rnd * 7.31, 1.0)
 	if kind == 4: # grands pins
 		return TreeModels.PIN if j < 0.6 else TreeModels.PIN_B
+	if sud:
+		return TreeModels.FEUILLU_B if j < 0.5 else TreeModels.FEUILLU
 	if toon and kind != 0 and kind != 3:
 		# Feuillus stylisés : deux silhouettes, et quelques érables d'automne
 		var k := fmod(rnd * 3.91, 1.0)
@@ -114,7 +125,7 @@ static func pick(kind: int, rnd: float, toon := false) -> int:
 
 ## Un arbre : le modèle mis à la hauteur h et au rayon de couronne r de la physique.
 func _tree(foot: Vector3, h: float, r: float, kind: int, rnd: float) -> void:
-	_place(pick(kind, rnd, _toon), foot, h, r, rnd)
+	_place(pick(kind, rnd, _toon, _sud), foot, h, r, rnd)
 
 
 ## Où poser le modèle mi pour un arbre de hauteur h et de rayon de couronne r (ceux de la physique) :
@@ -164,8 +175,10 @@ func _place(mi: int, foot: Vector3, h: float, r: float, rnd: float) -> void:
 
 static func _toon_tint(mi: int, rnd: float) -> Color:
 	var c: Color = TOON_TINTS[int(fmod(rnd * 31.7, 1.0) * TOON_TINTS.size()) % TOON_TINTS.size()]
-	if mi == TreeModels.ERABLE or mi == TreeModels.AZALEE:
+	if mi == TreeModels.ERABLE:
 		c = Color(1.0, 1.0, 1.0) # érable : ses couleurs d'automne telles quelles
+	elif mi == TreeModels.AZALEE: # massifs fuchsia, rose pâle et corail
+		c = AZALEES[int(fmod(rnd * 31.7, 1.0) * AZALEES.size()) % AZALEES.size()]
 	return c * (0.94 + 0.12 * fmod(rnd * 5.3, 1.0))
 
 
@@ -445,7 +458,7 @@ func _decor(c: Course, ground: Terrain) -> void:
 	# 14 m depuis le 19 déc. (un tiers d'arbres de décor en moins, la lisière reste fermée) ; 11 m en Haute
 	var step := 11.0 if TreeModels.detail > 1.0 else 14.0
 	_sparse = true
-	var pins: bool = c.map != null and CourseMap.course_data(c.map.course_name).get("decor", "") == "pins"
+	var pins := sud(c.map)
 	var y := outer.position.y
 	while y < outer.end.y:
 		var x := outer.position.x

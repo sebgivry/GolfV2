@@ -101,7 +101,7 @@ func _rough() -> void:
 				continue
 			var r := _h(i, j, 3)
 			var p := _plage(x, y, 0.16)
-			if r > 0.26 + 0.60 * p * p + 0.12 * smoothstep(2.0, 9.0, fw) or not _libre(x, y):
+			if r > 0.26 + 0.60 * p * p + 0.12 * smoothstep(2.0, 9.0, fw) or not _libre(x, y) or m.paille(x, y) > 0.35:
 				continue
 			var q := _h(i, j, 4)
 			var yaw := _h(i, j, 5) * TAU
@@ -126,7 +126,7 @@ func _arbres() -> void:
 		var a := roundi(x0 * 10.0)
 		var b := roundi(y0 * 10.0)
 		var rnd := _h(a, b, 7)
-		var mi := Forest.pick(int(tr[2]), rnd, true)
+		var mi := Forest.pick(int(tr[2]), rnd, true, Forest.sud(m))
 		var conif := (mi >= TreeModels.SAPIN_A and mi <= TreeModels.SAPIN_C) or mi >= TreeModels.PIN
 		for k in 5 + int(_h(a, b, 20) * 4.0):
 			var q := _h(a, b, 30 + k)
@@ -138,6 +138,8 @@ func _arbres() -> void:
 				continue
 			var nom := "herbe_b"
 			var ech := 0.8 + 0.5 * _h(a, b, 70 + k)
+			if q < 0.50 and m.paille(x, y) > 0.5:
+				continue # aiguilles de pin : pas d'herbe ni de fougère
 			if q < 0.26:
 				nom = "fougere"
 				ech *= 0.95
