@@ -522,6 +522,7 @@ const LOIN_RES := 0.25
 const LOIN_MAX := 2048
 var _cuisson_n := 0
 var _cuisson_faite := false
+const CUIRE_SOL := false
 
 
 ## Sol précalculé (24 déc., banc d'essai 5 : le sol coûtait 8 à 11 ms par image au téléphone) : le sol peint est
@@ -529,7 +530,10 @@ var _cuisson_faite := false
 func _cuire_sol(c: Course) -> void:
 	_terrain_mat.set_shader_parameter("use_loin", false)
 	_cuisson_faite = false
-	if c.map == null:
+	# (2 janv.) Plus d'image du sol lointain : calculée par le téléphone, elle portait les doubles traits en travers
+	# de l'allée (diagnostic du sol sur le téléphone : ils disparaissent sans elle, vidéos du 24 déc. au 2 janv.).
+	# Le sol lointain est calculé en direct, allégé depuis le 28 déc. (carte des zones en une lecture au-delà de 22 m).
+	if not CUIRE_SOL or c.map == null:
 		return
 	_cuisson_n += 1
 	var n := _cuisson_n
