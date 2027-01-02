@@ -155,6 +155,8 @@ var shot_panel: ShotPanel
 var after_col: VBoxContainer ## vol en direct, puis la carte de résultat en dessous
 var result_rows := [] ## vol, total, reste : pour shot_panel
 var strip: MiniMap ## carte du trou couchée dans le panneau, entre la jauge et les réglages
+var green_map: GreenMap ## carte des pentes du green en couleurs, au putting
+var view_col: VBoxContainer
 var view_row: HBoxContainer ## au putting, à la place de la carte : les vues du green, sous le pouce
 var map_screen: MapScreen ## la carte plein écran
 var _coach_over: CenterContainer ## écran partagé : le guide est au bas de la vue 3D
@@ -748,6 +750,15 @@ func _build_bottom(col: Container) -> void:
 	view_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	view_row.visible = false
 	box.add_child(view_row)
+	view_col = VBoxContainer.new()
+	view_col.add_theme_constant_override("separation", 10)
+	view_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	view_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	view_row.add_child(view_col)
+	green_map = GreenMap.new()
+	green_map.visible = false
+	view_row.add_child(green_map)
+	view_row.move_child(green_map, 0)
 	box.move_child(view_row, coach_slot.get_index())
 	meter.start_blocked = func() -> bool: return sheet_open()
 	pow_label = _small(box, "")
@@ -1466,6 +1477,7 @@ const LIE_COLORS := [Color("#9fe07a"), Color("#7fd35a"), Color("#3f8f2e"), Color
 func set_lie(surface: int, ratio: float, slope: String, touchy: bool) -> void:
 	lie_badge.visible = surface >= 0
 	info_card.modulate.a = 1.0 if surface >= 0 else 0.0 # sa place reste prise : la jauge ne bouge jamais
+	info_card.visible = surface >= 0 or not (split_on and not _full) # au putting, la carte du green prend cette place
 	lie_slope.text = slope # avant le retour : sur le green, l'ancienne pente restait affichée (vidéo du 26 déc.)
 	if surface < 0:
 		return
@@ -1827,15 +1839,25 @@ func _place_views() -> void:
 	var homes := [[b_view, fps_label.get_parent().get_parent().get_child(1), 0], [b_style, fps_label.get_parent().get_parent().get_child(1), 1], [b_high, b_fast.get_parent(), 2]]
 	for i in 3:
 		var b: Button = homes[i][0]
-		var to: Node = view_row if low else homes[i][1]
+		var to: Node = view_col if low else homes[i][1]
 		if b.get_parent() != to:
 			b.get_parent().remove_child(b)
 			to.add_child(b)
 			to.move_child(b, i if low else homes[i][2])
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER if low else Control.SIZE_FILL
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL if low else Control.SIZE_FILL
-		b.custom_minimum_size.y = 110.0 if low else (88.0 if b == b_high else 66.0)
-		b.add_theme_font_size_override("font_size", 29 if low else 24)
+		b.custom_minimum_size.y = 76.0 if low else (88.0 if b == b_high else 66.0)
+		b.add_theme_font_size_override("font_size", 27 if low else 24)
+	# Plein écran : la carte du green prend la place de celle du trou, en haut à gauche
+	var home: Node = view_row if low else minimap.get_parent()
+	if green_map.get_parent() != home:
+		green_map.get_parent().remove_child(green_map)
+		home.add_child(green_map)
+		if low:
+			home.move_child(green_map, 0)
+	green_map.custom_minimum_size = Vector2(0, 150) if low else Vector2(230, 330)
+	green_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL if low else Control.SIZE_SHRINK_BEGIN
+	green_map.size_flags_vertical = Control.SIZE_EXPAND_FILL if low else Control.SIZE_FILL
 
 
 ## Carte plein écran : la 3D reprend tout l'écran le temps de regarder (main.gd met la caméra au-dessus du trou).

@@ -204,6 +204,13 @@ func test_shot_report() -> void:
 	bad.strike = 1.0
 	var rb := ShotReport.breakdown(s, g, bad, Course.Surface.FAIRWAY, f.carry)
 	check(rb.precision < -2.0, "frappe sur la pointe : la précision coûte de la distance (%.1f m)" % rb.precision)
+	# Explosion dans le sable : la distance annoncée est celle du sable (capture du 2 janv. : « lie +6 v »)
+	var ex := Shot.make_full(PI / 2.0, 13, roundi(Shot.UP_US * 0.45), 0, false, Shot.Style.SPLASH)
+	ex.down_us = ex.down_time_us()
+	var rs := ShotReport.breakdown(ex, g, SwingTrace.neutral(), Course.Surface.SAND, 14.6)
+	check(absf(rs.lie) < 0.01 and rs.base > 13.0, "explosion dans le sable : prévu %.1f m, le lie n'ajoute rien" % rs.base)
+	var rf := ShotReport.breakdown(ex, g, SwingTrace.neutral(), Course.Surface.FAIRWAY, 14.6)
+	check(rf.base < rs.base * 0.8, "explosion hors du sable : coup gras, bien plus court (%.1f m)" % rf.base)
 	check(absf(r.base + r.lie + r.precision + r.terrain - r.carry) < 0.01, "les écarts s'additionnent jusqu'au vol réel")
 
 

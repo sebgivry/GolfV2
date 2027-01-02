@@ -56,6 +56,7 @@ var _water_mat := ShaderMaterial.new()
 var _ponds: Array = [] ## polygones des étangs
 var ground: Terrain
 var _slope: Dictionary = {}
+var _green_pts := PackedVector2Array() ## points du green, tous les mètres : cadre de la vue du dessus
 var _detail: Texture2D = preload("res://assets/sol/detail.png")
 var _photo: Texture2D = preload("res://assets/sol/photo_sol.png")
 var _photo_n: Texture2D = preload("res://assets/sol/photo_normales.png")
@@ -356,6 +357,11 @@ func vis_height(x: float, y: float) -> float:
 func set_green(g: Green, st: String) -> void:
 	green = g
 	_slope = _slope_maps(g)
+	_green_pts.clear()
+	for j in ceili(g.h) + 1:
+		for i in ceili(g.w) + 1:
+			if g.on_green(i, j):
+				_green_pts.append(Vector2(i, j))
 	set_style(st)
 
 
@@ -1030,8 +1036,15 @@ func _process(delta: float) -> void:
 	pin_text = Fmt.yards(Course.dist(bx, by, course.hole_x, course.hole_y))
 	pin_shown = (not holed and (not g.view3d or Course.dist(bx, by, course.hole_x, course.hole_y) > 25.0)) \
 		and not g.menu.visible and not putting
-	marker.visible = mate == null and putting and not moving and not holed and not dropping and g.view3d
-	if marker.visible:
+	marker.visible = mate == null and putting and not moving and not holed and not dropping
+	if marker.visible and not g.view3d: # vue du dessus : la visée jusqu'à la hauteur du trou
+		var far := play.distance_to_hole()
+		var w3 := maxf(1.0, camera.size * 0.0035 / 0.008)
+		var m := gp3(g.ball_x + cos(g.aim) * far * 0.5, g.ball_y + sin(g.aim) * far * 0.5, 0.0)
+		m.y = maxf(ball.position.y, _hole_p.y) + 0.1
+		marker.look_at_from_position(m, m + Vector3(cos(g.aim), 0, sin(g.aim)))
+		marker.scale = Vector3(w3, 1, far)
+	elif marker.visible:
 		var a := gp3(g.ball_x + cos(g.aim) * 0.06, g.ball_y + sin(g.aim) * 0.06, 0.004)
 		var b := gp3(g.ball_x + cos(g.aim) * 0.4, g.ball_y + sin(g.aim) * 0.4, 0.004)
 		marker.scale = Vector3(1, 1, a.distance_to(b))
@@ -1575,16 +1588,28 @@ func _top_camera(g: Node, putting: bool) -> void:
 	if putting:
 		var px: float = g.start_x if g.is_rolling() else g.ball_x
 		var py: float = g.start_y if g.is_rolling() else g.ball_y
-		var x0 := minf(0.0, px - 1.0)
-		var y0 := minf(0.0, py - 1.0)
-		var x1 := maxf(green.w, px + 1.0)
-		var y1 := maxf(green.h, py + 1.0)
-		camera.size = maxf(y1 - y0, (x1 - x0) / aspect)
-		var c := gp3((x0 + x1) / 2.0, (y0 + y1) / 2.0)
-		if Landscape.on: # la jauge cache le bas de l'image
+		# Tournée comme le joueur : la balle en bas, le trou en haut (comme la petite carte, game/green_map.gd)
+		var ball2 := Vector2(px, py)
+		var hole2 := Vector2(green.hole_x, green.hole_y)
+		var dir := (hole2 - ball2).normalized() if hole2.distance_to(ball2) > 0.05 else Vector2.UP
+		var right := Vector2(-dir.y, dir.x)
+		var lo := Vector2(INF, INF)
+		var hi := -lo
+		for p: Vector2 in _green_pts + PackedVector2Array([ball2, hole2]):
+			var q := Vector2(p.dot(right), p.dot(dir))
+			lo = lo.min(q)
+			hi = hi.max(q)
+		lo -= Vector2.ONE
+		hi += Vector2.ONE
+		var free := 0.74 if GameUI.split_on else 1.0 # sous la barre du haut et la légende
+		camera.size = maxf((hi.y - lo.y) / free, (hi.x - lo.x) / aspect)
+		var mid2 := right * (lo.x + hi.x) * 0.5 + dir * (lo.y + hi.y) * 0.5
+		if GameUI.split_on:
+			mid2 += dir * camera.size * 0.05
+		elif Landscape.on: # la jauge cache le bas de l'image
 			camera.size *= 1.34
-			c.z += camera.size * 0.115
-		_look_down(camera, c, Vector3(0, 0, -1))
+			mid2 -= dir * camera.size * 0.115
+		_look_down(camera, gp3(mid2.x, mid2.y), Vector3(dir.x, 0, dir.y))
 	else:
 		var h := play.hole_world()
 		var from := Vector2(play.last_x, play.last_y) if play.is_moving() else Vector2(play.x, play.y)

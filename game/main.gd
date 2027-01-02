@@ -121,6 +121,9 @@ func _ready() -> void:
 		else:
 			world.skip_flyover())
 	ui.b_view.pressed.connect(func(): _set_view(not view3d))
+	ui.green_map.tapped.connect(func():
+		if ui.meter.phase == PowerMeter.Phase.IDLE and not is_rolling():
+			_set_view(false))
 	ui.map_screen.world = world
 	ui.map_tapped.connect(_open_map)
 	ui.map_screen.closed.connect(_close_map)
@@ -358,6 +361,7 @@ func _load_hole(s: int) -> void:
 	else:
 		play = HolePlay.putting(s)
 	green_view.set_green(play.green, style if view3d else "colors")
+	ui.green_map.set_green(play.green, world._slope.height)
 	if mode == "parcours":
 		course_view.set_course(play.course)
 		ui.minimap.set_course(play.course)
@@ -1520,13 +1524,19 @@ func suggested_power() -> float:
 func _preview_carry(c := -1) -> float:
 	if c < 0:
 		c = club
-	var key := "%d/%d/%d/%d/%d" % [c, style_full, spin_ctl, side_ctl, difficulty]
+	var lie := Course.Surface.FAIRWAY
+	if style_full == Shot.Style.SPLASH and play != null and play.course != null:
+		# Le coup part : la balle n'est plus dans le sable, mais la distance annoncée reste celle du sable
+		var from := Vector2(play.last_x, play.last_y) if is_rolling() or _awaiting else Vector2(play.x, play.y)
+		lie = ShotReport.reference_lie(style_full, play.course.surface_at(from.x, from.y)) as Course.Surface
+	var key := "%d/%d/%d/%d/%d/%d" % [c, style_full, spin_ctl, side_ctl, difficulty, lie]
 	if not _carry_cache.has(key):
 		var f := FlightSim.new(Course.flat(), 0.0, 0.0)
 		var t := _template_shot()
 		var full := Shot.make_full(PI / 2.0, c, Shot.UP_US - 1, 0, false, style_full, spin_ctl, side_ctl)
 		full.difficulty = difficulty
 		full.down_us = t.down_time_us()
+		f.lie = lie
 		f.start(full, Golfer.new())
 		while f.phase == FlightSim.Phase.AIR:
 			f.step()
@@ -1541,6 +1551,10 @@ func _refresh_minimap() -> void:
 	ui.minimap.visible = show and not GameUI.split_on
 	ui.strip.visible = show and GameUI.split_on and full_shot()
 	ui.b_view.visible = not full_shot() and not ui.shot_panel.visible
+	ui.green_map.visible = putting_view() and not Landscape.on and not ui.shot_panel.visible and view3d
+	ui.view_col.size_flags_horizontal = Control.SIZE_FILL if ui.green_map.visible else Control.SIZE_EXPAND_FILL
+	if ui.green_map.visible:
+		ui.green_map.set_state(Vector2(ball_x, ball_y), Vector2(play.green.hole_x, play.green.hole_y), aim, is_rolling())
 	if show:
 		# Pendant le vol, seule la balle bouge : la visée s'efface
 		for m: MiniMap in [ui.minimap, ui.strip]:
@@ -1603,6 +1617,7 @@ func _refresh_shot_panel(delta: float) -> void:
 	ui.minimap.visible = false
 	ui.strip.visible = false
 	ui.b_view.visible = false
+	ui.green_map.visible = false
 	p.map.set_state(Vector2(play.x, play.y), aim, 0.0, Vector2(play.course.hole_x, play.course.hole_y))
 	if mate != null:
 		p.show_partner(ui.b_fast.text)
@@ -1710,7 +1725,7 @@ func _lie_ratio(lie: int) -> float:
 		full.difficulty = difficulty
 		full.down_us = _template_shot().down_time_us()
 		_lie_tasks[key] = WorkerThreadPool.add_task(func() -> void:
-			var a := _flat_carry(full, Course.Surface.FAIRWAY)
+			var a := _flat_carry(full, ShotReport.reference_lie(full.style, lie))
 			var b := _flat_carry(full, lie)
 			_lie_done.call_deferred(key, b / maxf(a, 0.1)))
 	return NAN
@@ -2104,6 +2119,7 @@ func _set_view(v3: bool) -> void:
 	_apply_style()
 	if play != null:
 		_update_controls()
+		_refresh_minimap()
 
 
 func _load_settings() -> void:
