@@ -79,9 +79,13 @@ var pin_point := Vector3.ZERO ## pied du drapeau
 var pin_text := ""
 ## Relief ressenti : au putting, les pentes du green se voient plus marquées, comme l'œil les perçoit sur place (la photo
 ## et l'écran les aplatissent). Rien n'est dessiné par-dessus et la physique ne change pas (demande du 27 déc.).
-const RELIEF := 2.0 ## hauteurs ajoutées : les pentes affichées font 3 fois les vraies
+## (2 janv.) Moins fort et selon la pente du putt : x3 partout donnait des bosses irréelles sur les verts en pente. Une
+## petite pente (1 %) paraît 2,5 fois plus forte, une grosse (4 %) 1,7 fois ; plus de pente se voit toujours plus.
+static var RELIEF_MAX := 0.030 ## pente ajoutée au plus
+static var RELIEF_SOFT := 0.014 ## pente où l'on en a déjà ajouté les deux tiers
 var relief_k := 0.0
 var _relief_ref := 0.0
+var _relief_key := Vector4.ZERO ## putt pour lequel la force a été calculée
 var mate_ball: MeshInstance3D ## balle du partenaire
 var mate_shadow: MeshInstance3D
 var _degage := 0.0 ## force du feuillage replié devant la balle (degage.gdshaderinc)
@@ -270,12 +274,27 @@ func _felt(x: float, y: float) -> float:
 	return relief_k * (green.height(x, y) - _relief_ref) * m
 
 
+## Force du relief pour ce putt, selon la pente moyenne entre la balle et le trou.
+func _relief_gain(from: Vector2, to: Vector2) -> float:
+	var s := 0.0
+	for i in 9:
+		var p := from.lerp(to, i / 8.0)
+		var gr := green.gradient(p.x, p.y)
+		s += Vector2(gr[0], gr[1]).length() / 9.0
+	s = maxf(s, 0.001)
+	return RELIEF_MAX * (1.0 - exp(-s / RELIEF_SOFT)) / s
+
+
 ## Relief ressenti : en vue 3D de putting seulement. La hauteur de référence est à mi-chemin entre la balle et le trou.
 func _update_relief(g: Node, putting: bool, moving: bool) -> void:
-	var k := RELIEF if putting and g.view3d and green.real else 0.0
-	if k > 0.0 and (not moving or relief_k <= 0.0) and not g.holed and g._drop < 0.0:
-		_relief_ref = (green.height(g.ball_x, g.ball_y) + green.height(green.hole_x, green.hole_y)) * 0.5
-	relief_k = k
+	if not (putting and g.view3d and green.real):
+		relief_k = 0.0
+	elif (not moving or relief_k <= 0.0) and not g.holed and g._drop < 0.0:
+		var key := Vector4(g.ball_x, g.ball_y, green.hole_x, green.hole_y)
+		if relief_k <= 0.0 or key != _relief_key:
+			_relief_key = key
+			_relief_ref = (green.height(g.ball_x, g.ball_y) + green.height(green.hole_x, green.hole_y)) * 0.5
+			relief_k = _relief_gain(Vector2(g.ball_x, g.ball_y), Vector2(green.hole_x, green.hole_y))
 	_terrain_mat.set_shader_parameter("relief_k", relief_k)
 	_terrain_mat.set_shader_parameter("relief_ref", _relief_ref)
 	var up := Vector3(0, _felt(green.hole_x, green.hole_y), 0)
@@ -721,11 +740,14 @@ func _process(delta: float) -> void:
 	var g: Node = game
 	var play: HolePlay = g.play
 	var putting := _putting(g)
-	# Les couronnes entre la caméra et la balle se replient à l'adresse et pendant l'élan (pas en vol ni au survol)
-	var clear_view: bool = g.view3d and flyover_t < 0.0 and rig.state == CameraRig.Shot.NONE
+	# Les couronnes entre la caméra et la balle se replient (pas au survol). En vol aussi depuis le 2 janv. : sous un
+	# arbre, les feuilles remplissaient l'image pendant le coup (vidéo du 2 janv., 1 min 40 et 4 min 16)
+	var clear_view: bool = g.view3d and flyover_t < 0.0
 	_degage = move_toward(_degage, 1.0 if clear_view else 0.0, delta / 0.4)
 	# Jusqu'à 3 m devant la balle : une branche juste au-dessus d'elle bouchait aussi la vue
-	var front := ball.position + Vector3(cos(g.aim) * 3.0, 0.8, sin(g.aim) * 3.0)
+	var front := ball.position
+	if rig.state == CameraRig.Shot.NONE:
+		front += Vector3(cos(g.aim) * 3.0, 0.8, sin(g.aim) * 3.0)
 	RenderingServer.global_shader_parameter_set("degage", Vector4(front.x, front.y, front.z, _degage))
 	var holed: bool = g.holed
 	var moving: bool = play.is_moving()

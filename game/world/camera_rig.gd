@@ -160,6 +160,11 @@ func target(f: FlightSim, ball_pos: Vector3, aim: float, ground: Callable, delta
 			pos = _addr
 			look = ball_pos + d * 20.0
 	pos.y = maxf(pos.y, ground.call(pos.x, pos.z) + 2.0)
+	if f.phase != FlightSim.Phase.AIR:
+		var near := _near_hole(ball_pos, d, ground)
+		pos = pos.lerp(near[0], near[2])
+		look = look.lerp(near[1], near[2])
+		want_fov = lerpf(want_fov, 46.0, near[2])
 	# Jamais dans le feuillage affiché (plus large que celui de la physique) : on monte au-dessus.
 	# Vu sur téléphone : la caméra finissait dans un arbre, l'image pleine de feuilles (et lente).
 	if state != Shot.LAUNCH and inside_tree(pos):
@@ -205,11 +210,31 @@ func _short(f: FlightSim, ball_pos: Vector3, d: Vector3, ground: Callable, delta
 		look = look.lerp(_predict_land(f, ground), 0.45)
 	# Près du trou, on cadre la balle ET la coupe
 	var to_hole := Vector2(hole.x - ball_pos.x, hole.z - ball_pos.z).length()
-	if f.phase != FlightSim.Phase.AIR and to_hole < 6.0:
-		look = look.lerp(hole, 0.4 * (1.0 - to_hole / 6.0))
+	if f.phase != FlightSim.Phase.AIR:
+		if dist > 9.0:
+			var near := _near_hole(ball_pos, d, ground)
+			pos = pos.lerp(near[0], near[2])
+			look = look.lerp(near[1], near[2])
+		else:
+			look = look.lerp(hole, 0.5 * (1.0 - smoothstep(4.0, 9.0, to_hole)))
 	pos.y = maxf(pos.y, ground.call(pos.x, pos.z) + 1.4)
 	fov = lerpf(fov, 46.0, 1.0 - exp(-3.0 * delta))
 	return [pos, _cap_pitch(pos, look, 12.0)]
+
+
+## La balle roule près du trou (chip, coup d'approche) : on s'approche derrière elle et on garde la balle ET le trou à
+## l'image, en reculant avec leur écart, comme au putting. Avant le 2 janv., on suivait la balle de haut et de loin et le
+## trou sortait de l'image (vidéo, 2 min et 9 min 55). Retourne [position, regard, part de ce plan de 0 à 1].
+func _near_hole(ball_pos: Vector3, d: Vector3, ground: Callable) -> Array:
+	var to := Vector3(hole.x - ball_pos.x, 0.0, hole.z - ball_pos.z)
+	var along := absf(to.dot(d))
+	var side := absf(to.x * d.z - to.z * d.x)
+	var mid := Vector3(ball_pos.x, 0.0, ball_pos.z) + to * 0.5
+	var back := along * 0.5 + maxf(3.2 + along * 0.5, 1.5 + side * 2.9) # en portrait, l'image est étroite
+	var pos := mid - d * back
+	pos.y = maxf(ground.call(pos.x, pos.z), ball_pos.y) + 1.3 + back * 0.28
+	mid.y = (ball_pos.y + hole.y) * 0.5
+	return [pos, mid, 1.0 - smoothstep(7.0, 12.0, to.length())]
 
 
 func _landing_pos(d: Vector3, right: Vector3, side: float) -> Vector3:
