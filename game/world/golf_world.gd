@@ -644,7 +644,7 @@ func _exit_tree() -> void:
 ## Finition Blender du trou (assets/parcours/trou_NN/, faite par tools/blender/cuire_trou.py) : sol
 ## en textures photo et lumière précalculée. Sans elle, le sol est entièrement peint par le shader.
 func _set_baked(c: Course, tp: Callable) -> void:
-	var dir := "res://assets/parcours/trou_%02d/" % c.hole_number # Longchamp, seul parcours réel
+	var dir := CourseMap.baked_dir(c.map.course_name if c.map != null else "", c.hole_number)
 	var meta_path := dir + "cuisson.json"
 	if c.map == null or not FileAccess.file_exists(meta_path) or not ResourceLoader.exists(dir + "sol.png"):
 		tp.call("use_baked", false)

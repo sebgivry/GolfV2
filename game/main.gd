@@ -2051,16 +2051,23 @@ func _courses() -> Array[Dictionary]:
 	for e in CourseCatalog.list(day_seed, 1):
 		if e.kind == "donnees":
 			out.append(e)
-	out.append(CourseCatalog.SOON)
 	return out
 
 
 ## Le parcours de Longchamp (catalogue commun aux deux versions).
 func longchamp() -> Dictionary:
+	return parcours("longchamp")
+
+
+## Un terrain du catalogue par son identifiant (Longchamp si inconnu).
+func parcours(id: String) -> Dictionary:
+	var first := {}
 	for e in CourseCatalog.list(day_seed, 1):
-		if e.id == "longchamp":
+		if e.id == id:
 			return e
-	return CourseCatalog.list(day_seed, 1)[0]
+		if e.id == "longchamp":
+			first = e
+	return first
 
 
 func _toggle_mode() -> void:

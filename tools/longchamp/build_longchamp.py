@@ -627,7 +627,7 @@ def sample_heights(hg, pts):
     return ndimage.map_coordinates(a, [rows, cols], order=3, mode='nearest')
 
 
-def horizon():
+def horizon(alt=215.0):
     """Horizon réel : pour chaque direction (tous les 2°), l'angle au-dessus de l'œil du plus haut relief
     dans trois bandes de distance (0,8-3 km, 3-10 km, 10-45 km), d'après SRTM 90 m.
     Le jeu dessine chaque bande comme une couronne de collines qui garde ces angles."""
@@ -636,7 +636,7 @@ def horizon():
         return None
     with open(path) as f:
         d = json.load(f)
-    eye = 215.0 + 1.7  # altitude moyenne du club + yeux du golfeur
+    eye = alt + 1.7  # altitude moyenne du club + yeux du golfeur
     R = 6371000.0
     bands = [(800, 3000), (3000, 10000), (10000, 46000)]
     nd = len(d['dist'])
@@ -661,12 +661,13 @@ def lieu(T):
     return {'depart_latlon': [round(LAT0 + T[1] / KY, 7), round(LON0 + T[0] / KX, 7)]}
 
 
-def ecrire_trous(g, tees, axes, fws, trees, bushes, all_rocks, other_tees, hg, lid=None, recul=None, degage=(), lieu=lieu):
+def ecrire_trous(g, tees, axes, fws, trees, bushes, all_rocks, other_tees, hg, lid=None, recul=None, degage=(), lieu=lieu,
+                 trous=range(1, 19)):
     """Écrit les cartes de chaque trou et rend leurs fiches (course.json). Partagé avec tools/parcours/construire.py.
     recul : m de carte derrière le départ, par trou (tertres reculés) ; degage : formes sans arbres en plus des couloirs."""
     hgg = hg  # greens : même relief (lissé sur 1,5 m : le bruit du LiDAR ferait zigzaguer la balle)
     holes = []
-    for h in range(1, 19):
+    for h in trous:
         T = np.array(tees[h])
         pin = np.array(g['pins'][h])
         G = np.array(gcen(g, h))
@@ -809,10 +810,10 @@ def ecrire_trous(g, tees, axes, fws, trees, bushes, all_rocks, other_tees, hg, l
         bl = []
         from shapely.prepared import prep
         no_bush = prep(unary_union([clear_play.buffer(1.5), Point(T).buffer(12.0), g['water_all'].buffer(1.0)]))
-        for x3, y3, h3 in bushes:
+        for x3, y3, h3, *fleur in bushes:
             q = locp((x3, y3))
             if abs(q[0]) < 200 and -100 < q[1] < L + 150 and not no_bush.contains(Point(x3, y3)):
-                bl.append([round(q[0], 1), round(q[1], 1), round(h3, 1)])
+                bl.append([round(q[0], 1), round(q[1], 1), round(h3, 1)] + fleur)
 
         # Éclairage précalculé (mêmes hauteurs d'arbres que game/course_view.gd, _add_map_trees)
         snx, sny = int(2 * MAP_SIDE / SHADE_RES), int(math.ceil((L + back + MAP_FRONT) / SHADE_RES))

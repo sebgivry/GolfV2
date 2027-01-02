@@ -14,7 +14,8 @@ func _initialize() -> void:
 	var n := int(args[0]) if args.size() > 0 else 2
 	var out: String = args[1] if args.size() > 1 else "/tmp/trou_%02d" % n
 	var toon := args.size() > 2 and args[2] == "dessin"
-	var c := Course.from_map("longchamp", n)
+	var env := OS.get_environment("PARCOURS")
+	var c := Course.from_map(env if env != "" else "longchamp", n)
 	var holder := Node3D.new()
 	root.add_child(holder)
 	var t := Terrain.build(c, holder, StandardMaterial3D.new())
@@ -52,16 +53,17 @@ func _initialize() -> void:
 	for b in m.data.get("arbustes", []):
 		var x: float = b[0]
 		var y: float = b[1]
-		var bh := clampf(float(b[2]) * 0.45, 1.0, 2.6)
+		var bh := Forest.shrub_h(b)
 		shrubs.append([x, y, c.height(x, y), bh])
 		if toon: # arbustes stylisés : un modèle comme les arbres (game/world/forest.gd, build)
 			var rb := TreeField.hash01(roundi(x * 10.0), roundi(y * 10.0), 3)
-			var tb := Forest.placement(TreeModels.BUISSON, Vector3(x, c.height(x, y), y), bh, bh * 0.65, rb, true)
+			var mb := TreeModels.AZALEE if b.size() > 3 else TreeModels.BUISSON
+			var tb := Forest.placement(mb, Vector3(x, c.height(x, y), y), bh, bh * (0.8 if b.size() > 3 else 0.65), rb, true)
 			var q := tb.basis
-			placed.append([TreeModels.BUISSON, q.x.x, q.x.y, q.x.z, q.y.x, q.y.y, q.y.z, q.z.x, q.z.y, q.z.z,
+			placed.append([mb, q.x.x, q.x.y, q.x.z, q.y.x, q.y.y, q.y.z, q.z.x, q.z.y, q.z.z,
 				tb.origin.x, tb.origin.y, tb.origin.z])
 	var info := {
-		"trou": n, "x0": x0, "y0": y0, "res": RES, "nx": nx, "ny": ny,
+		"trou": n, "dossier": CourseMap.baked_dir(c.map.course_name, n).trim_prefix("res://").trim_suffix("/"), "x0": x0, "y0": y0, "res": RES, "nx": nx, "ny": ny,
 		"carte": [m.mx0, m.my0, m.mnx * m.mres, m.mny * m.mres],
 		"depart": [c.tee_x, c.tee_y, c.height(c.tee_x, c.tee_y)],
 		"green": [c.green_cx, c.green_cy, c.green_half.x, c.green_half.y],

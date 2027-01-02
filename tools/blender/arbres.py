@@ -22,7 +22,8 @@ from mathutils import Matrix, Vector, noise
 from mathutils.bvhtree import BVHTree
 
 PROJET = os.environ['PROJET']
-SORTIE = os.path.join(PROJET, 'assets', 'parcours', 'objets', 'arbres.glb')
+SUD = os.environ.get('JEU') == 'sud'  # JEU=sud : grands pins et buissons en fleurs (Val-Pinède), dans arbres_sud.glb
+SORTIE = os.path.join(PROJET, 'assets', 'parcours', 'objets', 'arbres_sud.glb' if SUD else 'arbres.glb')
 
 ECORCE = (0.41, 0.34, 0.28)  # frêne : gris brun
 ECORCE_ROUSSE = (0.41, 0.30, 0.22)  # chêne : brun chaud
@@ -623,6 +624,41 @@ MODELES = [
     ('sapin_c', conifere(9.0, 2.9, 1.2, 6, 14, 7, (0.06, 0.21, 0.12), (0.27, 0.47, 0.21))),
     ('buisson', buisson), ('erable', erable), ('feuillu_b', feuillu_b),
 ]
+
+
+def pin(lobes, h, rayon, graine, courbe):
+    """Grand pin du sud : tronc nu et roux sur plus de la moitié de la hauteur, houppier ouvert en plateaux."""
+    def f(niv):
+        m = Maille()
+        t = [(0, 0, -0.5, 0.30), (0, 0, 0.12, 0.23), (0, 0, 0.5, 0.185), (courbe, 0, 4.4, 0.16), (0.0, 0, 7.6, 0.12), (0, 0, h * 0.90, 0.05)]
+        if niv == 2:
+            tronc(m, [t[1], t[4]], 4, ECORCE_PIN)
+        else:
+            tronc(m, t, 6 if niv else 9, ECORCE_PIN)
+            for k, (x, y, z, r, _) in enumerate(lobes[1:4]):
+                branche(m, (0, 0, z - 0.75), (x * 0.8, y * 0.8, z - 0.1), 0.06, 0.035, 5, ECORCE_PIN, niv, 41 + 4 * k)
+        feuillage(m, lobes, (0.07, 0.22, 0.12), (0.30, 0.50, 0.19), (15, 8), (0.86, 1.18), niv, graine, 0.20, (14, 8), 0.34, 'ronde')
+        return m, h
+    return f
+
+
+def azalee(niv):
+    m = Maille()
+    lobes = [(0, 0, 0.50, 0.60, 0.9), (0.55, 0.1, 0.36, 0.42, 0.9), (-0.5, 0.15, 0.38, 0.45, 0.9), (0.05, -0.5, 0.34, 0.42, 0.9),
+             (-0.05, 0.5, 0.34, 0.40, 0.9)]
+    feuillage(m, lobes, (0.78, 0.22, 0.44), (1.0, 0.62, 0.76), (9, 3), (0.32, 0.47), niv, 33, 0.07, (12, 6), 0.13, 'ronde')
+    return m, 1.08
+
+
+ECORCE_PIN = (0.47, 0.30, 0.21)
+if SUD:
+    MODELES = [
+        ('pin', pin([(0, 0, 11.2, 1.25, 0.75), (1.35, 0.3, 9.7, 1.25, 0.55), (-1.25, 0.6, 9.0, 1.25, 0.55), (0.1, -1.35, 8.3, 1.2, 0.5),
+                     (0.3, 0.9, 10.4, 1.15, 0.6)], 12.0, 2.4, 51, 0.10)),
+        ('pin_b', pin([(0.1, 0, 11.4, 1.0, 0.85), (-1.1, -0.3, 10.1, 1.1, 0.6), (1.15, -0.5, 9.2, 1.15, 0.55), (-0.2, 1.3, 8.4, 1.15, 0.5),
+                       (-0.9, -0.8, 7.4, 0.9, 0.5)], 12.2, 2.3, 57, -0.14)),
+        ('azalee', azalee),
+    ]
 
 
 def faire():

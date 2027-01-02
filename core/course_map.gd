@@ -61,6 +61,11 @@ static func has_course(p_name: String) -> bool:
 	return FileAccess.file_exists(ROOT + p_name + "/course.json")
 
 
+## Dossier du sol cuit d'un trou (sol.png, lumiere.png, cuisson.json). Longchamp, le premier terrain, garde sa place.
+static func baked_dir(p_name: String, n: int) -> String:
+	return "res://assets/parcours/" + ("" if p_name == "longchamp" else p_name + "/") + "trou_%02d/" % n
+
+
 static func course_data(p_name: String) -> Dictionary:
 	if not _courses.has(p_name):
 		var txt := FileAccess.get_file_as_string(ROOT + p_name + "/course.json")

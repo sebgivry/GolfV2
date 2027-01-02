@@ -45,6 +45,8 @@ func _initialize() -> void:
 	print("— Parcours Longchamp")
 	test_longchamp()
 	test_longchamp_greens()
+	print("— Parcours Val-Pinède")
+	test_val_pinede()
 	print("— Trou, poteau et pentes pour tous les coups")
 	test_pin_and_cup()
 	test_fairway_first_bounce()
@@ -1214,9 +1216,62 @@ func test_longchamp() -> void:
 	check(bot.holed and rep.ok and rep.putts == bot.strokes, "Longchamp : rejeu « serveur » avec le catalogue (trou 5, %d coups)" % bot.strokes)
 
 
+## Deuxième terrain : mêmes contrôles que Longchamp, des trois tertres.
+func test_val_pinede() -> void:
+	var entry := {}
+	for e in CourseCatalog.list(20261208, 12345):
+		if e.id == "val_pinede":
+			entry = e
+	check(entry.get("ready", false) and CourseMap.hole_count("val_pinede") == 18, "Val-Pinède : 18 trous, jouable dans le choix du parcours")
+	var pars := 0
+	var tees_ok := true
+	var order_ok := true
+	var pins_ok := true
+	var len_ok := true
+	var tot := {"avances": 0, "blancs": 0, "bleus": 0}
+	for n in range(1, 19):
+		for k: String in CourseCatalog.TEES:
+			var h := CourseCatalog.make_hole(CourseCatalog.with_tee(entry, k), n, 777)
+			var c := h.course
+			var good := c.surface_at(c.tee_x, c.tee_y) == Course.Surface.TEE and not c.out_of_bounds(c.tee_x, c.tee_y)
+			if not good:
+				print("   trou %d, %s : surface %d, hors limites %s" % [n, k, c.surface_at(c.tee_x, c.tee_y), c.out_of_bounds(c.tee_x, c.tee_y)])
+			tees_ok = tees_ok and good
+			tot[k] += CourseCatalog.hole_yards(CourseCatalog.with_tee(entry, k), n)
+			if k == "blancs":
+				pars += c.par
+				var gr := h.green.gradient(h.green.hole_x, h.green.hole_y)
+				var p_ok := h.green.inside_by(h.green.hole_x, h.green.hole_y, Green.PIN_MARGIN) and sqrt(gr[0] * gr[0] + gr[1] * gr[1]) < 0.0301
+				if not p_ok:
+					print("   trou %d : drapeau sur une pente de %.1f %%" % [n, 100.0 * sqrt(gr[0] * gr[0] + gr[1] * gr[1])])
+				pins_ok = pins_ok and p_ok
+				var yd := float(c.map.data.longueur_jeu) / 0.9144
+				len_ok = len_ok and absf(yd / c.map.yards - 1.0) < 0.11
+	order_ok = tot.avances < tot.blancs and tot.blancs < tot.bleus
+	check(pars == 72, "Val-Pinède : normale 72 (%d)" % pars)
+	check(tees_ok, "Val-Pinède : les trois tertres sont de vrais départs, dans les limites")
+	check(order_ok, "Val-Pinède : avancés %d v, blancs %d v, bleus %d v" % [tot.avances, tot.blancs, tot.bleus])
+	check(len_ok, "Val-Pinède : longueurs à 11 % près de la carte")
+	check(pins_ok, "Val-Pinède : drapeaux à 6 pi du bord, sur 3 % de pente ou moins")
+	for k: String in ["blancs", "bleus"]:
+		var total := 0
+		var all_ok := true
+		for n in range(1, 19):
+			var e := CourseCatalog.with_tee(entry, k)
+			var bot := _bot_entry(e, n, 777)
+			var rep := HoleReplay.replay_entry(e, n, bot.shots, 777)
+			if not (bot.holed and rep.ok and rep.putts == bot.strokes):
+				print("   trou %d, %s : %d coups, rentrée %s, rejeu %s" % [n, k, bot.strokes, bot.holed, rep.ok])
+				all_ok = false
+			total += bot.strokes
+		check(all_ok, "Val-Pinède : un robot joue les 18 trous, départs %s (%d coups), rejeu identique" % [k, total])
+
+
 func _bot_entry(entry: Dictionary, n: int, pin_seed: int) -> HolePlay:
 	var h := CourseCatalog.make_hole(entry, n, pin_seed)
+	var wet := 0 # balles à l'eau de suite : le robot change de distance
 	while not h.holed and h.strokes < 15:
+		var had := h.strokes
 		var hole := h.hole_world()
 		var target := _bot_target(h, hole)
 		var aim := atan2(target.y - h.y, target.x - h.x)
@@ -1231,9 +1286,15 @@ func _bot_entry(entry: Dictionary, n: int, pin_seed: int) -> HolePlay:
 				if FlightSim.full_carry(c) <= d * 0.93:
 					club = c
 					break
-			var lv := clampf(d * 0.93 / FlightSim.full_carry(club), 0.05, 0.999)
+			var want: float = d * [0.93, 1.02, 0.7, 0.5][wet % 4]
+			if wet > 0:
+				for c in range(Clubs.first_on(h.course.surface_at(h.x, h.y)), Clubs.count()):
+					if FlightSim.full_carry(c) >= want:
+						club = c
+			var lv := clampf(want / FlightSim.full_carry(club), 0.05, 0.999)
 			shot = Shot.make_full(aim, club, roundi(lv * Shot.UP_US), Shot.DOWN_US)
 		h.play(shot)
+		wet = wet + 1 if h.strokes > had + 1 else 0
 	return h
 
 

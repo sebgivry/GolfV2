@@ -15,6 +15,13 @@ const SAPIN_C := 4
 const BUISSON := 5
 const ERABLE := 6
 const FEUILLU_B := 7
+## Arbres du sud (arbres_sud.glb, même script) : chargés seulement si un trou en a
+const PIN := 8
+const PIN_B := 9
+const AZALEE := 10
+const NOMS := ["feuillu", "tremble", "sapin_a", "sapin_b", "sapin_c", "buisson", "erable", "feuillu_b"]
+const NOMS_SUD := ["pin", "pin_b", "azalee"]
+const DESSIN_SUD := "res://assets/parcours/objets/arbres_sud.glb"
 const DESSIN := "res://assets/parcours/objets/arbres.glb"
 ## Proche : vrai maillage jusqu'à LOD0 ; de LOD0 à LOD1, fondu vers l'image lointaine.
 const LOD0 := 120.0
@@ -89,7 +96,7 @@ static func models() -> Array:
 ## Arbres du style dessin : un maillage plein de près, un très léger de loin.
 static func toon_models() -> Array:
 	if _toon.is_empty():
-		_load_dessin()
+		_load_dessin(DESSIN, NOMS)
 	return _toon
 
 
@@ -98,7 +105,12 @@ static func count() -> int:
 
 
 static func get_model(i: int, toon := false) -> Model:
-	return toon_models()[i] if toon else models()[i]
+	if not toon:
+		return models()[i if i < PIN else SAPIN_A]
+	toon_models()
+	if i >= PIN and _toon.size() <= PIN:
+		_load_dessin(DESSIN_SUD, NOMS_SUD)
+	return _toon[i]
 
 
 static func far_material() -> ShaderMaterial:
@@ -106,13 +118,13 @@ static func far_material() -> ShaderMaterial:
 	return far_mat
 
 
-static func _load_dessin() -> void:
-	var scene := (load(DESSIN) as PackedScene).instantiate()
-	for nom: String in ["feuillu", "tremble", "sapin_a", "sapin_b", "sapin_c", "buisson", "erable", "feuillu_b"]:
+static func _load_dessin(fichier: String, noms: Array) -> void:
+	var scene := (load(fichier) as PackedScene).instantiate()
+	for nom: String in noms:
 		var m := Model.new()
 		m.name = nom
-		m.lod0 = (BUISSON_LOD0 if nom == "buisson" else TOON_LOD0) * detail
-		m.lod1 = (BUISSON_LOD1 if nom == "buisson" else TOON_LOD1) * detail
+		m.lod0 = (BUISSON_LOD0 if nom in ["buisson", "azalee"] else TOON_LOD0) * detail
+		m.lod1 = (BUISSON_LOD1 if nom in ["buisson", "azalee"] else TOON_LOD1) * detail
 		var a := (scene.get_node(nom + "_pres") as MeshInstance3D).mesh.surface_get_arrays(0)
 		m.far = (scene.get_node(nom + "_loin") as MeshInstance3D).mesh.surface_get_arrays(0)
 		# Couronne : boîte du feuillage (UV.x = 1)
@@ -141,7 +153,7 @@ static func _load_dessin() -> void:
 		m.lod0 = m.lod1
 		var moyen := (scene.get_node(nom + ("_moyen" if legers or nom.begins_with("sapin") else "_loin")) as MeshInstance3D).mesh.surface_get_arrays(0)
 		moyen = _sans_petites(moyen)
-		if not legers and not nom.begins_with("sapin") and nom != "buisson":
+		if not legers and not nom.begins_with("sapin") and not nom in ["buisson", "azalee"]:
 			# Cœur léger (bouquets du maillage lointain), tronc et branches du maillage moyen
 			var bois := _sans_petites((scene.get_node(nom + "_moyen") as MeshInstance3D).mesh.surface_get_arrays(0))
 			moyen = _fusion(_garde(bois, false), _garde(moyen, true))
@@ -151,8 +163,8 @@ static func _load_dessin() -> void:
 			if not legers:
 				var boules := []
 				_centres_bouquets(a, boules)
-				m.cartes = _cartes(m, boules, 1.0 if nom in ["tremble", "buisson"] else 0.0)
-				m.cartes_dessus = _cartes(m, boules, 1.0 if nom in ["tremble", "buisson"] else 0.0, true)
+				m.cartes = _cartes(m, boules, 1.0 if nom in ["tremble", "buisson", "azalee"] else 0.0)
+				m.cartes_dessus = _cartes(m, boules, 1.0 if nom in ["tremble", "buisson", "azalee"] else 0.0, true)
 		m.mesh = _dessin(m, moyen, 0.0, m.lod1)
 		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("boules", not nom.begins_with("sapin"))
 		(m.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("grain_max", 0.7 if nom.begins_with("sapin") else 0.0)
@@ -482,7 +494,7 @@ static func _dessin(m: Model, a: Array, d0: float, d1: float, eclat := 1.0) -> A
 		| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT))
 	var mat := ShaderMaterial.new()
 	mat.shader = preload("res://game/world/tree_dessin.gdshader")
-	var grain := "sapin" if m.name.begins_with("sapin") else ("feuillu" if m.name == "buisson" else m.name)
+	var grain := "sapin" if m.name.begins_with("sapin") else ("feuillu" if m.name in ["buisson", "pin", "pin_b", "azalee"] else m.name)
 	mat.set_shader_parameter("feuilles", load("res://assets/parcours/objets/grain_%s.png" % grain))
 	if m.name == "tremble":
 		mat.set_shader_parameter("teinte2", Vector3(0.035, 0.028, 0.024))

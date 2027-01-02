@@ -23,7 +23,7 @@ func _v(s: String) -> Vector3:
 func _process(_delta: float) -> bool:
 	frames += 1
 	if frames == 5:
-		main.round_course = main.longchamp()
+		main.round_course = main.parcours(OS.get_environment("PARCOURS"))
 		main.mode = "parcours"
 		main.pin_seed = 3
 		main._load_hole(int(args[1]) - 1)

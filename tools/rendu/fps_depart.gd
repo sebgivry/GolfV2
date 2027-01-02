@@ -34,7 +34,7 @@ func _process(_delta: float) -> bool:
 	if frames == 3 and OS.get_environment("HAUTE") != "": # HAUTE=1 : arbres en détails Haute
 		TreeModels.set_detail(TreeModels.DETAIL_HAUTE)
 	if frames == 5:
-		main.round_course = main.longchamp()
+		main.round_course = main.parcours(OS.get_environment("PARCOURS"))
 		main.mode = "parcours"
 		main.pin_seed = 3
 		main._load_hole(int(OS.get_cmdline_user_args()[0]) - 1)

@@ -43,9 +43,9 @@ static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Materia
 		var x: float = b[0]
 		var y: float = b[1]
 		var rnd := TreeField.hash01(roundi(x * 10.0), roundi(y * 10.0), 3)
-		var bh := clampf(float(b[2]) * 0.45, 1.0, 2.6)
+		var bh := shrub_h(b)
 		if toon:
-			f._place(TreeModels.BUISSON, Vector3(x, c.height(x, y), y), bh, bh * 0.65, rnd)
+			f._place(TreeModels.AZALEE if b.size() > 3 else TreeModels.BUISSON, Vector3(x, c.height(x, y), y), bh, bh * (0.8 if b.size() > 3 else 0.65), rnd)
 		else:
 			f._shrub(Vector3(x, c.height(x, y), y), bh, rnd)
 	f._decor(c, ground)
@@ -79,6 +79,11 @@ static func build(c: Course, ground: Terrain, parent: Node3D, shrub_mat: Materia
 		parent.add_child(f._image_node(f._far[zone]) if toon else f._far_node(f._far[zone]))
 
 
+## Hauteur affichée d'un arbuste [x, y, hauteur, 1 si en fleurs] : ceux en fleurs forment de vrais massifs.
+static func shrub_h(b: Array) -> float:
+	return clampf(float(b[2]) * 0.9, 1.4, 2.4) if b.size() > 3 else clampf(float(b[2]) * 0.45, 1.0, 2.6)
+
+
 static func _zone(p: Vector3) -> Vector2i:
 	return Vector2i(floori(p.x / ZONE), floori(p.z / ZONE))
 
@@ -87,6 +92,8 @@ static func _zone(p: Vector3) -> Vector2i:
 ## parfois le tremble ; tremble -> le tremble.
 static func pick(kind: int, rnd: float, toon := false) -> int:
 	var j := fmod(rnd * 7.31, 1.0)
+	if kind == 4: # grands pins
+		return TreeModels.PIN if j < 0.6 else TreeModels.PIN_B
 	if toon and kind != 0 and kind != 3:
 		# Feuillus stylisés : deux silhouettes, et quelques érables d'automne
 		var k := fmod(rnd * 3.91, 1.0)
@@ -157,7 +164,7 @@ func _place(mi: int, foot: Vector3, h: float, r: float, rnd: float) -> void:
 
 static func _toon_tint(mi: int, rnd: float) -> Color:
 	var c: Color = TOON_TINTS[int(fmod(rnd * 31.7, 1.0) * TOON_TINTS.size()) % TOON_TINTS.size()]
-	if mi == TreeModels.ERABLE:
+	if mi == TreeModels.ERABLE or mi == TreeModels.AZALEE:
 		c = Color(1.0, 1.0, 1.0) # érable : ses couleurs d'automne telles quelles
 	return c * (0.94 + 0.12 * fmod(rnd * 5.3, 1.0))
 
@@ -438,6 +445,7 @@ func _decor(c: Course, ground: Terrain) -> void:
 	# 14 m depuis le 19 déc. (un tiers d'arbres de décor en moins, la lisière reste fermée) ; 11 m en Haute
 	var step := 11.0 if TreeModels.detail > 1.0 else 14.0
 	_sparse = true
+	var pins: bool = c.map != null and CourseMap.course_data(c.map.course_name).get("decor", "") == "pins"
 	var y := outer.position.y
 	while y < outer.end.y:
 		var x := outer.position.x
@@ -454,8 +462,11 @@ func _decor(c: Course, ground: Terrain) -> void:
 					h = 9.0 + rh * rh * 19.0
 					conif = 0.4
 				var foot := Vector3(px, ground.vis_height(px, py) - 0.3, py)
-				if r.next() < conif:
-					_tree(foot, h, h * 0.28, 0, rnd)
+				if r.next() < (0.75 if pins else conif):
+					if pins:
+						_tree(foot, h + 6.0, (h + 6.0) * 0.19, 4, rnd)
+					else:
+						_tree(foot, h, h * 0.28, 0, rnd)
 				else:
 					_tree(foot, h, h * (0.3 + 0.08 * rnd), 1 + int(rnd * 3.0) % 3, rnd)
 			x += step
